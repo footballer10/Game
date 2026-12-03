@@ -256,6 +256,9 @@ input, select { font-family: var(--body); }
 
 @media (max-height: 820px) {
   .screen { padding: 18px 24px; }
+  .big-title { font-size: 52px; }
+  .score-big { font-size: 44px; }
+  .results { margin-top: 10px; }
   .topbar { margin-bottom: 10px; }
   .topbar h2 { font-size: 24px; }
   .panel { padding: 14px; }
@@ -321,3 +324,34 @@ input, select { font-family: var(--body); }
 .share-box { width: 100%; max-width: 760px; margin-top: 12px; text-align: center; }
 .share-box input { width: 100%; margin-top: 6px; background: rgba(0,0,0,.5); border: 1.5px solid var(--gold); color: #fff; padding: 10px; font-size: 13px; font-family: monospace; }
 .panel h3.mt { margin-top: 18px; }
+
+/* ---------- Missions ---------- */
+.title-row { display: flex; gap: 22px; align-items: flex-start; justify-content: center; flex-wrap: wrap; }
+.title-missions { width: 320px; padding: 14px 16px; }
+.title-missions h3 { color: var(--gold); }
+.missions { display: flex; flex-direction: column; gap: 8px; }
+.ms { padding: 7px 9px; background: rgba(0,0,0,.3); border: 1px solid rgba(255,255,255,.08); }
+.ms .mt1 { display: flex; gap: 7px; align-items: center; font-size: 15px; }
+.ms .mchk { width: 16px; height: 16px; flex: none; border: 1.5px solid rgba(255,255,255,.3); display: grid; place-items: center; font-size: 11px; color: #000; }
+.ms .mtx { flex: 1; line-height: 1.15; }
+.ms .mrw { color: var(--gold); font-family: var(--head); font-size: 12px; white-space: nowrap; }
+.ms .mbar { height: 4px; background: rgba(255,255,255,.08); margin: 6px 0 3px; }
+.ms .mbar i { display: block; height: 100%; background: var(--c1); box-shadow: 0 0 6px var(--c1); }
+.ms .mpr { font-size: 12px; color: var(--dim); text-align: right; font-family: var(--head); letter-spacing: 1px; }
+.ms.done { border-color: rgba(61,255,158,.35); }
+.ms.done .mchk { background: var(--green); border-color: var(--green); box-shadow: 0 0 8px var(--green); }
+.ms.done .mbar i { background: var(--green); box-shadow: 0 0 6px var(--green); }
+.ms.done .mtx { color: var(--dim); }
+.ms.new { animation: pop .5s ease backwards .4s, glowPulse 1.2s 3; --gc: var(--green); }
+.ms.new .mpr { color: var(--green); }
+.mbonus { font-size: 13px; color: var(--dim); text-align: center; }
+.mbonus.done { color: var(--green); }
+@media (max-width: 760px) { .title-missions { width: min(360px, 90vw); } }
+@media (max-height: 820px) { .logo .l1 { font-size: clamp(40px, 7vw, 96px); } .logo .l2 { font-size: clamp(26px, 4.5vw, 58px); } .tagline { margin-bottom: 16px; } }
+.missions.compact { gap: 4px; }
+.missions.compact .ms { padding: 5px 8px; }
+.missions.compact .mpr { display: none; }
+.missions.compact .mbar { margin: 4px 0 0; height: 3px; }
+.missions.compact .mt1 { font-size: 14px; }
+.mpc { font-family: var(--head); font-size: 11px; color: var(--dim); white-space: nowrap; }
+.ms.new .mpc { color: var(--green); }

@@ -9,6 +9,7 @@ import { WarpGrid, View, Particles, glowSprite } from './fx.js';
 import { ACHIEVEMENTS, SHIPS, ENEMIES, BOSSES, PASSIVES, MODIFIERS, arenaById } from './data.js';
 import { WEAPONS } from './weapons.js';
 import { boardKey } from './leaderboard.js';
+import { Missions } from './missions.js';
 import { TAU, rand, pick } from './util.js';
 
 Save.load();
@@ -233,6 +234,7 @@ const App = {
       if (kind === 'bosses') return BOSSES[id] && BOSSES[id].name;
       return null;
     }).filter(Boolean);
+    r.missions = Missions.apply(r);
     const { fresh, ships } = this.checkAchievements(r);
     Save.save();
     if (r.won) Audio.music('menu'); else setTimeout(() => { if (!this.run || this.run.state === 'ended') Audio.music('menu'); }, 1200);

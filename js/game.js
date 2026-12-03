@@ -42,7 +42,7 @@ export class Run {
     this.flashC = null; this.flashA = 0; this.hurtA = 0;
     this.score = 0; this.kills = 0; this.combo = 0; this.comboT = 0; this.maxCombo = 0; this.maxComboMult = 1;
     this.coins = 0; this.eliteKills = 0; this.bossKills = 0; this.finalKilled = false;
-    this.evolutions = 0; this.epics = 0; this.flawlessBoss = false; this.fastFinal = false;
+    this.evolutions = 0; this.epics = 0; this.dashCount = 0; this.ultCount = 0; this.flawlessBoss = false; this.fastFinal = false;
     this.breakdown = { kills: 0, bosses: 0, victory: 0, time: 0, health: 0 };
     this.warning = 0; this.pendingBoss = null;
     this.levelQueue = 0;
@@ -682,7 +682,7 @@ export class Run {
       weapons: P.weapons.length, weaponList: P.weapons.map((w) => ({ id: w.id, level: w.level, evo: w.evo })), passiveList: P.passives.map((p) => ({ ...p })),
       bossesKilled: this.bossKills, flawlessBoss: this.flawlessBoss, fastFinal: this.fastFinal, hpFrac: P.hp / P.st.maxHp, epics: this.epics,
       shards, damage: Math.round(this.damageDealt), dmgBySrc: this.dmgBySrc, ultName: this.ship.ult.name, eliteKills: this.eliteKills, breakdown: this.breakdown, seed: this.seed, daily: this.opts.daily || null,
-      discovered: [...this.discovered], challenge: this.opts.challenge || null,
+      discovered: [...this.discovered], challenge: this.opts.challenge || null, dashes: this.dashCount, ults: this.ultCount,
     };
     this.hooks.onEnd && this.hooks.onEnd(summary);
   }
@@ -824,7 +824,7 @@ export class Run {
       P.dashVx = dx / l * 1150; P.dashVy = dy / l * 1150;
       P.dashing = 0.17; P.invuln = Math.max(P.invuln, 0.3);
       P.dashCharges--;
-      Save.data.stats.dashes++;
+      Save.data.stats.dashes++; this.dashCount++;
       Audio.play('dash');
       this.grid.impulse(P.x, P.y, 600, 180);
       this.fx.particles.burst(P.x, P.y, this.ship.color, 12, 260, 0.35, 3);
@@ -832,7 +832,7 @@ export class Run {
     // ultimate
     if ((Input.mouse.rightPressed || Input.hit('KeyE') || pad.ult || touch.ult) && P.ult >= 100 && this.state === 'play') {
       P.ult = 0;
-      Save.data.stats.ults++;
+      Save.data.stats.ults++; this.ultCount++;
       this.src = 'ult';
       ULTS[this.ship.ult.id](this);
       this.src = 'other';

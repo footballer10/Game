@@ -5,6 +5,7 @@ import { Save } from './save.js';
 import { Audio } from './audio.js';
 import { Input } from './input.js';
 import { Leaderboard, boardKey } from './leaderboard.js';
+import { Missions, ALL_BONUS } from './missions.js';
 import { glowSprite, iconURL } from './fx.js';
 import { fmtTime, fmtTimeMs, fmtNum, escapeHtml, todayKey, pick } from './util.js';
 
@@ -87,6 +88,19 @@ export function dailyConfig() {
   return { date, arena, ship, difficulty, mod, seed };
 }
 
+function missionList(fresh = [], compact = false) {
+  const M = Missions.today();
+  const done = M.list.filter((m) => m.done).length;
+  return `<div class="missions ${compact ? 'compact' : ''}">${M.list.map((m) => {
+    const isNew = fresh.includes(m);
+    return `<div class="ms ${m.done ? 'done' : ''} ${isNew ? 'new' : ''}">
+      <div class="mt1"><span class="mchk">${m.done ? '✔' : ''}</span><span class="mtx">${escapeHtml(Missions.describe(m))}</span>${compact ? `<span class="mpc">${m.done ? (isNew ? 'DONE!' : '✔') : Missions.fmtProg(m)}</span>` : ''}<span class="mrw">◆${m.reward}</span></div>
+      <div class="mbar"><i style="width:${(m.prog / m.target * 100).toFixed(1)}%"></i></div>
+      <div class="mpr">${m.done ? (isNew ? 'COMPLETE!' : 'Complete') : Missions.fmtProg(m)}</div>
+    </div>`;
+  }).join('')}<div class="mbonus ${M.bonus ? 'done' : ''}">${M.bonus ? '✔ All missions done. Bonus collected!' : `Finish all 3 for a bonus ◆${ALL_BONUS} (${done}/3)`}</div></div>`;
+}
+
 function dmgBreakdown(r) {
   const src = r.dmgBySrc || {};
   const total = Object.values(src).reduce((a, b) => a + b, 0);
@@ -149,6 +163,7 @@ export const UI = {
       <div class="title-wrap">
         <div class="logo"><div class="l1"><span class="glitch">NEON</span></div><div class="l2">ONSLAUGHT</div></div>
         <div class="tagline">Survive 5 minutes. Destroy the core.</div>
+        <div class="title-row">
         <div class="menu">
           <button class="btn primary" data-go="setup">▶ PLAY</button>
           <button class="btn gold" data-go="daily">★ DAILY CHALLENGE ${s.dailyDone[todayKey()] === undefined ? '<span class="badge-new">NEW</span>' : ''}</button>
@@ -156,6 +171,8 @@ export const UI = {
           <div class="row"><button class="btn" data-go="leaderboards">SCORES</button><button class="btn" data-go="achievements">AWARDS</button></div>
           <div class="row"><button class="btn" data-go="codex">CODEX</button><button class="btn" data-go="stats">STATS</button></div>
           <button class="btn" data-go="settings">SETTINGS</button>
+        </div>
+        <div class="panel title-missions"><h3>TODAY'S MISSIONS</h3>${missionList()}<div class="hint" style="margin-top:6px">New missions every day.</div></div>
         </div>
       </div>
       <div class="title-foot">
@@ -737,6 +754,7 @@ export const UI = {
           <h3 class="mt">SUBMIT TO LEADERBOARD</h3>
           <div class="submit-row"><input type="text" maxlength="12" placeholder="YOUR NAME" value="${escapeHtml(Save.data.name)}" data-name ${r.score > 0 ? '' : 'disabled'}><button class="btn gold" data-submit ${r.score > 0 ? '' : 'disabled'}>SUBMIT</button></div>
           <div class="hint mt" data-sub-status>${r.score > 0 ? (Leaderboard.online ? 'Post your score to the online board.' : 'Online board not set up yet; scores save to this device.') : 'Complete Boss Rush to post a time.'}</div>
+          ${r.missions ? `<h3 class="mt">DAILY MISSIONS ${r.missions.shards ? `<span class="gold">+◆${r.missions.shards}</span>` : ''}</h3>${missionList(r.missions.completed, true)}` : ''}
         </div>
         <div class="panel">
           <h3>RUN STATS</h3>
