@@ -16,10 +16,13 @@ function defaults() {
     },
     codex: { enemies: {}, weapons: {}, passives: {}, evolutions: {}, bosses: {} },
     best: {},            // board key -> best score
+    rush: {},            // difficulty -> best Boss Rush clear time (seconds)
+    endless: {},         // difficulty -> best Endless survival time (seconds)
     history: [],         // recent runs
     dailyDone: {},       // date -> best score
     name: '',
-    settings: { music: 0.55, sfx: 0.7, muted: false, shake: 1, dmgNumbers: true, particles: 1, showFps: false, flashes: true, quality: 'auto', reticle: 'medium', reticleColor: '#ffffff', aimLine: true },
+    pid: '',             // random pilot id: links your leaderboard entries so only your best shows
+    settings: { music: 0.55, sfx: 0.7, muted: false, shake: 1, dmgNumbers: true, particles: 1, showFps: false, flashes: true, quality: 'auto', reticle: 'medium', reticleColor: '#ffffff', aimLine: true, lockMouse: true },
     seenTutorial: false,
     lastShip: 'vanguard', lastArena: 'grid', lastDifficulty: 'normal',
   };
@@ -44,6 +47,7 @@ export const Save = {
       const raw = localStorage.getItem(KEY);
       if (raw) this.data = merge(defaults(), JSON.parse(raw));
     } catch (e) { console.warn('Save load failed', e); }
+    if (!this.data.pid) { this.data.pid = Array.from({ length: 12 }, () => 'abcdefghijkmnpqrstuvwxyz23456789'[Math.floor(Math.random() * 32)]).join(''); this.save(); }
     return this.data;
   },
   save() {

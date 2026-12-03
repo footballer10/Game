@@ -1,5 +1,5 @@
 // DOM-based menus and overlays.
-import { ARENAS, SHIPS, DIFFICULTIES, DIFF_ORDER, PASSIVES, ENEMIES, BOSSES, LAB, labCost, ACHIEVEMENTS, MODIFIERS, TIPS, shipById, arenaById } from './data.js';
+import { ARENAS, SHIPS, DIFFICULTIES, DIFF_ORDER, PASSIVES, ENEMIES, BOSSES, LAB, labCost, ACHIEVEMENTS, MODIFIERS, TIPS, shipById, arenaById, ENDLESS_MARKS } from './data.js';
 import { WEAPONS, WEAPON_IDS } from './weapons.js';
 import { Save } from './save.js';
 import { Audio } from './audio.js';
@@ -10,6 +10,7 @@ import { glowSprite, iconURL, withScale } from './fx.js';
 import { shipSprite, enemySprite } from './art.js';
 import { bossPortrait } from './bossart.js';
 import { ico } from './icons.js';
+import { toggleFullscreen, isFullscreen } from './screen.js';
 import { Floor } from './backdrop.js';
 const SH = ico('shard', 'i-shard');
 const LOCK = ' ' + ico('lock');
@@ -250,7 +251,7 @@ export const UI = {
         </div>
       </div>
       <div class="title-foot">
-        <span class="keys"><span class="kbd">WASD</span> move <span class="kbd">MOUSE</span> aim <span class="kbd">HOLD LMB</span> focus <span class="kbd">SPACE</span> dash <span class="kbd">RMB</span> ultimate <span class="kbd">ESC</span> pause</span>
+        <span class="keys"><span class="kbd">WASD</span> move <span class="kbd">MOUSE</span> aim <span class="kbd">HOLD LMB</span> focus <span class="kbd">SPACE</span> dash <span class="kbd">RMB</span> ultimate <span class="kbd">ESC</span> pause <span class="kbd">F</span> fullscreen</span>
         <span class="tip"><b>TIP</b> ${escapeHtml(pick(TIPS))}</span>
       </div>
     </div>`);
@@ -326,6 +327,8 @@ export const UI = {
             <div class="panel"><h3>MODE</h3>
               <div class="tabs">${modes.map(([m, n]) => `<button class="tab ${sel.mode === m ? 'active' : ''}" data-mode="${m}" ${Unlocks.mode(m) ? '' : 'disabled'} title="${modeLockMsg[m] || ''}">${n}${Unlocks.mode(m) ? '' : LOCK}</button>`).join('')}</div>
               <div class="hint mt">${sel.mode === 'main' ? 'Survive 5:00. Two mini-bosses, then the final boss at 4:00.' : sel.mode === 'endless' ? 'No timer. A boss every 2 minutes. How long can you last?' : 'All five final bosses back to back. Fastest time wins. You start with 15 upgrades, and get 5 more after each boss.'}</div>
+              ${sel.mode === 'bossrush' ? `<div class="marks">${DIFF_ORDER.map((d) => { const t = (s.rush || {})[d]; return `<div class="mk ${t ? 'on' : ''}" style="--dc:${DIFFICULTIES[d].color}"><span>${t ? ico('check') : ''}</span><b>${DIFFICULTIES[d].name}</b><i>${t ? 'Cleared · ' + fmtTime(t) : 'Not cleared'}</i></div>`; }).join('')}</div>` : ''}
+              ${sel.mode === 'endless' ? `<div class="marks">${DIFF_ORDER.map((d) => { const t = (s.endless || {})[d] || 0; return `<div class="mk ${t >= 300 ? 'on' : ''}" style="--dc:${DIFFICULTIES[d].color}"><b>${DIFFICULTIES[d].name}</b><i>Best ${fmtTime(t)}</i><span class="pips">${ENDLESS_MARKS.map(([m]) => `<em class="${t >= m ? 'on' : ''}" title="${m / 60}:00">${m / 60}</em>`).join('')}</span></div>`; }).join('')}</div><div class="hint" style="font-size:12px;margin-top:6px">Milestones at 5, 10, 15 and 20 minutes pay bonus shards the first time on each difficulty.</div>` : ''}
             </div>
             <div class="panel col" style="flex:1;overflow-y:auto"><h3>ARENA</h3>
               ${ARENAS.map((a, i) => {
@@ -420,7 +423,7 @@ export const UI = {
     el.innerHTML = `<table class="lb"><tr><th>#</th><th>PILOT</th><th>SHIP</th><th>${isRush ? 'TIME' : 'LEVEL'}</th><th style="text-align:right">${isRush ? 'SCORE' : 'SCORE'}</th></tr>
       ${res.entries.slice(0, limit).map((e, i) => {
         const sh = SHIPS.find((s) => s.id === e.ship);
-        const me = (highlightId && e.id === highlightId) || (e.mine) || (myName && String(e.name).toLowerCase() === myName);
+        const me = (highlightId && e.id === highlightId) || e.mine || (e.pid && e.pid === Save.data.pid) || (!e.pid && myName && String(e.name).toLowerCase() === myName);
         return `<tr class="${me ? 'me' : ''}"><td class="rank">${i + 1}</td><td class="nm">${escapeHtml(e.name)}${e.won ? ` <span class="gold" title="Victory">${ico('star')}</span>` : ''}</td><td style="color:${sh ? sh.color : '#fff'}">${sh ? sh.name : '?'}</td><td>${isRush ? fmtTimeMs(e.time || 0) : 'LV ' + (e.level || '?')}</td><td class="sc">${fmtNum(e.score)}</td></tr>`;
       }).join('')}</table>`;
   },
@@ -644,6 +647,8 @@ export const UI = {
         <div class="set"><span>Crosshair size</span><select data-sel="reticle">${[['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']].map(([v, n]) => `<option value="${v}" ${s.reticle === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
         <div class="set"><span>Crosshair colour</span><select data-sel="reticleColor">${[['#ffffff', 'White'], ['#3dff9e', 'Green'], ['#22e4ff', 'Cyan'], ['#ff3dd2', 'Pink']].map(([v, n]) => `<option value="${v}" ${s.reticleColor === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
         ${tog('aimLine', 'Aim guide line')}
+        <div class="set"><span>Lock mouse while playing<br><small class="muted">Keeps the cursor inside the game so it never reaches your tabs or dock. Press ESC to free it.</small></span><div class="toggle ${s.lockMouse !== false ? 'on' : ''}" data-tog="lockMouse"></div></div>
+        <div class="set"><span>Fullscreen <span class="kbd">F</span></span><button class="btn small" data-fs>${isFullscreen() ? 'EXIT FULLSCREEN' : 'GO FULLSCREEN'}</button></div>
         ${rng('particles', 'Particle amount', 0.2, 1, 0.1)}
         ${tog('dmgNumbers', 'Damage numbers')}
         ${tog('flashes', 'Screen flashes')}
@@ -658,6 +663,7 @@ export const UI = {
     on('[data-rng]', 'input', (e, el) => { s[el.dataset.rng] = +el.value; Audio.applySettings(); Save.save(); });
     on('[data-rng]', 'change', (e, el) => { if (el.dataset.rng === 'sfx') Audio.play('select'); });
     click('[data-tog]', (e, el) => { const k = el.dataset.tog; s[k] = !s[k]; el.classList.toggle('on', s[k]); Audio.applySettings(); Save.save(); Audio.play('select'); });
+    click('[data-fs]', (e, el) => { toggleFullscreen(); setTimeout(() => { el.textContent = isFullscreen() ? 'EXIT FULLSCREEN' : 'GO FULLSCREEN'; }, 300); });
     on('[data-sel]', 'change', (e, el) => { s[el.dataset.sel] = el.value; Save.save(); Audio.play('select'); });
     on('[data-quality]', 'change', (e, el) => { s.quality = el.value; Save.save(); App.applyQuality(); Audio.play('select'); });
     on('[data-name]', 'input', (e, el) => { Save.data.name = el.value.slice(0, 12); Save.save(); });
@@ -810,12 +816,14 @@ export const UI = {
         <button class="btn primary" data-resume data-primary>RESUME</button>
         <button class="btn" data-build>VIEW BUILD</button>
         <button class="btn" data-settings>SETTINGS</button>
+        <button class="btn" data-fs>${isFullscreen() ? 'EXIT FULLSCREEN' : 'FULLSCREEN'} <span class="kbd">F</span></button>
         <button class="btn danger" data-quit>ABANDON RUN</button>
       </div>
       <div class="hint mt">Tip: ${escapeHtml(pick(TIPS))}</div>
     </div>`);
     click('[data-resume]', () => App.resume());
     click('[data-build]', () => UI.buildView(() => UI.pause()));
+    click('[data-fs]', () => { toggleFullscreen(); setTimeout(() => UI.pause(), 300); });
     click('[data-settings]', () => UI.settings(() => UI.pause()));
     click('[data-quit]', () => { if (confirm('Abandon this run? You will still earn Shards for what you did.')) App.abandon(); });
     setKeys((e) => { if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') { App.resume(); return true; } });
@@ -852,9 +860,9 @@ export const UI = {
             ${bd.time ? `<div class="bd"><span>Survival time</span><b>${fmtNum(bd.time)}</b></div>` : ''}`}
             <div class="bd"><span>Shards earned</span><b class="gold">${SH} ${fmtNum(r.shards)}</b></div>
           </div>
-          <h3 class="mt">SUBMIT TO LEADERBOARD</h3>
-          <div class="submit-row"><input type="text" maxlength="12" placeholder="YOUR NAME" value="${escapeHtml(Save.data.name)}" data-name ${r.score > 0 ? '' : 'disabled'}><button class="btn gold" data-submit ${r.score > 0 ? '' : 'disabled'}>SUBMIT</button></div>
-          <div class="hint mt" data-sub-status>${r.score > 0 ? (Leaderboard.online ? 'Post your score to the online board.' : 'Online board not set up yet; scores save to this device.') : 'Complete Boss Rush to post a time.'}</div>
+          <h3 class="mt">LEADERBOARD</h3>
+          <div class="submit-row"><input type="text" maxlength="12" placeholder="YOUR NAME" value="${escapeHtml(Save.data.name)}" data-name><button class="btn gold" data-submit>SAVE NAME</button></div>
+          <div class="hint mt" data-sub-status>${r.score <= 0 ? (r.mode === 'bossrush' ? 'Complete Boss Rush to post a time.' : 'No score to post.') : r.newBest ? 'Posting your new personal best…' : `Your best here is ${fmtNum(r.prevBest)}, already on the board. Beat it to replace it.`}</div>
           ${r.missions ? `<h3 class="mt">DAILY MISSIONS ${r.missions.shards ? `<span class="gold">+${SH}${r.missions.shards}</span>` : ''}</h3>${missionList(r.missions.completed, true)}` : ''}
         </div>
         <div class="panel">
@@ -863,7 +871,9 @@ export const UI = {
           ${dmgBreakdown(r)}
           <h3 class="mt">BUILD</h3>
           <div class="build">${r.weaponList.map((w) => `<div class="it ${w.evo ? 'evo' : ''}" title="${w.evo ? WEAPONS[w.id].evo.name : WEAPONS[w.id].name}"><img src="${wIcon(w.id, w.evo)}"><i>${w.level}</i></div>`).join('')}${r.passiveList.map((p) => `<div class="it" title="${PASSIVES[p.id].name}"><img src="${pIcon(p.id)}"><i>${p.level}</i></div>`).join('')}</div>
-          ${newAchs.length || unlockedShips.length ? '<h3 class="mt">UNLOCKED</h3>' : ''}
+          ${newAchs.length || unlockedShips.length || r.rushBest || (r.newMarks && r.newMarks.length) ? '<h3 class="mt">UNLOCKED</h3>' : ''}
+          ${r.won && r.mode === 'bossrush' && r.rushBest ? `<div class="ach-pop"><span class="gold">${ico('trophy')}</span><div><b>${r.rushFirst ? 'BOSS RUSH CLEARED' : 'NEW BOSS RUSH RECORD'} · ${DIFFICULTIES[r.difficulty].name}</b><div class="muted">All five bosses in ${fmtTime(r.time)}. Marked on the Launch Bay.</div></div></div>` : ''}
+          ${(r.newMarks || []).map(([t, b]) => `<div class="ach-pop"><span class="gold">${ico('star')}</span><div><b>ENDLESS ${t / 60}:00 MILESTONE · ${DIFFICULTIES[r.difficulty].name}</b> <span class="gold">+${SH}${b}</span><div class="muted">Survived ${t / 60} minutes in Endless.</div></div></div>`).join('')}
           ${unlockedShips.map((s) => `<div class="ach-pop"><img src="${shipImg(s, 40)}" style="width:32px"><div><b>NEW SHIP: ${s.name}</b><div class="muted">${escapeHtml(s.desc)}</div></div></div>`).join('')}
           ${newAchs.map((a, i) => `<div class="ach-pop" style="animation-delay:${0.3 + i * 0.15}s"><span class="gold">${ico('trophy')}</span><div><b>${a.name.toUpperCase()}</b> <span class="gold">+${SH}${a.reward}</span><div class="muted">${escapeHtml(a.desc)}</div></div></div>`).join('')}
           ${r.discoveredNames && r.discoveredNames.length ? `<div class="hint mt">Codex: discovered ${r.discoveredNames.join(', ')}</div>` : ''}
@@ -890,21 +900,23 @@ export const UI = {
       };
       requestAnimationFrame(step);
     }
-    let submitted = false;
-    const submit = async () => {
-      if (submitted || r.score <= 0) return;
-      const inp = root().querySelector('[data-name]');
-      const name = (inp.value || '').trim().slice(0, 12) || 'PILOT';
-      Save.data.name = name; Save.save();
-      submitted = true;
+    // Personal bests are posted automatically and replace your older entry on the board.
+    const post = async (name) => {
       const st = root().querySelector('[data-sub-status]');
-      const btn = root().querySelector('[data-submit]');
-      btn.disabled = true; st.textContent = 'Submitting…';
-      const res = await Leaderboard.submit(key, { name, score: r.score, ship: r.ship, time: r.time, kills: r.kills, level: r.level, won: r.won });
-      if (!st.isConnected) return;
-      if (res.online && res.ok) { st.innerHTML = '<span style="color:var(--green)">Score posted online!</span>'; Audio.play('coin'); }
-      else if (res.online) { st.innerHTML = `<span class="gold">Could not reach the online board (${escapeHtml(res.error || 'error')}). Saved on this device.</span>`; }
-      else st.innerHTML = '<span style="color:var(--green)">Saved to this device\'s leaderboard.</span>';
+      const res = await Leaderboard.submit(key, { name, pid: Save.data.pid, score: r.score, ship: r.ship, time: r.time, kills: r.kills, level: r.level, won: r.won });
+      if (!st || !st.isConnected) return;
+      if (res.online && res.ok) st.innerHTML = `<span style="color:var(--green)">New personal best posted online as <b>${escapeHtml(name)}</b>.</span>`;
+      else if (res.online) st.innerHTML = `<span class="gold">Could not reach the online board (${escapeHtml(res.error || 'error')}). Saved on this device.</span>`;
+      else st.innerHTML = `<span style="color:var(--green)">New personal best saved to this device's board as <b>${escapeHtml(name)}</b>.</span>`;
+    };
+    const nameNow = () => { const inp = root().querySelector('[data-name]'); return ((inp && inp.value) || Save.data.name || '').trim().slice(0, 12) || 'PILOT-' + Save.data.pid.slice(0, 4).toUpperCase(); };
+    if (r.score > 0 && r.newBest) post(nameNow());
+    const submit = () => {
+      const name = nameNow();
+      Save.data.name = name; Save.save();
+      Audio.play('select');
+      if (r.score > 0 && r.newBest) post(name); // re-post the best under the new name
+      else { const st = root().querySelector('[data-sub-status]'); if (st) st.innerHTML = `Name saved. Your next personal best posts as <b>${escapeHtml(name)}</b>.`; }
     };
     click('[data-submit]', submit);
     click('[data-share]', async () => {

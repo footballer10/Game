@@ -1,6 +1,6 @@
 // The Run: one play session of NEON ONSLAUGHT.
 import { TAU, clamp, lerp, rand, dist2, segDist2, angleTo, RNG, hashString, SpatialHash, pick } from './util.js';
-import { ENEMIES, ARENAS, arenaById, shipById, DIFFICULTIES, PASSIVES, BOSSES, LAB, SHIPS } from './data.js';
+import { ENEMIES, ARENAS, arenaById, shipById, DIFFICULTIES, PASSIVES, BOSSES, LAB, SHIPS, ENDLESS_MARKS } from './data.js';
 import { WEAPONS, WEAPON_IDS, ULTS, buildOffers } from './weapons.js';
 import { AI, initEnemy, Director } from './enemies.js';
 import { BOSS_AI, shardAI } from './bosses.js';
@@ -404,7 +404,7 @@ export class Run {
       const v = Math.round(amt);
       if (v >= 1) this.fx.texts.add(target.x, target.y - e.r * 0.4, crit ? v + '!' : String(v), crit ? '#ffe23d' : (o.color || '#ffffff'), crit ? 17 : 12.5, crit ? 0.75 : 0.55);
     }
-    if (e.boss) {
+    if (e.boss && this.src !== 'ult') {
       P.ult = Math.min(100, P.ult + amt * 0.0025 * st.ultRate);
     }
     if (crit) Audio.play('crit'); else Audio.play('hit', 1 + Math.random() * 0.3);
@@ -503,7 +503,8 @@ export class Run {
     if (cm > this.maxComboMult) this.maxComboMult = cm;
     const pts = Math.round(e.score * cm * this.diff.score);
     this.score += pts; this.breakdown.kills += pts;
-    P.ult = Math.min(100, P.ult + 0.9 * P.st.ultRate * (e.elite ? 5 : 1));
+    // kills made by your ultimate (including its burn) do not charge the next one
+    if (this.src !== 'ult') P.ult = Math.min(100, P.ult + 0.9 * P.st.ultRate * (e.elite ? 5 : 1));
     if (this.mod === 'vampire') this.heal(0.35, true);
     // effects
     const big = e.r > 22 || e.elite;
@@ -684,7 +685,7 @@ export class Run {
     const n = big ? 3 : (Math.random() < 0.15 * (1 + P.st.luck) ? 3 : 1);
     const items = [];
     for (let i = 0; i < n; i++) {
-      const offers = buildOffers(this, 3, this.offerRng, PASSIVES);
+      const offers = buildOffers(this, 3, this.offerRng, PASSIVES, { ownedOnly: true });
       const pick1 = offers.find((o) => o.type === 'evo') || offers.find((o) => o.type !== 'heal' && o.type !== 'shards') || offers[0];
       this.applyOffer(pick1);
       items.push(pick1);
@@ -776,6 +777,14 @@ export class Run {
     if (playing) this.time += gdt;
     this.updatePlayer(gdt, playing);
     if (playing) this.updateTimeline(gdt);
+    if (playing && this.mode === 'endless') {
+      for (const [t] of ENDLESS_MARKS) if (this.time >= t && (this.markT || 0) < t) {
+        const best = (Save.data.endless || {})[this.diff.id] || 0;
+        this.banners.push({ text: 'MILESTONE ' + Math.round(t / 60) + ':00', sub: best < t ? 'NEW MARK REACHED · BONUS SHARDS' : 'SURVIVED ' + Math.round(t / 60) + ' MINUTES', color: '#3dff9e', t: 0, life: 2.4, small: true });
+        Audio.play('levelup');
+      }
+      this.markT = this.time;
+    }
     if (playing) this.director.update(gdt, this.time);
     if (playing) this.updateSurge(gdt);
     this.hazards.update(gdt);

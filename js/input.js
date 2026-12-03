@@ -42,7 +42,15 @@ export const Input = {
     });
     window.addEventListener('keyup', (e) => keys.delete(e.code));
     window.addEventListener('blur', () => { keys.clear(); mouse.left = mouse.right = false; });
-    window.addEventListener('mousemove', (e) => { if (e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return; mouse.x = e.clientX; mouse.y = e.clientY; mouse.moved = true; lastDevice = 'mouse'; });
+    window.addEventListener('mousemove', (e) => {
+      if (e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return;
+      if (document.pointerLockElement === canvas) {
+        // locked: the real cursor is hidden and frozen, so steer a virtual one
+        mouse.x = Math.max(0, Math.min(window.innerWidth, mouse.x + (e.movementX || 0)));
+        mouse.y = Math.max(0, Math.min(window.innerHeight, mouse.y + (e.movementY || 0)));
+      } else { mouse.x = e.clientX; mouse.y = e.clientY; }
+      mouse.moved = true; lastDevice = 'mouse';
+    });
     canvas.addEventListener('mousedown', (e) => {
       if (touch.inRun && lastDevice === 'touch') return;
       if (e.button === 0) { mouse.left = true; mouse.leftPressed = true; }

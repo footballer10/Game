@@ -542,3 +542,15 @@ b, strong { font-weight: 700; }
 .hrow span:not(.kbd) { color: var(--dim); margin-left: auto; }
 
 .athumb { flex: 0 0 52px; width: 52px; height: 52px; border: 1px solid; background-size: cover; background-position: center; }
+
+/* ---------- Mode progress marks (Boss Rush clears, Endless milestones) ---------- */
+.marks { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
+.mk { display: grid; grid-template-columns: 18px 92px 1fr auto; align-items: center; gap: 6px; font-size: 13px; padding: 4px 8px; border: 1px solid var(--hair); color: var(--dim); }
+.mk:not(:has(> span:first-child)) { grid-template-columns: 84px 1fr auto; }
+.mk b { font-family: var(--head); font-size: 11px; letter-spacing: .1em; color: var(--dc); }
+.mk i { font-style: normal; font-family: var(--mono); font-size: 11px; white-space: nowrap; }
+.mk.on { border-color: color-mix(in srgb, var(--dc) 50%, transparent); background: color-mix(in srgb, var(--dc) 7%, transparent); color: var(--text); }
+.mk > span:first-child .ico { width: 14px; height: 14px; color: var(--dc); }
+.mk .pips { display: flex; gap: 3px; }
+.mk .pips em { font-style: normal; font-family: var(--mono); font-size: 10px; width: 20px; text-align: center; padding: 1px 0; border: 1px solid var(--hair2); color: var(--dim); }
+.mk .pips em.on { background: var(--dc); border-color: var(--dc); color: #05060b; font-weight: 700; }

@@ -20,6 +20,13 @@ export function boardKey(mode, arena, diff, date) {
   return `main_${arena}_${diff}`;
 }
 
+// One row per player: their highest score (newest wins a tie). Entries from before
+// pilot ids existed are grouped by name instead.
+function dedupe(sorted) {
+  const seen = new Set();
+  return sorted.filter((e) => { const k = e.pid ? 'p:' + e.pid : 'n:' + String(e.name).toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+}
+
 export const Leaderboard = {
   get online() { return !!base; },
   async submit(board, entry) {
@@ -31,10 +38,15 @@ export const Leaderboard = {
       kills: entry.kills | 0,
       level: entry.level | 0,
       won: !!entry.won,
+      pid: String(entry.pid || '').slice(0, 16),
     };
     // local copy
     const local = loadLocal();
     const arr = local[board] || (local[board] = []);
+    // only keep this player's best on the local board
+    const old = arr.findIndex((e) => e.mine);
+    if (old >= 0 && arr[old].score > clean.score) return { ok: true, online: !!base, skipped: true };
+    if (old >= 0) arr.splice(old, 1);
     arr.push({ ...clean, ts: Date.now(), mine: true });
     arr.sort((a, b) => b.score - a.score);
     local[board] = arr.slice(0, 50);
@@ -57,13 +69,13 @@ export const Leaderboard = {
     const local = (loadLocal()[board] || []).slice(0, limit);
     if (!base) return { online: false, entries: local };
     try {
-      const url = `${base}/scores/${encodeURIComponent(board)}.json?orderBy=${encodeURIComponent('"score"')}&limitToLast=${limit}`;
+      const url = `${base}/scores/${encodeURIComponent(board)}.json?orderBy=${encodeURIComponent('"score"')}&limitToLast=${limit * 3}`;
       const res = await timedFetch(url);
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const j = (await res.json()) || {};
       const entries = Object.entries(j).map(([id, v]) => ({ id, ...v })).filter((v) => typeof v.score === 'number');
-      entries.sort((a, b) => b.score - a.score);
-      return { online: true, entries };
+      entries.sort((a, b) => b.score - a.score || (b.ts || 0) - (a.ts || 0));
+      return { online: true, entries: dedupe(entries).slice(0, limit) };
     } catch (e) {
       return { online: false, entries: local, error: String(e.message || e) };
     }

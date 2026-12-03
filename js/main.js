@@ -1,4 +1,5 @@
 // Entry point: game loop, app state, menu backdrop, end-of-run processing.
+import { MouseLock, toggleFullscreen } from './screen.js';
 import { Save } from './save.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
@@ -8,7 +9,7 @@ import { UI, parseChallenge } from './ui.js';
 import { WarpGrid, View, Particles, setRenderScale, GFX } from './fx.js';
 import { enemySprite, shipSprite } from './art.js';
 import { drawStars, Bloom, vignette } from './backdrop.js';
-import { ACHIEVEMENTS, SHIPS, ENEMIES, BOSSES, PASSIVES, MODIFIERS, arenaById } from './data.js';
+import { ACHIEVEMENTS, SHIPS, ENEMIES, BOSSES, PASSIVES, MODIFIERS, arenaById , ENDLESS_MARKS } from './data.js';
 import { WEAPONS } from './weapons.js';
 import { boardKey } from './leaderboard.js';
 import { Missions } from './missions.js';
@@ -66,6 +67,9 @@ function resize() {
 window.addEventListener('resize', resize);
 resize();
 Input.init(canvas);
+MouseLock.init(canvas,
+  () => !!(App.run && App.run.state === 'play' && Save.data.settings.lockMouse !== false && Input.lastDevice === 'mouse'),
+  () => { if (App.run && App.run.state === 'play') App.pause(); });
 
 // ---------- Menu backdrop ("attract mode") ----------
 class Attract {
@@ -221,9 +225,21 @@ const App = {
       if (r.mode === 'main' || r.mode === 'daily') {
         (s.beaten[r.arena] || (s.beaten[r.arena] = {}))[r.difficulty] = true;
       }
-      if (r.mode === 'bossrush') st.bossRushDone = true;
+      if (r.mode === 'bossrush') {
+        st.bossRushDone = true;
+        r.rushFirst = !s.rush[r.difficulty];
+        r.rushBest = !s.rush[r.difficulty] || r.time < s.rush[r.difficulty];
+        if (r.rushBest) s.rush[r.difficulty] = r.time;
+      }
     }
-    if (r.mode === 'endless') st.endlessBest = Math.max(st.endlessBest || 0, r.time);
+    if (r.mode === 'endless') {
+      st.endlessBest = Math.max(st.endlessBest || 0, r.time);
+      const prev = s.endless[r.difficulty] || 0;
+      r.newMarks = ENDLESS_MARKS.filter(([t]) => r.time >= t && prev < t);
+      const bonus = r.newMarks.reduce((a, m) => a + m[1], 0);
+      r.shards += bonus; r.markBonus = bonus;
+      s.endless[r.difficulty] = Math.max(prev, r.time);
+    }
     if (r.mode === 'daily') s.dailyDone[r.daily] = Math.max(s.dailyDone[r.daily] || 0, r.score);
     const key = boardKey(r.mode, r.arena, r.difficulty, r.daily);
     r.prevBest = s.best[key] || 0;
@@ -277,6 +293,8 @@ function frame(now) {
   Input.pollTouch();
   Input.touch.inRun = !!(App.run && App.run.state === 'play');
   if (!Input.touch.inRun) Input.releaseTouch();
+  if (Input.hit('KeyF')) toggleFullscreen();
+  if (MouseLock.locked() && !(App.run && App.run.state === 'play')) MouseLock.release();
   if (Input.hit('KeyM')) { Save.data.settings.muted = !Save.data.settings.muted; Audio.applySettings(); Save.save(); UI.toast('AUDIO', Save.data.settings.muted ? 'Muted' : 'Unmuted'); }
   const run = App.run;
   if (run) {

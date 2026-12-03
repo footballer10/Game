@@ -277,45 +277,56 @@ export const WEAPONS = {
     levels: ['+35% damage', '+25% length', '+40% damage, thicker beam', '+30% damage, +20% length'],
     evo: { passive: 'amp', name: 'SPECTRUM RAY', desc: 'The beam splits into a five-color fan of destruction.' },
     stats: (l) => ({ dps: lv([40, 54, 54, 76, 98], l), len: lv([420, 420, 520, 520, 620], l), width: lv([7, 7, 7, 10, 10], l) }),
+    // Beam angles: a main beam exactly on the aim, then side beams in mirrored pairs.
+    angles(run, w) {
+      const P = run.player, st = P.st;
+      const sides = (w.evo ? 4 : 0) + st.extra * (w.evo ? 2 : 1);
+      const spread = w.evo ? 0.1 : 0.14;
+      const out = [{ a: P.aim, main: true }];
+      for (let i = 0; i < sides; i++) { const k = Math.floor(i / 2) + 1; out.push({ a: P.aim + (i % 2 ? -1 : 1) * k * spread, k }); }
+      return out;
+    },
     update(run, w, dt) {
       const P = run.player, st = P.st;
       const s = w.evo ? { dps: 125, len: 760, width: 12 } : this.stats(w.level);
-      const n = w.evo ? 5 + st.extra : 1 + st.extra;
-      const spread = w.evo ? 0.2 : 0.16;
-      w.beams = w.beams || [];
-      w.beams.length = n;
       w.t -= dt;
-      const tick = w.t <= 0;
-      if (tick) w.t = 0.1 / (st.fireRate * P.fireMult);
+      if (w.t > 0) return;
+      w.t = 0.1 / (st.fireRate * P.fireMult);
       const len = s.len * st.duration, width = areaOf(run, s.width);
-      for (let i = 0; i < n; i++) {
-        const a = P.aim + (i - (n - 1) / 2) * spread;
-        const x2 = P.x + Math.cos(a) * len, y2 = P.y + Math.sin(a) * len;
-        w.beams[i] = { x2, y2, a };
-        if (tick) run.beamHit(P.x, P.y, x2, y2, width, dmgOf(run, s.dps) * 0.1, { color: '#ffb0ee', noText: Math.random() < 0.6 });
+      for (const b of this.angles(run, w)) {
+        // side beams of the evolution are thinner and deal a bit less each
+        const wd = b.main ? width : width * 0.7, dm = b.main ? 1 : (w.evo ? 0.7 : 1);
+        const x0 = P.x + Math.cos(b.a) * 14, y0 = P.y + Math.sin(b.a) * 14;
+        run.beamHit(x0, y0, P.x + Math.cos(b.a) * len, P.y + Math.sin(b.a) * len, wd, dmgOf(run, s.dps) * 0.1 * dm, { color: '#ffb0ee', noText: Math.random() < 0.6 });
       }
-      if (tick) Audio.play('laser');
+      Audio.play('laser');
     },
     draw(run, w, view) {
-      if (!w.beams) return;
-      const ctx = view.ctx, P = run.player;
+      if (!w.level) return;
+      const ctx = view.ctx, P = run.player, st = P.st;
+      const s = w.evo ? { len: 760, width: 12 } : this.stats(w.level);
+      const len = s.len * st.duration, width = areaOf(run, s.width);
+      const cols = ['#ffe23d', '#3dff9e', '#3dc8ff', '#ff3d5a', '#c03dff'];
+      const t = run.time;
       view.apply();
-      const width = areaOf(run, w.evo ? 12 : (w.level >= 4 ? 10 : 7));
-      const cols = ['#ff3d5a', '#ffe23d', '#3dff9e', '#3dc8ff', '#c03dff'];
-      w.beams.forEach((b, i) => {
-        if (!b) return;
-        const col = w.evo ? cols[i % cols.length] : '#ff4bd8';
-        const flick = 0.85 + Math.random() * 0.3;
-        ctx.lineCap = 'round';
-        ctx.strokeStyle = col; ctx.globalAlpha = 0.35;
-        ctx.lineWidth = width * 3.2 * flick;
-        ctx.beginPath(); ctx.moveTo(P.x, P.y); ctx.lineTo(b.x2, b.y2); ctx.stroke();
-        ctx.globalAlpha = 1; ctx.lineWidth = width * flick;
-        ctx.beginPath(); ctx.moveTo(P.x, P.y); ctx.lineTo(b.x2, b.y2); ctx.stroke();
-        ctx.strokeStyle = '#fff'; ctx.lineWidth = width * 0.35;
-        ctx.beginPath(); ctx.moveTo(P.x, P.y); ctx.lineTo(b.x2, b.y2); ctx.stroke();
-        view.sprite(dotSprite(col, 6), b.x2, b.y2, 0, 1 + Math.random() * 0.5);
-      });
+      ctx.lineCap = 'butt';
+      for (const b of this.angles(run, w)) {
+        const col = !w.evo ? '#ff4bd8' : b.main ? '#ff6ae0' : cols[(b.k * 2 + (b.a > P.aim ? 0 : 1)) % cols.length];
+        const wd = (b.main ? width : width * 0.7) * (0.94 + Math.sin(t * 40 + b.a * 9) * 0.06);
+        const c = Math.cos(b.a), sn = Math.sin(b.a);
+        const x0 = P.x + c * 14, y0 = P.y + sn * 14, x1 = P.x + c * len, y1 = P.y + sn * len;
+        // fade in from the nose and out at the tip so the beams never pile up into a blob
+        const g = ctx.createLinearGradient(x0, y0, x1, y1);
+        g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.06, col); g.addColorStop(0.85, col); g.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.strokeStyle = g;
+        ctx.globalAlpha = b.main ? 0.28 : 0.16; ctx.lineWidth = wd * 2.6;
+        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+        ctx.globalAlpha = b.main ? 1 : 0.75; ctx.lineWidth = wd;
+        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+        if (b.main) { ctx.globalAlpha = 0.9; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = wd * 0.3; ctx.beginPath(); ctx.moveTo(x0 + c * 10, y0 + sn * 10); ctx.lineTo(x1 - c * 40, y1 - sn * 40); ctx.stroke(); }
+      }
+      ctx.globalAlpha = 1;
+      ctx.lineCap = 'round';
     },
   },
 
@@ -671,7 +682,7 @@ function spawnTurret(run, x, y) {
 
 // ---------- Upgrade offer generation ----------
 // Returns array of option objects: {type:'weapon'|'passive'|'evo'|'heal'|'shards', id, levels, rarity}
-export function buildOffers(run, count, rng, PASSIVES) {
+export function buildOffers(run, count, rng, PASSIVES, opts = {}) {
   const P = run.player, st = P.st;
   const pool = [];
   const wslots = 6, pslots = 6;
@@ -683,11 +694,12 @@ export function buildOffers(run, count, rng, PASSIVES) {
       if (P.passives.some((p) => p.id === ev.passive)) pool.push({ type: 'evo', id: w.id, weight: 30 });
     }
   }
-  if (P.weapons.length < wslots) {
+  // chests (ownedOnly) only upgrade what you already have, so they never fill a slot you wanted for something else
+  if (P.weapons.length < wslots && !opts.ownedOnly) {
     for (const id of WEAPON_IDS) if (!P.weapons.some((w) => w.id === id)) pool.push({ type: 'weapon', id, weight: 5.5 });
   }
   for (const p of P.passives) if (p.level < PASSIVES[p.id].max) pool.push({ type: 'passive', id: p.id, weight: 8 });
-  if (P.passives.length < pslots) {
+  if (P.passives.length < pslots && !opts.ownedOnly) {
     for (const id of Object.keys(PASSIVES)) if (!P.passives.some((p) => p.id === id)) pool.push({ type: 'passive', id, weight: 5 });
   }
   // Nudge toward partner passives of owned weapons

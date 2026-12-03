@@ -6,6 +6,8 @@ export const DIFFICULTIES = {
   nightmare: { id: 'nightmare', name: 'NIGHTMARE', color: '#ff2b55', hp: 2.4, spawn: 1.42, dmg: 1.5, bullet: 1.32, elite: 2.6, score: 3, shards: 2.4, regen: 0, desc: '+140% HP, elite-heavy swarms, bosses gain new attacks. ×3 score.' },
 };
 export const DIFF_ORDER = ['normal', 'hard', 'nightmare'];
+// Endless milestones (seconds) and the shards each one pays the first time on each difficulty.
+export const ENDLESS_MARKS = [[300, 40], [600, 80], [900, 150], [1200, 250]];
 
 export const ARENAS = [
   {
