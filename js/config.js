@@ -3,4 +3,4 @@
 //   'https://neon-onslaught-default-rtdb.firebaseio.com'
 // See FIREBASE_SETUP.md for step-by-step instructions.
 // Leave it empty to use the offline (this-device-only) leaderboard.
-export const FIREBASE_DB_URL = '';
+export const FIREBASE_DB_URL = 'https://neon-onslaught-default-rtdb.firebaseio.com';
