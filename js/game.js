@@ -778,8 +778,14 @@ export class Run {
     P.hurtT = Math.max(0, P.hurtT - dt);
     if (!playing && this.state !== 'victory') { P.vx *= 0.9; P.vy *= 0.9; return; }
     // aim
-    const pad = Input.pad;
-    if (pad.connected && (Math.abs(pad.ax) + Math.abs(pad.ay) > 0.3)) {
+    const pad = Input.pad, touch = Input.touch;
+    if (touch.aimMag > 0.25) {
+      P.aim = Math.atan2(touch.ay, touch.ax);
+      P.mx = P.x + Math.cos(P.aim) * 320; P.my = P.y + Math.sin(P.aim) * 320;
+    } else if (Input.lastDevice === 'touch') {
+      const e = this.nearestEnemy(P.x, P.y, 700);
+      if (e) { P.aim = Math.atan2(e.y - P.y, e.x - P.x); P.mx = e.x; P.my = e.y; }
+    } else if (pad.connected && (Math.abs(pad.ax) + Math.abs(pad.ay) > 0.3)) {
       P.aim = Math.atan2(pad.ay, pad.ax);
       P.mx = P.x + Math.cos(P.aim) * 320; P.my = P.y + Math.sin(P.aim) * 320;
     } else if (Input.lastDevice === 'pad') {
@@ -792,7 +798,7 @@ export class Run {
       P.aim = Math.atan2(wy - P.y, wx - P.x);
     }
     // focus fire
-    P.focus = (Input.mouse.left || pad.focus) && this.state === 'play';
+    P.focus = (Input.mouse.left || pad.focus || touch.aimMag > 0.92) && this.state === 'play';
     P.fireMult = P.focus ? 1.35 : 1;
     // movement
     const mv = Input.moveVector();
@@ -807,7 +813,7 @@ export class Run {
       P.dashT += dt;
       if (P.dashT >= st.dashCd) { P.dashT = 0; P.dashCharges++; }
     }
-    if ((Input.anyHit('Space', 'ShiftLeft', 'ShiftRight') || pad.dash) && P.dashCharges > 0 && P.dashing <= 0 && this.state === 'play') {
+    if ((Input.anyHit('Space', 'ShiftLeft', 'ShiftRight') || pad.dash || touch.dash) && P.dashCharges > 0 && P.dashing <= 0 && this.state === 'play') {
       let dx = mv.x, dy = mv.y;
       if (!dx && !dy) { dx = Math.cos(P.aim); dy = Math.sin(P.aim); }
       const l = Math.hypot(dx, dy) || 1;
@@ -820,7 +826,7 @@ export class Run {
       this.fx.particles.burst(P.x, P.y, this.ship.color, 12, 260, 0.35, 3);
     }
     // ultimate
-    if ((Input.mouse.rightPressed || Input.hit('KeyE') || pad.ult) && P.ult >= 100 && this.state === 'play') {
+    if ((Input.mouse.rightPressed || Input.hit('KeyE') || pad.ult || touch.ult) && P.ult >= 100 && this.state === 'play') {
       P.ult = 0;
       Save.data.stats.ults++;
       ULTS[this.ship.ult.id](this);
@@ -1343,7 +1349,7 @@ export class Run {
     // hitbox core
     view.sprite(dotSprite('#ffffff', 2), P.x, P.y, 0);
     // crosshair at cursor
-    if (Input.lastDevice !== 'pad') {
+    if (Input.lastDevice === 'mouse' || (Input.lastDevice === 'touch' && Input.touch.aimMag > 0.25)) {
       view.apply();
       ctx.strokeStyle = P.focus ? '#ffe23d' : 'rgba(255,255,255,0.7)';
       ctx.lineWidth = 2 / view.z;

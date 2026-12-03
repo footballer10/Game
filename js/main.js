@@ -263,10 +263,13 @@ function frame(now) {
   fpsAcc += dt; fpsN++;
   if (fpsAcc >= 0.5) { fps = Math.round(fpsN / fpsAcc); fpsAcc = 0; fpsN = 0; }
   Input.pollPad();
+  Input.pollTouch();
+  Input.touch.inRun = !!(App.run && App.run.state === 'play');
+  if (!Input.touch.inRun) Input.releaseTouch();
   if (Input.hit('KeyM')) { Save.data.settings.muted = !Save.data.settings.muted; Audio.applySettings(); Save.save(); UI.toast('AUDIO', Save.data.settings.muted ? 'Muted' : 'Unmuted'); }
   const run = App.run;
   if (run) {
-    if ((Input.hit('Escape') || Input.hit('KeyP') || Input.pad.pause) && run.state === 'play') App.pause();
+    if ((Input.hit('Escape') || Input.hit('KeyP') || Input.pad.pause || Input.touch.pause) && run.state === 'play') App.pause();
     else if (Input.pad.pause && run.state === 'paused') App.resume();
     if (run.state === 'play') Quality.sample(dt);
     run.fx.particles.quality = Save.data.settings.particles * Quality.particleMult();

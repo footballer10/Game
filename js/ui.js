@@ -119,7 +119,7 @@ export const UI = {
         </div>
       </div>
       <div class="title-foot">
-        <span><span class="kbd">WASD</span>/<span class="kbd">ARROWS</span> move · <span class="kbd">MOUSE</span> aim · <span class="kbd">HOLD LMB</span> focus · <span class="kbd">SPACE</span> dash · <span class="kbd">RMB</span>/<span class="kbd">E</span> ultimate · <span class="kbd">ESC</span> pause</span>
+        <span class="keys"><span class="kbd">WASD</span>/<span class="kbd">ARROWS</span> move · <span class="kbd">MOUSE</span> aim · <span class="kbd">HOLD LMB</span> focus · <span class="kbd">SPACE</span> dash · <span class="kbd">RMB</span>/<span class="kbd">E</span> ultimate · <span class="kbd">ESC</span> pause</span>
         <span>Tip: ${escapeHtml(pick(TIPS))}</span>
       </div>
     </div>`);

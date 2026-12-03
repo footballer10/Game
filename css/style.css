@@ -15,7 +15,8 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: var(--body); user-select: none; -webkit-user-select: none; }
-canvas#game { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; cursor: crosshair; }
+canvas#game { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; cursor: crosshair; touch-action: none; }
+html, body { overscroll-behavior: none; touch-action: manipulation; }
 body.in-run canvas#game { cursor: none; }
 #ui { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
 #ui > * { pointer-events: auto; }
@@ -283,3 +284,14 @@ input, select { font-family: var(--body); }
 ::-webkit-scrollbar { width: 8px; }
 ::-webkit-scrollbar-thumb { background: rgba(0,240,255,.3); }
 ::-webkit-scrollbar-track { background: transparent; }
+
+/* ---------- Touch / small devices ---------- */
+#rotate { display: none; }
+@media (orientation: portrait) and (pointer: coarse) {
+  #rotate { display: flex; position: fixed; inset: 0; z-index: 100; background: var(--bg); color: var(--c1); font-family: var(--head); letter-spacing: 2px; font-size: 18px; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 30px; gap: 16px; }
+  #rotate div { font-size: 64px; animation: spinHint 2s ease-in-out infinite; }
+}
+@keyframes spinHint { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(90deg); } }
+@media (pointer: coarse) {
+  .title-foot .keys { display: none; }
+}

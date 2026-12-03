@@ -35,6 +35,45 @@ function bar(ctx, x, y, w, h, frac, color, bg = 'rgba(255,255,255,0.08)', glow =
   ctx.shadowBlur = 0;
 }
 
+function drawTouch(run, ctx, dpr) {
+  const T = Input.touch, P = run.player;
+  ctx.save();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.globalCompositeOperation = 'source-over';
+  const stick = (st, col) => {
+    if (!st) return;
+    ctx.globalAlpha = 0.25; ctx.fillStyle = col;
+    ctx.beginPath(); ctx.arc(st.ox, st.oy, T.R, 0, TAU); ctx.fill();
+    ctx.globalAlpha = 0.6; ctx.strokeStyle = col; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(st.ox, st.oy, T.R, 0, TAU); ctx.stroke();
+    ctx.globalAlpha = 0.85; ctx.fillStyle = col;
+    ctx.beginPath(); ctx.arc(st.x, st.y, T.R * 0.42, 0, TAU); ctx.fill();
+  };
+  stick(T.move, '#00f0ff');
+  stick(T.aim, P.focus ? '#ffe23d' : '#ff2bd6');
+  const B = T.buttons();
+  const now = performance.now();
+  const btn = (b, col, on, frac) => {
+    const pressed = b && T['_' + (b.label === 'II' ? 'pause' : b.label.toLowerCase())] && now - T['_' + (b.label === 'II' ? 'pause' : b.label.toLowerCase())] < 120;
+    ctx.globalAlpha = on ? 0.9 : 0.4;
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.beginPath(); ctx.arc(b.x, b.y, b.r * (pressed ? 0.92 : 1), 0, TAU); ctx.fill();
+    ctx.strokeStyle = col; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(b.x, b.y, b.r * (pressed ? 0.92 : 1), -Math.PI / 2, -Math.PI / 2 + TAU * frac); ctx.stroke();
+    if (on) { ctx.shadowColor = col; ctx.shadowBlur = 14; ctx.stroke(); ctx.shadowBlur = 0; }
+    ctx.fillStyle = on ? '#fff' : 'rgba(255,255,255,0.6)';
+    ctx.font = `900 ${Math.round(b.r * (b.label === 'II' ? 0.75 : 0.36))}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(b.label, b.x, b.y + 1);
+  };
+  const st = P.st;
+  btn(B.dash, run.ship.color, P.dashCharges > 0, P.dashCharges > 0 ? 1 : P.dashT / st.dashCd);
+  btn(B.ult, '#ffe23d', P.ult >= 100, P.ult / 100);
+  btn(B.pause, '#ffffff', true, 1);
+  if (P.dashCharges > 1) { ctx.fillStyle = '#fff'; ctx.font = `700 ${Math.round(B.dash.r * 0.3)}px ${FONT}`; ctx.fillText('×' + P.dashCharges, B.dash.x, B.dash.y + B.dash.r * 0.55); }
+  ctx.restore();
+  ctx.globalAlpha = 1;
+}
+
 export function drawHUD(run, ctx, cw, ch, dpr, fps) {
   const P = run.player, st = P.st;
   const u = dpr * clamp(Math.min(ch / dpr / 820, cw / dpr / 1300), 0.9, 1.3);
@@ -90,7 +129,7 @@ export function drawHUD(run, ctx, cw, ch, dpr, fps) {
   if (ready) {
     const k = 0.6 + 0.4 * Math.sin(run.realTime * 8);
     ctx.globalAlpha = k;
-    txt(ctx, `${run.ship.ult.name} READY — ${Input.lastDevice === 'pad' ? 'Y / RB' : 'RIGHT CLICK / E'}`, hx, uy + 26 * u, 11 * u, '#ffe23d');
+    txt(ctx, `${run.ship.ult.name} READY — ${Input.lastDevice === 'pad' ? 'Y / RB' : Input.lastDevice === 'touch' ? 'TAP ULT' : 'RIGHT CLICK / E'}`, hx, uy + 26 * u, 11 * u, '#ffe23d');
     ctx.globalAlpha = 1;
   }
 
@@ -228,9 +267,17 @@ export function drawHUD(run, ctx, cw, ch, dpr, fps) {
     ctx.globalAlpha = 1;
   }
 
+  if (Input.touch.enabled && run.state === 'play') drawTouch(run, ctx, dpr);
+
   // Tutorial hints during first run
   if (run.tutorial && run.state === 'play') {
-    const tips = [
+    const tips = Input.lastDevice === 'touch' ? [
+      [0, 6, 'Drag on the LEFT side to move. Drag on the RIGHT side to aim.'],
+      [6, 12, 'Your weapon fires automatically and aims for you when you are not aiming.'],
+      [12, 18, 'Tap DASH to dodge through danger. You are invincible while dashing.'],
+      [18, 26, 'Collect XP crystals to level up and choose upgrades.'],
+      [26, 34, 'Your ULTIMATE charges from kills. Tap ULT when it glows.'],
+    ] : [
       [0, 6, 'Move with WASD or the arrow keys. Aim with the mouse.'],
       [6, 12, 'Your weapon fires automatically. Hold LEFT CLICK to focus fire.'],
       [12, 18, 'Press SPACE to dash through danger. You are invincible while dashing.'],
