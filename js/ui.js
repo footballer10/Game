@@ -109,8 +109,8 @@ function dmgBreakdown(r) {
   const evo = Object.fromEntries((r.weaponList || []).map((w) => [w.id, w.evo]));
   return `<h3 class="mt">DAMAGE BY SOURCE</h3><div class="dmg">${rows.map(([k, v]) => {
     const W = WEAPONS[k];
-    const name = W ? (evo[k] ? W.evo.name : W.name) : k === 'ult' ? 'Ultimate: ' + (r.ultName || '') : k === 'ram' ? 'Hull Ram' : 'Passives & other';
-    const col = W ? (evo[k] ? '#ffe23d' : W.color) : k === 'ult' ? '#ffe23d' : k === 'ram' ? '#3dff9e' : '#9aa6c0';
+    const name = W ? (evo[k] ? W.evo.name : W.name) : k === 'ult' ? 'Ultimate: ' + (r.ultName || '') : k === 'ram' ? 'Hull Ram' : k === 'meteor' ? 'Meteor Shower' : 'Passives & other';
+    const col = W ? (evo[k] ? '#ffe23d' : W.color) : k === 'ult' ? '#ffe23d' : k === 'ram' ? '#3dff9e' : k === 'meteor' ? '#ff9a3d' : '#9aa6c0';
     const icon = W ? `<img src="${wIcon(k, evo[k])}">` : `<span class="di">${k === 'ult' ? '✦' : k === 'ram' ? '▲' : '•'}</span>`;
     const pct = v / total * 100;
     return `<div class="dr" style="--dc:${col}">${icon}<span class="dn">${escapeHtml(name)}</span><div class="dbar"><i style="width:${pct.toFixed(1)}%"></i></div><b>${pct.toFixed(0)}%</b></div>`;

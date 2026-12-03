@@ -170,8 +170,16 @@ export function drawHUD(run, ctx, cw, ch, dpr, fps) {
     txt(ctx, `BOSS ${Math.min(run.rushIdx + 1, 5)} / 5`, cx, pad + xpH + 40 * u, 11 * u, 'rgba(255,255,255,0.6)', 'center');
   }
 
-  // ---- Boss bars ----
+  // ---- Active surge ----
   let by = pad + xpH + 70 * u;
+  if (run.surge) {
+    const S = run.surge, sw = 220 * u;
+    const blink = S.t < 3 && Math.floor(run.realTime * 6) % 2;
+    stxt(ctx, `${S.name}  ${Math.ceil(S.t)}s`, cx, by, 13 * u, blink ? '#ffffff' : S.color, 'center', 900, 3 * u);
+    bar(ctx, cx - sw / 2, by + 10 * u, sw, 4 * u, S.t / S.max, S.color);
+    by += 30 * u;
+  }
+  // ---- Boss bars ----
   for (const b of run.bosses) {
     const bw = Math.min(cw * 0.5, 620 * u), bx = cx - bw / 2;
     txt(ctx, BOSSES[b.bossId].name, bx, by, 13 * u, b.color, 'left', 900);
@@ -246,7 +254,7 @@ export function drawHUD(run, ctx, cw, ch, dpr, fps) {
   }
 
   // ---- Banners ----
-  let smallY = ch * 0.3;
+  let smallY = run.banners.some((b) => !b.small && !b.big && !b.warn) ? ch * 0.24 + 70 * u : ch * 0.3;
   for (const b of run.banners) {
     const k = b.t / b.life;
     const fadeIn = Math.min(1, b.t * 6), fadeOut = Math.min(1, (b.life - b.t) * 3);

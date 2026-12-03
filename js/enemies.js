@@ -255,6 +255,14 @@ export class Director {
   }
   event(t) {
     const r = this.run, P = r.player;
+    // sometimes a surge instead of a formation
+    if (t > 40 && !r.boss && !r.surge && r.mode !== 'bossrush' && Math.random() < 0.35) {
+      const kinds = ['gold', 'xp', 'power', 'meteor'].filter((k) => k !== this.lastSurge);
+      const k = pick(kinds);
+      this.lastSurge = k;
+      r.startSurge(k);
+      return;
+    }
     const kind = pick(t < 60 ? ['ring', 'stream'] : ['ring', 'stream', 'pack', 'ring2']);
     if (kind === 'ring' || kind === 'ring2') {
       const n = Math.round(14 + t / 12);

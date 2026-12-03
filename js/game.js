@@ -13,6 +13,8 @@ import { Save } from './save.js';
 let EID = 1;
 const BOSS_HP_FINAL_DIFF = (d) => 1 + (d.hp - 1) * 0.5;
 
+const COMBO_MILESTONES = { 25: ['KILLING SPREE', '#3dff9e'], 50: ['RAMPAGE', '#ffe23d'], 100: ['UNSTOPPABLE', '#ffae00'], 200: ['GODLIKE', '#ff2b55'], 400: ['NEON LEGEND', '#ff2bd6'], 800: ['BEYOND LEGEND', '#00f0ff'] };
+
 export class Run {
   constructor(opts, hooks = {}) {
     this.opts = opts;
@@ -51,6 +53,7 @@ export class Run {
     this.hpScale = 1;
     this.damageDealt = 0;
     this.dmgBySrc = {}; this.src = 'other';
+    this.surge = null; // { kind, t, max, name, color }
     this.discovered = new Set();
     this.timeline = this.buildTimeline();
     this.hazards = new Hazards(this);
@@ -107,7 +110,7 @@ export class Run {
     const st = {};
     const glass = this.mod === 'glass';
     st.dmg = (sh.dmg || 1) * (1 + 0.1 * this.plv('power')) * (1 + 0.05 * L('dmg')) * (glass ? 2 : 1);
-    st.fireRate = (sh.fireRate || 1) * (1 + 0.08 * this.plv('overclock')) * (b.overdrive > 0 ? 3 : 1);
+    st.fireRate = (sh.fireRate || 1) * (1 + 0.08 * this.plv('overclock')) * (b.overdrive > 0 ? 3 : 1) * (b.surge > 0 ? 1.4 : 1);
     st.cdr = (sh.cdr || 1) * (1 - 0.03 * this.plv('capacitor'));
     st.speed = sh.speed * (1 + 0.07 * this.plv('thrusters')) * (1 + 0.03 * L('speed')) * (this.mod === 'speed' ? 1.3 : 1) * (b.overdrive > 0 ? 1.5 : 1);
     st.maxHp = Math.round((sh.hp + 15 * this.plv('plating') + 10 * L('hp')) * (glass ? 0.5 : 1));
@@ -267,7 +270,38 @@ export class Run {
     this.lasers.push(l);
     return l;
   }
-  addWarnZone(x, y, r, delay, dmg, color) { this.warnZones.push({ x, y, r, delay, t: 0, dmg, color }); }
+  addWarnZone(x, y, r, delay, dmg, color, hurtEnemies = 0) { this.warnZones.push({ x, y, r, delay, t: 0, dmg, color, hurtEnemies }); }
+  startSurge(kind) {
+    const defs = {
+      gold: { name: 'GOLD RUSH', sub: 'ENEMIES DROP SHARDS', color: '#ffd23b', dur: 12 },
+      xp: { name: 'XP SURGE', sub: 'DOUBLE XP', color: '#3dc8ff', dur: 14 },
+      power: { name: 'POWER SURGE', sub: '+40% FIRE RATE', color: '#ff2bd6', dur: 12 },
+      meteor: { name: 'METEOR SHOWER', sub: 'METEORS HIT EVERYTHING. DODGE!', color: '#ff9a3d', dur: 10 },
+    };
+    const d = defs[kind];
+    this.surge = { kind, t: d.dur, max: d.dur, name: d.name, color: d.color, acc: 0 };
+    this.banners.push({ text: d.name, sub: d.sub, color: d.color, t: 0, life: 2.2 });
+    if (kind === 'power') { this.player.buffs.surge = d.dur; this.recompute(); }
+    Audio.play('evolve');
+    this.grid.impulse(this.player.x, this.player.y, 900, 600);
+  }
+  updateSurge(dt) {
+    const S = this.surge;
+    if (!S) return;
+    S.t -= dt;
+    if (S.kind === 'meteor') {
+      S.acc += dt;
+      while (S.acc > 0.28) {
+        S.acc -= 0.28;
+        const P = this.player;
+        const near = Math.random() < 0.35;
+        const x = clamp(near ? P.x + rand(-160, 160) : P.x + rand(-700, 700), 60, this.W - 60);
+        const y = clamp(near ? P.y + rand(-160, 160) : P.y + rand(-450, 450), 60, this.H - 60);
+        this.addWarnZone(x, y, rand(70, 110), 1.1, 16, '#ff9a3d', 1);
+      }
+    }
+    if (S.t <= 0) this.surge = null;
+  }
   addWarnLine(x1, y1, x2, y2, w, delay, dmg, color, hurtEnemies = false) { this.warnLines.push({ x1, y1, x2, y2, w, delay, t: 0, dmg, color, hurtEnemies }); }
   addBlackHole(x, y, life, str) { this.hazards.addHole(x, y, life, str, false); }
   spawnLaserWall(n) { this.hazards.spawnWall(n); }
@@ -437,6 +471,13 @@ export class Run {
     if (e.elite) this.eliteKills++;
     this.combo++;
     this.comboT = 1.6;
+    const MS = COMBO_MILESTONES[this.combo];
+    if (MS) {
+      this.banners.push({ text: MS[0], sub: `${this.combo} COMBO`, color: MS[1], t: 0, life: 1.6, small: true });
+      Audio.play('levelup');
+      this.fx.particles.ring(P.x, P.y, MS[1], 260, 0.5, 10);
+      this.grid.impulse(P.x, P.y, 700, 380);
+    }
     if (this.combo > this.maxCombo) this.maxCombo = this.combo;
     const cm = this.comboMult;
     if (cm > this.maxComboMult) this.maxComboMult = cm;
@@ -452,7 +493,7 @@ export class Run {
     Audio.play('explode', big ? 0.8 : 0.3);
     if (e.elite) { this.shake(0.2); this.dropPickup('chest', e.x, e.y); }
     // XP drop
-    const xpv = e.xp * (1 + this.time / 240) * P.st.xp;
+    const xpv = e.xp * (1 + this.time / 240) * P.st.xp * (this.surge && this.surge.kind === 'xp' ? 2 : 1);
     if (xpv > 0) this.dropXp(e.x, e.y, xpv);
     // random drops
     const luck = 1 + P.st.luck;
@@ -460,7 +501,7 @@ export class Run {
     if (r < 0.006 * luck && this.mod !== 'vampire') this.dropPickup('heal', e.x, e.y);
     else if (r < 0.009 * luck) this.dropPickup('magnet', e.x, e.y);
     else if (r < 0.0115 * luck) this.dropPickup('bomb', e.x, e.y);
-    else if (r < 0.0235 * luck) this.dropPickup('coin', e.x, e.y);
+    else if (r < 0.0235 * luck * (this.surge && this.surge.kind === 'gold' ? 7 : 1)) this.dropPickup('coin', e.x, e.y);
     // special deaths
     if (e.type === 'splitter' && e.gen < 2) {
       for (let i = 0; i < 2; i++) {
@@ -707,6 +748,7 @@ export class Run {
     this.updatePlayer(gdt, playing);
     if (playing) this.updateTimeline(gdt);
     if (playing) this.director.update(gdt, this.time);
+    if (playing) this.updateSurge(gdt);
     this.hazards.update(gdt);
     // world time scale for enemies
     let edt = gdt;
@@ -930,9 +972,9 @@ export class Run {
         if (tg.dead || tg.spawnT > 0 || tg.hidden) return;
         if (dist2(P.x, P.y, e.x, e.y) < (P.r * 0.8 + e.r) ** 2) {
           if (P.st.ram && tg.hitT && (tg.hitT.ram || 0) <= this.time) {
-            tg.hitT.ram = this.time + 0.25;
+            tg.hitT.ram = this.time + 0.3;
             this.src = 'ram';
-            this.damage(e, 22 * P.st.dmg * (1 + this.time / 90), { knock: 420, color: '#3dff9e' });
+            this.damage(e, 16 * P.st.dmg * (1 + this.time / 90), { knock: 420, color: '#3dff9e' });
             this.src = 'other';
             this.fx.particles.burst(e.x, e.y, '#3dff9e', 6, 220, 0.25, 2.5);
           }
@@ -1063,6 +1105,7 @@ export class Run {
       if (z.t >= z.delay && !z.done) {
         z.done = true;
         if (dist2(z.x, z.y, P.x, P.y) < (z.r + P.r * 0.5) ** 2) this.hurtPlayer(z.dmg, z.x, z.y);
+        if (z.hurtEnemies) { this.src = 'meteor'; this.explode(z.x, z.y, z.r, 70 * this.hpScale, '#ff9a3d', { noText: false }); this.src = 'other'; }
         this.fx.particles.burst(z.x, z.y, z.color, 14, 360, 0.45, 4);
         this.grid.impulse(z.x, z.y, 400, z.r * 2);
         Audio.play('explode', 0.6);
