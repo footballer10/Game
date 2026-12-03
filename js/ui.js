@@ -6,7 +6,13 @@ import { Audio } from './audio.js';
 import { Input } from './input.js';
 import { Leaderboard, boardKey } from './leaderboard.js';
 import { Missions, ALL_BONUS } from './missions.js';
-import { glowSprite, iconURL } from './fx.js';
+import { glowSprite, iconURL, withScale } from './fx.js';
+import { shipSprite, enemySprite } from './art.js';
+import { ico } from './icons.js';
+import { Floor } from './backdrop.js';
+const SH = ico('shard', 'i-shard');
+const LOCK = ' ' + ico('lock');
+const CHK = ' ' + ico('check', 'i-inline');
 import { fmtTime, fmtTimeMs, fmtNum, escapeHtml, todayKey, pick } from './util.js';
 
 const root = () => document.getElementById('ui');
@@ -16,25 +22,43 @@ let cardFocus = -1;
 
 // ---------- image helpers ----------
 const imgCache = new Map();
-function spriteURL(shape, color, r, size = 96, rot = -Math.PI / 2, opts) {
-  const key = `${shape}|${color}|${r}|${size}|${rot}`;
+// Renders a game sprite into a data URL at 2x for crisp menu images.
+// zoom > 1 enlarges the subject (its outer glow may be cropped), baked at a matching scale so it stays sharp.
+function bakeURL(key, size, rot, make, zoom = 1) {
   if (imgCache.has(key)) return imgCache.get(key);
-  const spr = glowSprite(shape, color, r, opts);
+  const px = size * 2;
+  const spr = withScale(2 * zoom, make);
   const c = document.createElement('canvas');
-  c.width = c.height = size;
+  c.width = c.height = px;
   const g = c.getContext('2d');
-  g.translate(size / 2, size / 2); g.rotate(rot);
-  const s = Math.min(1, size / spr.width);
+  g.translate(px / 2, px / 2); g.rotate(rot);
+  const W = spr.width / spr.s;
+  const s = Math.min(2, px / W) * zoom / spr.s;
   g.scale(s, s);
   g.drawImage(spr, -spr.width / 2, -spr.height / 2);
   const url = c.toDataURL();
   imgCache.set(key, url);
   return url;
 }
-const shipImg = (s, size = 96) => spriteURL('ship_' + s.id, s.color, 22, size);
+function spriteURL(shape, color, r, size = 96, rot = -Math.PI / 2, opts) {
+  return bakeURL(`g|${shape}|${color}|${r}|${size}|${rot}`, size, rot, () => glowSprite(shape, color, r, opts));
+}
+const shipImg = (s, size = 96) => bakeURL(`ship|${s.id}|${size}`, size, -Math.PI / 2, () => shipSprite(s.id, s.color, 22), 1.7);
 const wIcon = (id, evo) => iconURL('w', id, evo ? '#ffe23d' : WEAPONS[id].color);
 const pIcon = (id) => iconURL('p', id, PASSIVES[id].color);
-const enemyImg = (id) => spriteURL(ENEMIES[id].shape, ENEMIES[id].color, 18, 72, 0);
+const enemyImg = (id) => bakeURL(`en|${id}`, 72, 0, () => enemySprite(id, ENEMIES[id].color, 18), 1.35);
+// Arena preview: a crop of the painted floor, cached as a data URL.
+function arenaThumb(a) {
+  return bakeThumb(`arena|${a.id}`, () => {
+    const f = new Floor(a, a.w, a.h);
+    const c = document.createElement('canvas'); c.width = 560; c.height = 180;
+    const g = c.getContext('2d');
+    const sw = f.img.width * 0.62, sh = sw * 180 / 560;
+    g.drawImage(f.img, (f.img.width - sw) / 2, (f.img.height - sh) / 2, sw, sh, 0, 0, 560, 180);
+    return c.toDataURL('image/jpeg', 0.82);
+  });
+}
+function bakeThumb(key, make) { if (!imgCache.has(key)) imgCache.set(key, make()); return imgCache.get(key); }
 const BOSS_SHAPE = { overseer: 'orb', hydra: 'diamond', crystal: 'diamond', singularity: 'ring', architect: 'square', omega: 'star', juggernaut: 'hex', carrier: 'bigsquare', weaver: 'star', sentinels: 'oct' };
 const bossImg = (id) => spriteURL(BOSS_SHAPE[id], BOSSES[id].color, 22, 72, 0);
 
@@ -51,7 +75,7 @@ window.addEventListener('keydown', (e) => {
   if (e.target && e.target.tagName === 'INPUT') { if (e.key === 'Enter' && keyHandler) keyHandler(e); return; }
   if (keyHandler && keyHandler(e)) e.preventDefault();
 });
-const topbar = (title, back = true) => `<div class="topbar">${back ? '<button class="btn small back" data-back>◄ BACK</button>' : '<span></span>'}<h2>${title}</h2><span class="shards">${fmtNum(Save.data.shards)}</span></div>`;
+const topbar = (title, back = true) => `<div class="topbar">${back ? `<button class="btn small back" data-back>${ico('back')}BACK</button>` : '<span></span>'}<h2>${title}</h2><span class="shards">${fmtNum(Save.data.shards)}</span></div>`;
 function backTo(fn) { click('[data-back]', () => { Audio.play('back'); fn(); }); setKeys((e) => { if (e.key === 'Escape') { Audio.play('back'); fn(); return true; } }); }
 
 // ---------- unlock helpers ----------
@@ -94,11 +118,11 @@ function missionList(fresh = [], compact = false) {
   return `<div class="missions ${compact ? 'compact' : ''}">${M.list.map((m) => {
     const isNew = fresh.includes(m);
     return `<div class="ms ${m.done ? 'done' : ''} ${isNew ? 'new' : ''}">
-      <div class="mt1"><span class="mchk">${m.done ? '✔' : ''}</span><span class="mtx">${escapeHtml(Missions.describe(m))}</span>${compact ? `<span class="mpc">${m.done ? (isNew ? 'DONE!' : '✔') : Missions.fmtProg(m)}</span>` : ''}<span class="mrw">◆${m.reward}</span></div>
+      <div class="mt1"><span class="mchk">${m.done ? ico('check') : ''}</span><span class="mtx">${escapeHtml(Missions.describe(m))}</span>${compact ? `<span class="mpc">${m.done ? (isNew ? 'DONE!' : ico('check')) : Missions.fmtProg(m)}</span>` : ''}<span class="mrw">${SH}${m.reward}</span></div>
       <div class="mbar"><i style="width:${(m.prog / m.target * 100).toFixed(1)}%"></i></div>
       <div class="mpr">${m.done ? (isNew ? 'COMPLETE!' : 'Complete') : Missions.fmtProg(m)}</div>
     </div>`;
-  }).join('')}<div class="mbonus ${M.bonus ? 'done' : ''}">${M.bonus ? '✔ All missions done. Bonus collected!' : `Finish all 3 for a bonus ◆${ALL_BONUS} (${done}/3)`}</div></div>`;
+  }).join('')}<div class="mbonus ${M.bonus ? 'done' : ''}">${M.bonus ? ico('check') + ' All missions done. Bonus collected!' : `Finish all 3 for a bonus ${SH}${ALL_BONUS} (${done}/3)`}</div></div>`;
 }
 
 function dmgBreakdown(r) {
@@ -111,10 +135,34 @@ function dmgBreakdown(r) {
     const W = WEAPONS[k];
     const name = W ? (evo[k] ? W.evo.name : W.name) : k === 'ult' ? 'Ultimate: ' + (r.ultName || '') : k === 'ram' ? 'Hull Ram' : k === 'meteor' ? 'Meteor Shower' : 'Passives & other';
     const col = W ? (evo[k] ? '#ffe23d' : W.color) : k === 'ult' ? '#ffe23d' : k === 'ram' ? '#3dff9e' : k === 'meteor' ? '#ff9a3d' : '#9aa6c0';
-    const icon = W ? `<img src="${wIcon(k, evo[k])}">` : `<span class="di">${k === 'ult' ? '✦' : k === 'ram' ? '▲' : '•'}</span>`;
+    const icon = W ? `<img src="${wIcon(k, evo[k])}">` : `<span class="di">${ico(k === 'ult' ? 'bolt' : k === 'ram' ? 'ram' : 'dot')}</span>`;
     const pct = v / total * 100;
     return `<div class="dr" style="--dc:${col}">${icon}<span class="dn">${escapeHtml(name)}</span><div class="dbar"><i style="width:${pct.toFixed(1)}%"></i></div><b>${pct.toFixed(0)}%</b></div>`;
   }).join('')}</div>`;
+}
+
+// ---------- run grade ----------
+const GRADE_COL = { S: '#ffd23b', A: '#3dff9e', B: '#22e4ff', C: '#ff9a3d', D: '#ff3d5e' };
+export function runGrade(r) {
+  let g, why;
+  if (r.mode === 'bossrush') {
+    if (r.won) { g = r.time < 180 ? 'S' : r.time < 240 ? 'A' : 'B'; why = r.time < 180 ? 'Cleared in under 3 minutes.' : 'Clear under ' + (r.time < 240 ? '3:00 for S.' : '4:00 for A.'); }
+    else { g = r.bossesKilled >= 3 ? 'C' : 'D'; why = `${r.bossesKilled} of 5 bosses defeated.`; }
+  } else if (r.mode === 'endless') {
+    const t = r.time;
+    g = t >= 900 ? 'S' : t >= 600 ? 'A' : t >= 360 ? 'B' : t >= 180 ? 'C' : 'D';
+    why = g === 'S' ? 'Survived 15 minutes or more.' : `Survive ${fmtTime([180, 360, 600, 900][['D', 'C', 'B', 'A'].indexOf(g)])} for the next grade.`;
+  } else if (r.won) {
+    const bits = [r.hpFrac >= 0.5, r.maxCombo >= 120, !!r.fastFinal];
+    const n = bits.filter(Boolean).length;
+    g = n >= 2 ? 'S' : n === 1 ? 'A' : 'B';
+    const miss = [['finish above 50% hull', bits[0]], ['reach a 120 combo', bits[1]], ['kill the final boss fast', bits[2]]].filter((x) => !x[1]).map((x) => x[0]);
+    why = g === 'S' ? 'Victory with style.' : `For a higher grade: ${miss.slice(0, 2).join(' or ')}.`;
+  } else {
+    g = r.time >= 240 || r.reason === 'overload' ? 'C' : 'D';
+    why = g === 'C' ? 'You reached the final boss.' : 'Reach the final boss at 4:00 for a C.';
+  }
+  return { g, why, color: GRADE_COL[g] };
 }
 
 // ---------- challenge links ----------
@@ -157,27 +205,53 @@ export const UI = {
   title() {
     Audio.music('menu');
     const s = Save.data;
-    const newAch = false;
-    set(`<div class="screen">
-      <div class="title-shards shards">${fmtNum(s.shards)}</div>
-      <div class="title-wrap">
-        <div class="logo"><div class="l1"><span class="glitch">NEON</span></div><div class="l2">ONSLAUGHT</div></div>
-        <div class="tagline">Survive 5 minutes. Destroy the core.</div>
-        <div class="title-row">
-        <div class="menu">
-          <button class="btn primary" data-go="setup">▶ PLAY</button>
-          <button class="btn gold" data-go="daily">★ DAILY CHALLENGE ${s.dailyDone[todayKey()] === undefined ? '<span class="badge-new">NEW</span>' : ''}</button>
-          <div class="row"><button class="btn" data-go="hangar">HANGAR</button><button class="btn" data-go="lab">LAB</button></div>
-          <div class="row"><button class="btn" data-go="leaderboards">SCORES</button><button class="btn" data-go="achievements">AWARDS</button></div>
-          <div class="row"><button class="btn" data-go="codex">CODEX</button><button class="btn" data-go="stats">STATS</button></div>
-          <div class="row"><button class="btn" data-go="howto">HOW TO PLAY</button><button class="btn" data-go="settings">SETTINGS</button></div>
+    const ship = shipById(s.lastShip) || SHIPS[0];
+    const arena = arenaById(s.lastArena);
+    const best = Math.max(0, ...Object.values(s.best || {}).map((v) => +v || 0));
+    const dailyNew = s.dailyDone[todayKey()] === undefined;
+    const item = (go, label, sub = '') => `<button class="btn mitem" data-go="${go}"><span class="ml">${label}</span>${sub ? `<span class="ms2">${sub}</span>` : ''}</button>`;
+    set(`<div class="screen title-screen">
+      <div class="title-grid">
+        <div class="title-left">
+          <div class="logo"><div class="l0">ARENA SURVIVAL</div><div class="l1">NEON</div><div class="l2">ONSLAUGHT</div></div>
+          <div class="tagline">Survive five minutes. Evolve your weapons. Break the boss.</div>
+          <nav class="menu">
+            <button class="btn primary play" data-go="setup">${ico('play')}<span>PLAY</span><span class="kbd">ENTER</span></button>
+            <button class="btn gold dailybtn" data-go="daily">${ico('calendar')}<span>DAILY CHALLENGE</span>${dailyNew ? '<span class="badge-new">NEW</span>' : ''}</button>
+            <div class="mgrid">
+              ${item('hangar', 'HANGAR', `${SHIPS.filter((x) => s.ships[x.id]).length}/${SHIPS.length} ships`)}
+              ${item('lab', 'LAB', 'Upgrades')}
+              ${item('leaderboards', 'SCORES', 'Online')}
+              ${item('achievements', 'AWARDS', `${Object.keys(s.achievements).length}/${ACHIEVEMENTS.length}`)}
+              ${item('codex', 'CODEX', 'Discoveries')}
+              ${item('stats', 'STATS', `${s.stats.runs} runs`)}
+              ${item('howto', 'HOW TO PLAY')}
+              ${item('settings', 'SETTINGS')}
+            </div>
+          </nav>
         </div>
-        <div class="panel title-missions"><h3>TODAY'S MISSIONS</h3>${missionList()}<div class="hint" style="margin-top:6px">New missions every day.</div></div>
+        <div class="title-right">
+          <div class="panel pilot" style="--sc:${ship.color}">
+            <h3>PILOT</h3>
+            <div class="pilot-row">
+              <img src="${shipImg(ship, 112)}" alt="">
+              <div class="pilot-info">
+                <div class="pn">${escapeHtml(s.name || 'UNNAMED PILOT')}</div>
+                <div class="ps" style="color:${ship.color}">${ship.name}<span class="muted"> · ${arena.name}</span></div>
+                <div class="pstats">
+                  <div><b class="num">${fmtNum(s.shards)}</b><span>${SH} shards</span></div>
+                  <div><b class="num">${fmtNum(s.stats.wins)}</b><span>wins</span></div>
+                  <div><b class="num">${fmtNum(best)}</b><span>best score</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="panel title-missions"><h3>TODAY'S MISSIONS</h3>${missionList()}</div>
         </div>
       </div>
       <div class="title-foot">
-        <span class="keys"><span class="kbd">WASD</span>/<span class="kbd">ARROWS</span> move · <span class="kbd">MOUSE</span> aim · <span class="kbd">HOLD LMB</span> focus · <span class="kbd">SPACE</span> dash · <span class="kbd">RMB</span>/<span class="kbd">E</span> ultimate · <span class="kbd">ESC</span> pause</span>
-        <span>Tip: ${escapeHtml(pick(TIPS))}</span>
+        <span class="keys"><span class="kbd">WASD</span> move <span class="kbd">MOUSE</span> aim <span class="kbd">HOLD LMB</span> focus <span class="kbd">SPACE</span> dash <span class="kbd">RMB</span> ultimate <span class="kbd">ESC</span> pause</span>
+        <span class="tip"><b>TIP</b> ${escapeHtml(pick(TIPS))}</span>
       </div>
     </div>`);
     click('[data-go]', (e, el) => { Audio.play('select'); UI[el.dataset.go](); });
@@ -196,7 +270,7 @@ export const UI = {
         ${sec('TOUCH + GAMEPAD', `<p><b>Touch:</b> drag on the left half to move and on the right half to aim. Push the aim stick all the way out to focus fire. Tap DASH and ULT on the right.</p><p><b>Gamepad:</b> left stick moves, right stick aims, A or LB dashes, Y or RB fires your ultimate, RT focuses fire, START pauses.</p>`)}
         ${sec('EVOLUTIONS', `<p>Get a weapon to <b>level 5</b> and own its matching passive, then a glowing <b>EVOLUTION</b> card can appear. Evolved weapons are far stronger. The Codex lists every recipe you have discovered.</p><p>Gold chests from bosses and elites give free upgrades.</p>`)}
         ${sec('SURGES + COMBOS', `<p>Mid-run surges shake things up: <b style="color:#ffd23b">GOLD RUSH</b> (shard drops), <b style="color:#3dc8ff">XP SURGE</b> (double XP), <b style="color:#ff2bd6">POWER SURGE</b> (faster firing) and <b style="color:#ff9a3d">METEOR SHOWER</b> (meteors hit you and enemies alike).</p><p>Kill quickly to build a combo. Higher combos multiply your score; getting hit resets it.</p>`)}
-        ${sec('PROGRESS', `<p>Every run earns <b class="gold">◆ Shards</b>. Spend them in the <b>LAB</b> on permanent upgrades and in the <b>HANGAR</b> on new ships. Beat an arena to unlock the next one, and win to unlock harder difficulties. Finish <b>daily missions</b> for bonus shards.</p><p>After a run, press <b>CHALLENGE A FRIEND</b> to send a link with your exact ship, arena and upgrade offers.</p>`)}
+        ${sec('PROGRESS', `<p>Every run earns <b class="gold">${SH} Shards</b>. Spend them in the <b>LAB</b> on permanent upgrades and in the <b>HANGAR</b> on new ships. Beat an arena to unlock the next one, and win to unlock harder difficulties. Finish <b>daily missions</b> for bonus shards.</p><p>After a run, press <b>CHALLENGE A FRIEND</b> to send a link with your exact ship, arena and upgrade offers.</p>`)}
       </div>
     </div>`);
     backTo(() => UI.title());
@@ -210,12 +284,12 @@ export const UI = {
     const target = c.m === 'bossrush' ? (c.w ? `cleared Boss Rush in <b>${fmtTimeMs(c.t)}</b>` : 'tried Boss Rush') : `scored <b>${fmtNum(c.sc)}</b>${c.m === 'endless' ? ` surviving ${fmtTime(c.t)}` : c.w ? ' and won' : ''}`;
     set(`<div class="screen dim" style="justify-content:center">
       <div class="panel challenge" style="--sc:${ship.color}">
-        <h3>⚔ INCOMING CHALLENGE</h3>
+        <h3>${ico('target')}INCOMING CHALLENGE</h3>
         <div class="ch-name">${escapeHtml(c.n)}</div>
         <div class="ch-line">${target}. Can you beat it?</div>
         <div class="ch-grid">
           <div class="kv"><img src="${shipImg(ship, 64)}"><div><b style="color:${ship.color}">${ship.name}</b><span>${escapeHtml(ship.perk)}</span></div></div>
-          <div class="kv"><div class="ch-sq" style="border-color:${arena.c1};box-shadow:0 0 10px ${arena.c1}"></div><div><b style="color:${arena.c1}">${arena.name}</b><span>${modeName} · <span style="color:${diff.color}">${diff.name}</span></span></div></div>
+          <div class="kv"><div class="athumb" style="background-image:url(${arenaThumb(arena)});border-color:${arena.c1}"></div><div><b style="color:${arena.c1}">${arena.name}</b><span>${modeName} · <span style="color:${diff.color}">${diff.name}</span></span></div></div>
           ${mod ? `<div class="kv"><div class="ch-sq" style="border-color:var(--c2);display:grid;place-items:center;color:var(--c2)">!</div><div><b style="color:var(--c2)">${mod.name}</b><span>${escapeHtml(mod.desc)}</span></div></div>` : ''}
         </div>
         <div class="hint">Same ship, same arena, same upgrade offers as ${escapeHtml(c.n)} got. The ship and arena are unlocked for this run only.</div>
@@ -249,14 +323,14 @@ export const UI = {
         <div class="setup">
           <div class="col">
             <div class="panel"><h3>MODE</h3>
-              <div class="tabs">${modes.map(([m, n]) => `<button class="tab ${sel.mode === m ? 'active' : ''}" data-mode="${m}" ${Unlocks.mode(m) ? '' : 'disabled'} title="${modeLockMsg[m] || ''}">${n}${Unlocks.mode(m) ? '' : ' 🔒'}</button>`).join('')}</div>
+              <div class="tabs">${modes.map(([m, n]) => `<button class="tab ${sel.mode === m ? 'active' : ''}" data-mode="${m}" ${Unlocks.mode(m) ? '' : 'disabled'} title="${modeLockMsg[m] || ''}">${n}${Unlocks.mode(m) ? '' : LOCK}</button>`).join('')}</div>
               <div class="hint mt">${sel.mode === 'main' ? 'Survive 5:00. Two mini-bosses, then the final boss at 4:00.' : sel.mode === 'endless' ? 'No timer. A boss every 2 minutes. How long can you last?' : 'All five final bosses back to back. Fastest time wins. You start with 15 upgrades, and get 5 more after each boss.'}</div>
             </div>
             <div class="panel col" style="flex:1;overflow-y:auto"><h3>ARENA</h3>
               ${ARENAS.map((a, i) => {
                 const ok = Unlocks.arena(i);
                 const b = s.beaten[a.id] || {};
-                return `<div class="arena-card ${sel.arena === a.id ? 'sel' : ''} ${ok ? '' : 'locked'}" data-arena="${a.id}" style="--ac1:${a.c1}">
+                return `<div class="arena-card ${sel.arena === a.id ? 'sel' : ''} ${ok ? '' : 'locked'}" data-arena="${a.id}" style="--ac1:${a.c1}"><div class="thumb" style="background-image:url(${arenaThumb(a)})"></div>
                   <div class="medals">${DIFF_ORDER.map((d) => `<i class="medal ${d} ${b[d] ? 'on' : ''}" title="${d}"></i>`).join('')}</div>
                   <div class="an">${ok ? a.name : '??? ' + a.name.replace(/./g, (c) => (c === ' ' ? ' ' : '·')).slice(0, 8)}</div>
                   <div class="ad">${ok ? escapeHtml(a.desc) : 'Beat ' + ARENAS[i - 1].name + ' to unlock.'}</div>
@@ -269,22 +343,22 @@ export const UI = {
             <div class="ship-grid">${SHIPS.map((sh) => {
               const ok = Unlocks.ship(sh);
               return `<div class="ship-card ${sel.ship === sh.id ? 'sel' : ''} ${ok ? '' : 'locked'}" data-ship="${sh.id}" style="--sc:${sh.color}">
-                ${ok ? '' : '<span class="lock">🔒</span>'}<img src="${shipImg(sh)}" alt=""><div class="sn" style="color:${ok ? sh.color : ''}">${sh.name}</div></div>`;
+                ${ok ? '' : `<span class="lock">${ico('lock')}</span>`}<img src="${shipImg(sh)}" alt=""><div class="sn" style="color:${ok ? sh.color : ''}">${sh.name}</div></div>`;
             }).join('')}</div>
             <div class="hint mt">Unlock more ships in the HANGAR with Shards, or by earning awards.</div>
           </div>
           <div class="panel col detail" style="--sc:${ship.color}">
-            <div class="flex"><img src="${shipImg(ship, 72)}" style="width:72px;height:72px"><div><div class="dn" style="color:${ship.color};text-shadow:0 0 14px ${ship.color}">${ship.name}</div><div class="hint">${escapeHtml(ship.perk)}</div></div></div>
+            <div class="flex"><img src="${shipImg(ship, 72)}" style="width:72px;height:72px"><div><div class="dn" style="color:${ship.color}">${ship.name}</div><div class="hint">${escapeHtml(ship.perk)}</div></div></div>
             <div class="dd">${escapeHtml(ship.desc)}</div>
             <div class="statrow"><span>HULL</span><div class="statbar"><i style="width:${ship.stats.hp / 1.65}%"></i></div><b>${ship.stats.hp}</b></div>
             <div class="statrow"><span>SPEED</span><div class="statbar"><i style="width:${ship.stats.speed / 3.3}%"></i></div><b>${ship.stats.speed}</b></div>
             <div class="kv">${wid === 'random' ? '<div style="width:34px;height:34px;display:grid;place-items:center;font-size:24px">?</div>' : `<img src="${wIcon(wid)}">`}<div><b>${wid === 'random' ? 'RANDOM WEAPON' : WEAPONS[wid].name.toUpperCase()}</b><span>${wid === 'random' ? 'A different starting weapon every run.' : escapeHtml(WEAPONS[wid].desc)}</span></div></div>
-            <div class="kv"><div style="width:34px;height:34px;display:grid;place-items:center;font-size:22px;color:var(--gold)">✦</div><div><b style="color:var(--gold)">ULT: ${ship.ult.name}</b><span>${escapeHtml(ship.ult.desc)}</span></div></div>
+            <div class="kv"><div style="width:34px;height:34px;display:grid;place-items:center;font-size:22px;color:var(--gold)">${ico('bolt')}</div><div><b style="color:var(--gold)">ULT: ${ship.ult.name}</b><span>${escapeHtml(ship.ult.desc)}</span></div></div>
             <h3 class="mt">DIFFICULTY</h3>
-            <div class="diff-row">${DIFF_ORDER.map((d) => `<button class="diff-btn ${sel.diff === d ? 'sel' : ''}" style="--dc:${DIFFICULTIES[d].color}" data-diff="${d}" ${Unlocks.diff(d) ? '' : 'disabled'}>${DIFFICULTIES[d].name}${Unlocks.diff(d) ? '' : ' 🔒'}</button>`).join('')}</div>
+            <div class="diff-row">${DIFF_ORDER.map((d) => `<button class="diff-btn ${sel.diff === d ? 'sel' : ''}" style="--dc:${DIFFICULTIES[d].color}" data-diff="${d}" ${Unlocks.diff(d) ? '' : 'disabled'}>${DIFFICULTIES[d].name}${Unlocks.diff(d) ? '' : LOCK}</button>`).join('')}</div>
             <div class="diff-desc">${escapeHtml(DIFFICULTIES[sel.diff].desc)} ${DIFF_ORDER.filter((d) => !Unlocks.diff(d)).map((d) => `<div class="lockmsg">${DIFFICULTIES[d].name}: ${diffLockMsg[d]}</div>`).join('')}</div>
             <div class="launch">
-              ${unlocked ? `<button class="btn primary" data-launch>LAUNCH ►</button><div class="hint mt" style="text-align:center">Best: ${fmtNum(s.best[boardKey(sel.mode, sel.arena, sel.diff)] || 0)} · <span class="kbd">ENTER</span> to launch</div>` : `<div class="lockmsg">Locked. ${ship.unlock.type === 'shards' ? `Unlock in the Hangar for ◆ ${ship.unlock.cost}.` : 'Unlock by earning: ' + escapeHtml((ACHIEVEMENTS.find((a) => a.id === ship.unlock.id) || {}).name || '')}</div><button class="btn gold mt" data-go-hangar>GO TO HANGAR</button>`}
+              ${unlocked ? `<button class="btn primary" data-launch>LAUNCH${ico('arrow')}</button><div class="hint mt" style="text-align:center">Best: ${fmtNum(s.best[boardKey(sel.mode, sel.arena, sel.diff)] || 0)} · <span class="kbd">ENTER</span> to launch</div>` : `<div class="lockmsg">Locked. ${ship.unlock.type === 'shards' ? `Unlock in the Hangar for ${SH} ${ship.unlock.cost}.` : 'Unlock by earning: ' + escapeHtml((ACHIEVEMENTS.find((a) => a.id === ship.unlock.id) || {}).name || '')}</div><button class="btn gold mt" data-go-hangar>GO TO HANGAR</button>`}
             </div>
           </div>
         </div>
@@ -319,10 +393,10 @@ export const UI = {
           <div class="mod">${mod.name}</div>
           <div class="muted" style="font-size:17px;margin:4px 0 16px">${escapeHtml(mod.desc)}</div>
           <div class="kv"><img src="${shipImg(ship, 64)}" style="width:52px;height:52px"><div><b style="color:${ship.color}">SHIP: ${ship.name}</b><span>${escapeHtml(ship.perk)} You can fly it even if it is locked.</span></div></div>
-          <div class="kv"><div style="flex:0 0 52px;width:52px;height:52px;border:2px solid ${arena.c1};box-shadow:0 0 10px ${arena.c1}"></div><div><b style="color:${arena.c1}">ARENA: ${arena.name}</b><span>${escapeHtml(arena.desc)}</span></div></div>
+          <div class="kv"><div class="athumb" style="background-image:url(${arenaThumb(arena)});border-color:${arena.c1}"></div><div><b style="color:${arena.c1}">ARENA: ${arena.name}</b><span>${escapeHtml(arena.desc)}</span></div></div>
           <div class="kv"><div style="flex:0 0 52px;width:52px;height:52px;display:grid;place-items:center;font-family:var(--head);font-size:22px;font-weight:900;border:2px solid ${DIFFICULTIES[d.difficulty].color};border-radius:50%;color:${DIFFICULTIES[d.difficulty].color};box-shadow:0 0 10px ${DIFFICULTIES[d.difficulty].color}">${d.difficulty === 'nightmare' ? 'III' : d.difficulty === 'hard' ? 'II' : 'I'}</div><div><b style="color:${DIFFICULTIES[d.difficulty].color}">${DIFFICULTIES[d.difficulty].name}</b><span>Daily runs earn ×1.5 Shards. Upgrade offers are the same for every player.</span></div></div>
           <div class="mt">${best !== undefined ? `Your best today: <b class="gold">${fmtNum(best)}</b>` : '<span class="gold">You have not played today\'s challenge yet.</span>'}</div>
-          <button class="btn primary mt" data-play style="width:100%">PLAY DAILY ►</button>
+          <button class="btn primary mt" data-play style="width:100%">PLAY DAILY${ico('arrow')}</button>
         </div>
         <div class="panel" style="min-height:400px"><h3>TODAY'S LEADERBOARD <span class="lb-status" id="lbs"></span></h3><div id="lbt"><div class="empty">Loading…</div></div></div>
       </div>
@@ -346,7 +420,7 @@ export const UI = {
       ${res.entries.slice(0, limit).map((e, i) => {
         const sh = SHIPS.find((s) => s.id === e.ship);
         const me = (highlightId && e.id === highlightId) || (e.mine) || (myName && String(e.name).toLowerCase() === myName);
-        return `<tr class="${me ? 'me' : ''}"><td class="rank">${i + 1}</td><td class="nm">${escapeHtml(e.name)}${e.won ? ' <span class="gold" title="Victory">★</span>' : ''}</td><td style="color:${sh ? sh.color : '#fff'}">${sh ? sh.name : '?'}</td><td>${isRush ? fmtTimeMs(e.time || 0) : 'LV ' + (e.level || '?')}</td><td class="sc">${fmtNum(e.score)}</td></tr>`;
+        return `<tr class="${me ? 'me' : ''}"><td class="rank">${i + 1}</td><td class="nm">${escapeHtml(e.name)}${e.won ? ` <span class="gold" title="Victory">${ico('star')}</span>` : ''}</td><td style="color:${sh ? sh.color : '#fff'}">${sh ? sh.name : '?'}</td><td>${isRush ? fmtTimeMs(e.time || 0) : 'LV ' + (e.level || '?')}</td><td class="sc">${fmtNum(e.score)}</td></tr>`;
       }).join('')}</table>`;
   },
 
@@ -366,22 +440,22 @@ export const UI = {
             <div class="ship-grid">${SHIPS.map((sh) => {
               const o = Unlocks.ship(sh);
               return `<div class="ship-card ${cur === sh.id ? 'sel' : ''} ${o ? '' : 'locked'}" data-ship="${sh.id}" style="--sc:${sh.color}">
-                ${o ? '' : `<span class="lock">${sh.unlock.type === 'shards' ? '◆' + sh.unlock.cost : '🔒'}</span>`}<img src="${shipImg(sh)}"><div class="sn" style="color:${o ? sh.color : ''}">${sh.name}</div>
+                ${o ? '' : `<span class="lock">${sh.unlock.type === 'shards' ? SH + sh.unlock.cost : ico('lock')}</span>`}<img src="${shipImg(sh)}"><div class="sn" style="color:${o ? sh.color : ''}">${sh.name}</div>
                 <div class="hint">${s.stats.shipWins[sh.id] ? s.stats.shipWins[sh.id] + ' wins' : (s.stats.shipRuns[sh.id] || 0) + ' runs'}</div></div>`;
             }).join('')}</div>
           </div>
           <div class="panel col detail" style="--sc:${ship.color}">
             <img src="${shipImg(ship, 160)}" style="width:160px;height:160px;margin:0 auto">
-            <div class="dn" style="color:${ship.color};text-shadow:0 0 14px ${ship.color};text-align:center">${ship.name}</div>
+            <div class="dn" style="color:${ship.color};text-align:center">${ship.name}</div>
             <div class="dd" style="text-align:center">${escapeHtml(ship.desc)}</div>
             <div class="statrow"><span>HULL</span><div class="statbar"><i style="width:${ship.stats.hp / 1.65}%"></i></div><b>${ship.stats.hp}</b></div>
             <div class="statrow"><span>SPEED</span><div class="statbar"><i style="width:${ship.stats.speed / 3.3}%"></i></div><b>${ship.stats.speed}</b></div>
             <div class="hint">${escapeHtml(ship.perk)}</div>
             <div class="kv">${ship.weapon === 'random' ? '<b style="width:34px;text-align:center;font-size:22px">?</b>' : `<img src="${wIcon(ship.weapon)}">`}<div><b>${ship.weapon === 'random' ? 'RANDOM' : WEAPONS[ship.weapon].name.toUpperCase()}</b><span>${ship.weapon === 'random' ? 'Random each run.' : escapeHtml(WEAPONS[ship.weapon].desc)}</span></div></div>
-            <div class="kv"><b style="width:34px;text-align:center;font-size:22px;color:var(--gold)">✦</b><div><b style="color:var(--gold)">${ship.ult.name}</b><span>${escapeHtml(ship.ult.desc)}</span></div></div>
+            <div class="kv"><b style="width:34px;text-align:center;font-size:22px;color:var(--gold)">${ico('bolt')}</b><div><b style="color:var(--gold)">${ship.ult.name}</b><span>${escapeHtml(ship.ult.desc)}</span></div></div>
             <div class="launch">
-              ${ok ? `<button class="btn primary" data-fly>FLY THIS SHIP ►</button>`
-                : u.type === 'shards' ? `<button class="btn gold" data-buy ${s.shards >= u.cost ? '' : 'disabled'} style="width:100%">UNLOCK FOR ◆ ${u.cost}</button>${s.shards < u.cost ? `<div class="lockmsg">You need ${u.cost - s.shards} more Shards.</div>` : ''}`
+              ${ok ? `<button class="btn primary" data-fly>FLY THIS SHIP${ico('arrow')}</button>`
+                : u.type === 'shards' ? `<button class="btn gold" data-buy ${s.shards >= u.cost ? '' : 'disabled'} style="width:100%">UNLOCK FOR ${SH} ${u.cost}</button>${s.shards < u.cost ? `<div class="lockmsg">You need ${u.cost - s.shards} more Shards.</div>` : ''}`
                 : `<div class="lockmsg">Earn the award <b>${escapeHtml(ach.name)}</b>: ${escapeHtml(ach.desc)}</div>`}
             </div>
           </div>
@@ -417,7 +491,7 @@ export const UI = {
             <div class="flex"><div class="ln">${u.name.toUpperCase()}</div><span class="sp"></span><span class="hint">${lv}/${u.max}</span></div>
             <div class="ld">${escapeHtml(u.desc)}${u.max > 1 ? ' per tier' : ''}</div>
             <div class="tiers">${Array.from({ length: u.max }, (_, i) => `<i class="${i < lv ? 'on' : ''}"></i>`).join('')}</div>
-            ${max ? '<button class="btn small" disabled>MAXED</button>' : `<button class="btn small gold" data-buy="${u.id}" ${s.shards >= cost ? '' : 'disabled'}>UPGRADE · ◆ ${fmtNum(cost)}</button>`}
+            ${max ? '<button class="btn small" disabled>MAXED</button>' : `<button class="btn small gold" data-buy="${u.id}" ${s.shards >= cost ? '' : 'disabled'}>UPGRADE · ${SH} ${fmtNum(cost)}</button>`}
           </div>`;
         }).join('')}</div>
         <div class="mt"><button class="btn small danger" data-refund>REFUND ALL (free)</button></div>
@@ -484,7 +558,7 @@ export const UI = {
       ${topbar(`AWARDS · ${done}/${ACHIEVEMENTS.length}`)}
       <div class="ach-grid">${ACHIEVEMENTS.map((a) => {
         const d = !!s.achievements[a.id];
-        return `<div class="ach ${d ? 'done' : ''}"><div class="ai"><span>${d ? '★' : '·'}</span></div><div><div class="an">${a.name.toUpperCase()}</div><div class="ad">${escapeHtml(a.desc)}</div></div><div class="ar">${d ? 'EARNED' : '◆ ' + a.reward}</div></div>`;
+        return `<div class="ach ${d ? 'done' : ''}"><div class="ai"><span>${d ? ico('star') : ico('lock')}</span></div><div><div class="an">${a.name.toUpperCase()}</div><div class="ad">${escapeHtml(a.desc)}</div></div><div class="ar">${d ? 'EARNED' : SH + a.reward}</div></div>`;
       }).join('')}</div>
     </div>`);
     backTo(() => UI.title());
@@ -604,7 +678,7 @@ export const UI = {
       desc = owned ? W.levels.slice(cur - 1, to - 1).join(' · ') : W.desc;
       lvl = owned ? `LV ${cur} → ${to}` : 'LV 1';
       pips = Array.from({ length: 5 }, (_, k) => `<i class="${k < cur ? 'on' : k < (owned ? to : 1) ? 'new' : ''}"></i>`).join('');
-      evoHint = `<div class="hint" style="margin-top:8px">Evolves with ${PASSIVES[W.evo.passive].name}${P.passives.some((p) => p.id === W.evo.passive) ? ' ✓' : ''}</div>`;
+      evoHint = `<div class="hint" style="margin-top:8px">Evolves with ${PASSIVES[W.evo.passive].name}${P.passives.some((p) => p.id === W.evo.passive) ? CHK : ''}</div>`;
     } else if (o.type === 'passive') {
       const p = PASSIVES[o.id];
       const owned = P.passives.find((x) => x.id === o.id);
@@ -627,7 +701,7 @@ export const UI = {
     const rarTag = o.rarity === 'rare' ? '<span class="rar rare">RARE +2</span>' : o.rarity === 'epic' ? '<span class="rar epic">EPIC +3</span>' : o.rarity === 'evo' ? '<span class="rar evo">EVOLVE</span>' : '';
     return `<div class="card rarity-${o.rarity}" data-card="${i}" style="--cc:${color};animation-delay:${i * 0.06}s">
       <span class="key">${i + 1}</span>${rarTag}
-      <img src="${img}"><div class="ct">${type}</div><div class="cn">${name}</div>${lvl ? `<div class="cl">${lvl}</div>` : ''}<div class="cd">${escapeHtml(desc)}</div>${evoHint}
+      <div class="cimg"><img src="${img}"></div><div class="ct">${type}</div><div class="cn">${name}</div>${lvl ? `<div class="cl">${lvl}</div>` : ''}<div class="cd">${escapeHtml(desc)}</div>${evoHint}
       ${pips ? `<div class="pips">${pips}</div>` : ''}</div>`;
   },
   levelUp(offers) {
@@ -638,7 +712,7 @@ export const UI = {
         <div class="lvl-sub">LEVEL ${run.player.level - run.levelQueue} · CHOOSE AN UPGRADE${run.levelQueue > 0 ? ` · ${run.levelQueue} MORE TO GO` : ''}</div>
         <div class="cards">${offs.map((o, i) => UI.offerCard(o, i, run)).join('')}</div>
         <div class="lvl-actions">
-          <button class="btn small" data-reroll ${run.rerolls > 0 ? '' : 'disabled'}>⟳ REROLL (${run.rerolls}) · R</button>
+          <button class="btn small" data-reroll ${run.rerolls > 0 ? '' : 'disabled'}>${ico('reroll')}REROLL (${run.rerolls}) · R</button>
           <button class="btn small" data-build>VIEW BUILD</button>
         </div>
       </div>`);
@@ -682,7 +756,7 @@ export const UI = {
           const W = WEAPONS[w.id];
           const hasP = P.passives.some((p) => p.id === W.evo.passive);
           return `<div class="kv"><img src="${wIcon(w.id, w.evo)}"><div><b style="color:${w.evo ? 'var(--gold)' : W.color}">${w.evo ? W.evo.name : W.name.toUpperCase()} · LV ${w.level}</b>
-          <span>${w.evo ? escapeHtml(W.evo.desc) : `Evolution: reach LV 5 ${w.level >= 5 ? '✓' : ''} + hold ${PASSIVES[W.evo.passive].name} ${hasP ? '✓' : ''}`}</span></div></div>`;
+          <span>${w.evo ? escapeHtml(W.evo.desc) : `Evolution: reach LV 5 ${w.level >= 5 ? CHK : ''} + hold ${PASSIVES[W.evo.passive].name} ${hasP ? CHK : ''}`}</span></div></div>`;
         }).join('')}
         <h3 class="mt">PASSIVES</h3>
         ${P.passives.length ? P.passives.map((p) => `<div class="kv"><img src="${pIcon(p.id)}"><div><b style="color:${PASSIVES[p.id].color}">${PASSIVES[p.id].name.toUpperCase()} · LV ${p.level}/${PASSIVES[p.id].max}</b><span>${escapeHtml(PASSIVES[p.id].desc)}</span></div></div>`).join('') : '<div class="muted">None yet.</div>'}
@@ -724,7 +798,7 @@ export const UI = {
   pause() {
     const run = App.run, P = run.player;
     set(`<div class="screen overlay">
-      <h2 class="big-title" style="color:var(--c1);text-shadow:0 0 20px var(--c1)">PAUSED</h2>
+      <h2 class="big-title">PAUSED</h2>
       <div class="muted mt">${arenaById(run.arena.id).name} · ${DIFFICULTIES[run.diff.id].name} · ${fmtTime(run.time)} · LV ${P.level} · ${fmtNum(run.score)} pts</div>
       <div class="build mt" style="justify-content:center">${P.weapons.map((w) => `<div class="it ${w.evo ? 'evo' : ''}"><img src="${wIcon(w.id, w.evo)}"><i>${w.level}</i></div>`).join('')}${P.passives.map((p) => `<div class="it"><img src="${pIcon(p.id)}"><i>${p.level}</i></div>`).join('')}</div>
       <div class="menu mt" style="margin-top:28px">
@@ -752,27 +826,31 @@ export const UI = {
     const reasonText = r.reason === 'overload' ? 'CORE OVERLOAD' : won ? 'VICTORY' : 'DESTROYED';
     const titleColor = won ? 'var(--gold)' : 'var(--red)';
     const box = (v, k) => `<div class="statbox"><div class="v">${v}</div><div class="k">${k}</div></div>`;
+    const G = runGrade(r);
     set(`<div class="screen overlay" style="justify-content:flex-start">
-      <h2 class="big-title" style="color:${titleColor};text-shadow:0 0 24px ${titleColor};margin-top:10px">${reasonText}</h2>
+      <h2 class="big-title" style="color:${titleColor};margin-top:10px">${reasonText}</h2>
       <div class="muted">${r.mode === 'daily' ? 'DAILY CHALLENGE · ' : r.mode === 'endless' ? 'ENDLESS · ' : isRush ? 'BOSS RUSH · ' : ''}${arena.name} · ${DIFFICULTIES[r.difficulty].name} · <span style="color:${ship.color}">${ship.name}</span></div>
       ${r.challenge ? (() => { const c = r.challenge; const diffS = r.score - c.score; const win = diffS > 0; return `<div class="ch-verdict ${win ? 'win' : 'lose'}">${win ? `YOU BEAT ${escapeHtml(c.name)} BY ${fmtNum(diffS)}!` : diffS === 0 ? `A PERFECT TIE WITH ${escapeHtml(c.name)}` : `${escapeHtml(c.name)} WINS BY ${fmtNum(-diffS)}`}</div>`; })() : ''}
       <div class="results">
         <div class="panel">
           <h3>FINAL SCORE</h3>
-          <div class="score-big">${fmtNum(r.score)}</div>
-          ${r.newBest ? '<div class="gold" style="font-family:var(--head);letter-spacing:2px">★ NEW PERSONAL BEST ★</div>' : `<div class="muted">Personal best: ${fmtNum(r.prevBest || 0)}</div>`}
+          <div class="res-head">
+            <div class="grade" style="--gc:${G.color}">${G.g}<small>GRADE</small></div>
+            <div><div class="score-big" data-count="${r.score}">0</div><div class="hint">${escapeHtml(G.why)}</div></div>
+          </div>
+          ${r.newBest ? `<div class="gold newbest">${ico('star')} NEW PERSONAL BEST</div>` : `<div class="muted">Personal best: ${fmtNum(r.prevBest || 0)}</div>`}
           <div class="mt">
             ${isRush ? `<div class="bd"><span>Clear time</span><b>${won ? fmtTimeMs(r.time) : 'DNF'}</b></div>` : `
             <div class="bd"><span>Kills × combo</span><b>${fmtNum(bd.kills || 0)}</b></div>
             <div class="bd"><span>Bosses</span><b>${fmtNum(bd.bosses || 0)}</b></div>
             ${bd.victory ? `<div class="bd"><span>Victory bonus</span><b>${fmtNum(bd.victory)}</b></div><div class="bd"><span>Hull integrity bonus</span><b>${fmtNum(bd.health)}</b></div>` : ''}
             ${bd.time ? `<div class="bd"><span>Survival time</span><b>${fmtNum(bd.time)}</b></div>` : ''}`}
-            <div class="bd"><span>Shards earned</span><b class="gold">◆ ${fmtNum(r.shards)}</b></div>
+            <div class="bd"><span>Shards earned</span><b class="gold">${SH} ${fmtNum(r.shards)}</b></div>
           </div>
           <h3 class="mt">SUBMIT TO LEADERBOARD</h3>
           <div class="submit-row"><input type="text" maxlength="12" placeholder="YOUR NAME" value="${escapeHtml(Save.data.name)}" data-name ${r.score > 0 ? '' : 'disabled'}><button class="btn gold" data-submit ${r.score > 0 ? '' : 'disabled'}>SUBMIT</button></div>
           <div class="hint mt" data-sub-status>${r.score > 0 ? (Leaderboard.online ? 'Post your score to the online board.' : 'Online board not set up yet; scores save to this device.') : 'Complete Boss Rush to post a time.'}</div>
-          ${r.missions ? `<h3 class="mt">DAILY MISSIONS ${r.missions.shards ? `<span class="gold">+◆${r.missions.shards}</span>` : ''}</h3>${missionList(r.missions.completed, true)}` : ''}
+          ${r.missions ? `<h3 class="mt">DAILY MISSIONS ${r.missions.shards ? `<span class="gold">+${SH}${r.missions.shards}</span>` : ''}</h3>${missionList(r.missions.completed, true)}` : ''}
         </div>
         <div class="panel">
           <h3>RUN STATS</h3>
@@ -782,19 +860,31 @@ export const UI = {
           <div class="build">${r.weaponList.map((w) => `<div class="it ${w.evo ? 'evo' : ''}" title="${w.evo ? WEAPONS[w.id].evo.name : WEAPONS[w.id].name}"><img src="${wIcon(w.id, w.evo)}"><i>${w.level}</i></div>`).join('')}${r.passiveList.map((p) => `<div class="it" title="${PASSIVES[p.id].name}"><img src="${pIcon(p.id)}"><i>${p.level}</i></div>`).join('')}</div>
           ${newAchs.length || unlockedShips.length ? '<h3 class="mt">UNLOCKED</h3>' : ''}
           ${unlockedShips.map((s) => `<div class="ach-pop"><img src="${shipImg(s, 40)}" style="width:32px"><div><b>NEW SHIP: ${s.name}</b><div class="muted">${escapeHtml(s.desc)}</div></div></div>`).join('')}
-          ${newAchs.map((a, i) => `<div class="ach-pop" style="animation-delay:${0.3 + i * 0.15}s"><span class="gold">★</span><div><b>${a.name.toUpperCase()}</b> <span class="gold">+◆${a.reward}</span><div class="muted">${escapeHtml(a.desc)}</div></div></div>`).join('')}
+          ${newAchs.map((a, i) => `<div class="ach-pop" style="animation-delay:${0.3 + i * 0.15}s"><span class="gold">${ico('trophy')}</span><div><b>${a.name.toUpperCase()}</b> <span class="gold">+${SH}${a.reward}</span><div class="muted">${escapeHtml(a.desc)}</div></div></div>`).join('')}
           ${r.discoveredNames && r.discoveredNames.length ? `<div class="hint mt">Codex: discovered ${r.discoveredNames.join(', ')}</div>` : ''}
         </div>
       </div>
       <div class="res-actions">
         <button class="btn primary" data-retry data-primary>${r.mode === 'daily' ? 'RETRY DAILY' : 'FLY AGAIN'} · ENTER</button>
         <button class="btn" data-setup>CHANGE SHIP</button>
-        <button class="btn gold" data-share>⚔ CHALLENGE A FRIEND</button>
+        <button class="btn gold" data-share>${ico('target')}CHALLENGE A FRIEND</button>
         <button class="btn" data-lb>LEADERBOARD</button>
         <button class="btn" data-menu>MAIN MENU</button>
       </div>
       <div class="share-box" data-share-box hidden><div class="hint">Send this link to a friend. They play your exact ship, arena and upgrade offers and try to beat your score.</div><input type="text" readonly data-share-url></div>
     </div>`);
+    // score counts up with an ease-out so the result lands with some weight
+    const sc = root().querySelector('[data-count]');
+    if (sc) {
+      const target = +sc.dataset.count, t0 = performance.now(), dur = Math.min(1400, 500 + Math.log10(target + 1) * 160);
+      const step = (now) => {
+        if (!sc.isConnected) return;
+        const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+        sc.textContent = fmtNum(target * e);
+        if (k < 1) requestAnimationFrame(step); else Audio.play('coin');
+      };
+      requestAnimationFrame(step);
+    }
     let submitted = false;
     const submit = async () => {
       if (submitted || r.score <= 0) return;

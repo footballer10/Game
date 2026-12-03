@@ -19,16 +19,18 @@ function icon(kind, id, color, size) {
   return c;
 }
 
-const FONT = 'Orbitron, Rajdhani, sans-serif';
-function txt(ctx, s, x, y, size, color, align = 'left', weight = 700, base = 'middle') {
-  ctx.font = `${weight} ${size}px ${FONT}`;
+const FONT = '"Chakra Petch", "Barlow Semi Condensed", sans-serif';
+const MONO = '"JetBrains Mono", ui-monospace, monospace';
+const BODY = '"Barlow Semi Condensed", sans-serif';
+function txt(ctx, s, x, y, size, color, align = 'left', weight = 700, base = 'middle', fam = FONT) {
+  ctx.font = `${Math.min(700, weight)} ${size}px ${fam}`;
   ctx.textAlign = align; ctx.textBaseline = base;
   ctx.fillStyle = color;
   ctx.fillText(s, x, y);
 }
 // text with a dark outline so it stays readable over bright effects
 function stxt(ctx, s, x, y, size, color, align = 'left', weight = 700, lw = 4) {
-  ctx.font = `${weight} ${size}px ${FONT}`;
+  ctx.font = `${Math.min(700, weight)} ${size}px ${FONT}`;
   ctx.textAlign = align; ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round'; ctx.lineWidth = lw; ctx.strokeStyle = 'rgba(0,0,0,0.85)';
   ctx.strokeText(s, x, y);
@@ -39,13 +41,27 @@ function band(ctx, cw, y, h, a = 0.6) {
   g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.25, `rgba(0,0,0,${a})`); g.addColorStop(0.75, `rgba(0,0,0,${a})`); g.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = g; ctx.fillRect(0, y, cw, h);
 }
-function bar(ctx, x, y, w, h, frac, color, bg = 'rgba(255,255,255,0.08)', glow = true) {
+function bar(ctx, x, y, w, h, frac, color, bg = 'rgba(255,255,255,0.08)', glow = false, seg = 0) {
   ctx.fillStyle = bg;
   ctx.fillRect(x, y, w, h);
-  if (glow) { ctx.shadowColor = color; ctx.shadowBlur = 12; }
+  if (glow) { ctx.shadowColor = color; ctx.shadowBlur = 10; }
   ctx.fillStyle = color;
   ctx.fillRect(x, y, w * clamp(frac, 0, 1), h);
   ctx.shadowBlur = 0;
+  // segment gaps
+  if (seg > 1) {
+    ctx.fillStyle = 'rgba(5,6,11,0.9)';
+    const gw = Math.max(1, h * 0.14);
+    for (let i = 1; i < seg; i++) ctx.fillRect(Math.round(x + (w * i) / seg - gw / 2), y, gw, h);
+  }
+}
+// Instrument panel: dark glass, hairline border, accent corner ticks.
+function panel(ctx, x, y, w, h, u, tick = '#22e4ff') {
+  ctx.fillStyle = 'rgba(6,8,15,0.72)'; ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = 'rgba(214,226,255,0.12)'; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+  ctx.fillStyle = tick; const t = 10 * u, k = Math.max(1, 1.2 * u);
+  ctx.fillRect(x, y, t, k); ctx.fillRect(x, y, k, t);
+  ctx.fillRect(x + w - t, y + h - k, t, k); ctx.fillRect(x + w - k, y + h - t, k, t);
 }
 
 function drawTouch(run, ctx, dpr) {
@@ -75,7 +91,7 @@ function drawTouch(run, ctx, dpr) {
     ctx.beginPath(); ctx.arc(b.x, b.y, b.r * (pressed ? 0.92 : 1), -Math.PI / 2, -Math.PI / 2 + TAU * frac); ctx.stroke();
     if (on) { ctx.shadowColor = col; ctx.shadowBlur = 14; ctx.stroke(); ctx.shadowBlur = 0; }
     ctx.fillStyle = on ? '#fff' : 'rgba(255,255,255,0.6)';
-    ctx.font = `900 ${Math.round(b.r * (b.label === 'II' ? 0.75 : 0.36))}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = `700 ${Math.round(b.r * (b.label === 'II' ? 0.75 : 0.36))}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(b.label, b.x, b.y + 1);
   };
   const st = P.st;
@@ -112,37 +128,48 @@ export function drawHUD(run, ctx, cw, ch, dpr, fps) {
 
   const pad = 18 * u;
   // ---- XP bar (top edge) ----
-  const xpH = 7 * u;
-  bar(ctx, 0, 0, cw, xpH, P.xp / P.xpNext, '#3dc8ff', 'rgba(61,200,255,0.12)');
-  txt(ctx, `LV ${P.level}`, cw - pad, xpH + 14 * u, 13 * u, '#3dc8ff', 'right');
+  const xpH = 5 * u;
+  bar(ctx, 0, 0, cw, xpH, P.xp / P.xpNext, '#3dc8ff', 'rgba(61,200,255,0.1)', true);
+  ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.fillRect(cw * clamp(P.xp / P.xpNext, 0, 1) - 2 * u, 0, 2 * u, xpH);
+  txt(ctx, `LV ${P.level}`, cw - pad, xpH + 14 * u, 13 * u, '#3dc8ff', 'right', 700, 'middle', MONO);
 
   // ---- HP ----
   const hx = pad, hy = pad + xpH;
-  const hw = 260 * u, hh = 16 * u;
-  ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(hx - 6 * u, hy - 6 * u, hw + 12 * u, hh + 58 * u);
-  bar(ctx, hx, hy, hw, hh, hpFrac, hpFrac < 0.3 ? '#ff2b55' : '#3dff9e');
-  ctx.font = `900 ${11 * u}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.lineWidth = 3 * u; ctx.strokeStyle = 'rgba(0,0,0,0.85)'; ctx.lineJoin = 'round';
-  ctx.strokeText(`${Math.ceil(P.hp)} / ${st.maxHp}`, hx + hw / 2, hy + hh / 2 + 1);
-  ctx.fillStyle = '#ffffff'; ctx.fillText(`${Math.ceil(P.hp)} / ${st.maxHp}`, hx + hw / 2, hy + hh / 2 + 1);
+  const hw = 250 * u, hh = 12 * u;
+  panel(ctx, hx - 10 * u, hy - 10 * u, hw + 20 * u, hh + 68 * u, u, run.ship.color);
+  // recent damage shows as a white ghost bar that drains after the hit
+  run.hpGhost = Math.max(hpFrac, (run.hpGhost === undefined ? hpFrac : run.hpGhost) - 0.4 / 60);
+  txt(ctx, 'HULL', hx, hy + 4 * u, 10 * u, 'rgba(214,226,255,0.55)', 'left', 500, 'middle', MONO);
+  txt(ctx, `${Math.ceil(P.hp)}`, hx + hw - 38 * u, hy + 4 * u, 13 * u, hpFrac < 0.3 ? '#ff3d5e' : '#ffffff', 'right', 700, 'middle', MONO);
+  txt(ctx, `/${st.maxHp}`, hx + hw, hy + 4 * u, 10 * u, 'rgba(214,226,255,0.5)', 'right', 500, 'middle', MONO);
+  const hby = hy + 13 * u;
+  ctx.fillStyle = 'rgba(255,255,255,0.07)'; ctx.fillRect(hx, hby, hw, hh);
+  ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.fillRect(hx, hby, hw * clamp(run.hpGhost, 0, 1), hh);
+  bar(ctx, hx, hby, hw, hh, hpFrac, hpFrac < 0.3 ? '#ff3d5e' : '#3dff9e', 'rgba(0,0,0,0)', false, Math.min(20, Math.round(st.maxHp / 10)));
   // dash pips
-  const dy = hy + hh + 10 * u;
-  txt(ctx, 'DASH', hx, dy + 6 * u, 10 * u, 'rgba(255,255,255,0.6)');
+  const dy = hby + hh + 12 * u;
+  txt(ctx, 'DASH', hx, dy + 4 * u, 10 * u, 'rgba(214,226,255,0.55)', 'left', 500, 'middle', MONO);
   for (let i = 0; i < st.dashMax; i++) {
-    const x = hx + 46 * u + i * 26 * u;
+    const x = hx + 44 * u + i * 30 * u;
     const full = i < P.dashCharges;
     const frac = full ? 1 : (i === P.dashCharges ? P.dashT / st.dashCd : 0);
-    bar(ctx, x, dy, 22 * u, 10 * u, frac, full ? run.ship.color : rgba(run.ship.color, 0.5), 'rgba(255,255,255,0.1)', full);
+    // chevron pip
+    ctx.save(); ctx.translate(x, dy - 1 * u);
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(18 * u, 0); ctx.lineTo(24 * u, 5 * u); ctx.lineTo(18 * u, 10 * u); ctx.lineTo(0, 10 * u); ctx.lineTo(6 * u, 5 * u); ctx.closePath();
+    ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fill();
+    ctx.clip(); ctx.fillStyle = full ? run.ship.color : rgba(run.ship.color, 0.45); ctx.fillRect(0, 0, 24 * u * frac, 10 * u);
+    ctx.restore();
   }
   // ult meter
-  const uy = dy + 18 * u;
+  const uy = dy + 16 * u;
   const ready = P.ult >= 100;
-  txt(ctx, 'ULT', hx, uy + 6 * u, 10 * u, ready ? '#ffe23d' : 'rgba(255,255,255,0.6)');
-  bar(ctx, hx + 46 * u, uy, hw - 46 * u, 10 * u, P.ult / 100, ready ? '#ffe23d' : '#c03dff');
+  txt(ctx, 'ULT', hx, uy + 4 * u, 10 * u, ready ? '#ffd23b' : 'rgba(214,226,255,0.55)', 'left', 500, 'middle', MONO);
+  bar(ctx, hx + 44 * u, uy, hw - 44 * u, 8 * u, P.ult / 100, ready ? '#ffd23b' : '#b34dff', 'rgba(255,255,255,0.07)', ready, 10);
   if (ready) {
-    const k = 0.6 + 0.4 * Math.sin(run.realTime * 8);
+    const k = 0.65 + 0.35 * Math.sin(run.realTime * 8);
     ctx.globalAlpha = k;
-    txt(ctx, `${run.ship.ult.name} READY — ${Input.lastDevice === 'pad' ? 'Y / RB' : Input.lastDevice === 'touch' ? 'TAP ULT' : 'RIGHT CLICK / E'}`, hx, uy + 26 * u, 11 * u, '#ffe23d');
+    txt(ctx, `${run.ship.ult.name} READY`, hx, uy + 22 * u, 12 * u, '#ffd23b');
+    txt(ctx, Input.lastDevice === 'pad' ? 'Y / RB' : Input.lastDevice === 'touch' ? 'TAP ULT' : 'RMB / E', hx + hw, uy + 22 * u, 10 * u, 'rgba(255,210,59,0.8)', 'right', 500, 'middle', MONO);
     ctx.globalAlpha = 1;
   }
 
@@ -150,11 +177,11 @@ export function drawHUD(run, ctx, cw, ch, dpr, fps) {
   const cx = cw / 2;
   let timerText = fmtTime(run.time);
   if (run.mode === 'bossrush') timerText = fmtTimeMs(run.time);
-  txt(ctx, timerText, cx, pad + xpH + 14 * u, 30 * u, '#ffffff', 'center', 900);
+  txt(ctx, timerText, cx, pad + xpH + 14 * u, 28 * u, '#ffffff', 'center', 700, 'middle', MONO);
   if (run.mode === 'main' || run.mode === 'daily') {
     const tw = 300 * u, tx = cx - tw / 2, ty = pad + xpH + 36 * u;
-    ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fillRect(tx, ty, tw, 4 * u);
-    ctx.fillStyle = run.time > 240 ? '#ff2b55' : run.arena.c1; ctx.fillRect(tx, ty, tw * clamp(run.time / 300, 0, 1), 4 * u);
+    ctx.fillStyle = 'rgba(255,255,255,0.1)'; ctx.fillRect(tx, ty, tw, 3 * u);
+    ctx.fillStyle = run.time > 240 ? '#ff2b55' : run.arena.c1; ctx.fillRect(tx, ty, tw * clamp(run.time / 300, 0, 1), 3 * u);
     for (const [t, final] of [[90, 0], [180, 0], [240, 1]]) {
       const x = tx + tw * t / 300;
       ctx.fillStyle = run.time >= t ? 'rgba(255,255,255,0.35)' : final ? '#ff2b55' : '#ffae00';
@@ -175,14 +202,14 @@ export function drawHUD(run, ctx, cw, ch, dpr, fps) {
   if (run.surge) {
     const S = run.surge, sw = 220 * u;
     const blink = S.t < 3 && Math.floor(run.realTime * 6) % 2;
-    stxt(ctx, `${S.name}  ${Math.ceil(S.t)}s`, cx, by, 13 * u, blink ? '#ffffff' : S.color, 'center', 900, 3 * u);
+    stxt(ctx, `${S.name}  ${Math.ceil(S.t)}s`, cx, by, 13 * u, blink ? '#ffffff' : S.color, 'center', 700, 3 * u);
     bar(ctx, cx - sw / 2, by + 10 * u, sw, 4 * u, S.t / S.max, S.color);
     by += 30 * u;
   }
   // ---- Boss bars ----
   for (const b of run.bosses) {
     const bw = Math.min(cw * 0.5, 620 * u), bx = cx - bw / 2;
-    txt(ctx, BOSSES[b.bossId].name, bx, by, 13 * u, b.color, 'left', 900);
+    txt(ctx, BOSSES[b.bossId].name, bx, by, 13 * u, b.color, 'left', 700);
     const pct = Math.max(0, b.hp / b.maxHp);
     txt(ctx, `${Math.ceil(pct * 100)}%`, bx + bw, by, 12 * u, '#ffffff', 'right');
     if (b.resist > 0) txt(ctx, 'OVERLOAD SHIELD · DAMAGE RESISTED', cx, by, 10 * u, Math.floor(run.realTime * 6) % 2 ? '#ffffff' : '#8fd8ff', 'center', 800);
@@ -193,14 +220,14 @@ export function drawHUD(run, ctx, cw, ch, dpr, fps) {
 
   // ---- Score / combo ----
   const rx = cw - pad;
-  txt(ctx, Math.floor(run.score).toLocaleString('en-US'), rx, pad + xpH + 36 * u, 24 * u, '#ffffff', 'right', 900);
-  txt(ctx, 'SCORE', rx, pad + xpH + 56 * u, 10 * u, 'rgba(255,255,255,0.5)', 'right');
+  txt(ctx, Math.floor(run.score).toLocaleString('en-US'), rx, pad + xpH + 36 * u, 24 * u, '#ffffff', 'right', 700, 'middle', MONO);
+  txt(ctx, 'SCORE', rx, pad + xpH + 56 * u, 10 * u, 'rgba(214,226,255,0.5)', 'right', 500, 'middle', MONO);
   if (run.combo > 1) {
     const cm = run.comboMult;
     const col = cm >= 5 ? '#ff2b55' : cm >= 3 ? '#ffae00' : '#ffe23d';
     const pop = 1 + Math.max(0, run.comboT - 1.45) * 2;
-    txt(ctx, `×${cm.toFixed(1)}`, rx, pad + xpH + 84 * u, 22 * u * pop, col, 'right', 900);
-    txt(ctx, `${run.combo} COMBO`, rx, pad + xpH + 106 * u, 11 * u, col, 'right');
+    txt(ctx, `×${cm.toFixed(1)}`, rx, pad + xpH + 84 * u, 22 * u * pop, col, 'right', 700, 'middle', MONO);
+    txt(ctx, `${run.combo} COMBO`, rx, pad + xpH + 106 * u, 11 * u, col, 'right', 600);
     bar(ctx, rx - 110 * u, pad + xpH + 116 * u, 110 * u, 3 * u, run.comboT / 1.6, col, 'rgba(255,255,255,0.1)', false);
   }
   if (run.mod) txt(ctx, run.modName || '', rx, ch - pad - 8 * u, 11 * u, '#ff4bd8', 'right');
@@ -211,8 +238,8 @@ export function drawHUD(run, ctx, cw, ch, dpr, fps) {
   for (let i = 0; i < 6; i++) {
     const w = P.weapons[i];
     const x = ix + i * (isz + gap);
-    ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(x, iy, isz, isz);
-    ctx.strokeStyle = w ? (w.evo ? '#ffe23d' : rgba(WEAPONS[w.id].color, 0.6)) : 'rgba(255,255,255,0.12)';
+    ctx.fillStyle = 'rgba(6,8,15,0.72)'; ctx.fillRect(x, iy, isz, isz);
+    ctx.strokeStyle = w ? (w.evo ? '#ffd23b' : rgba(WEAPONS[w.id].color, 0.45)) : 'rgba(214,226,255,0.1)';
     ctx.lineWidth = w && w.evo ? 2 * u : 1 * u;
     ctx.strokeRect(x, iy, isz, isz);
     if (!w) continue;
@@ -224,15 +251,19 @@ export function drawHUD(run, ctx, cw, ch, dpr, fps) {
   for (let i = 0; i < 6; i++) {
     const p = P.passives[i];
     const x = ix + i * (psz + gap);
-    ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(x, iy, psz, psz);
-    ctx.strokeStyle = p ? rgba(PASSIVES[p.id].color, 0.5) : 'rgba(255,255,255,0.1)'; ctx.lineWidth = 1 * u;
+    ctx.fillStyle = 'rgba(6,8,15,0.72)'; ctx.fillRect(x, iy, psz, psz);
+    ctx.strokeStyle = p ? rgba(PASSIVES[p.id].color, 0.4) : 'rgba(214,226,255,0.08)'; ctx.lineWidth = 1 * u;
     ctx.strokeRect(x, iy, psz, psz);
     if (!p) continue;
     ctx.drawImage(icon('p', p.id, PASSIVES[p.id].color, 64), x + 3 * u, iy + 3 * u, psz - 6 * u, psz - 6 * u);
-    txt(ctx, String(p.level), x + psz - 3 * u, iy + psz - 6 * u, 9 * u, '#ffffff', 'right');
+    txt(ctx, String(p.level), x + psz - 3 * u, iy + psz - 6 * u, 9 * u, '#ffffff', 'right', 700, 'middle', MONO);
   }
-  txt(ctx, `KILLS ${run.kills.toLocaleString()}`, ix, iy + psz + 14 * u, 11 * u, 'rgba(255,255,255,0.55)');
-  if (run.coins) txt(ctx, `◆ ${run.coins}`, ix + 120 * u, iy + psz + 14 * u, 11 * u, '#ffd23b');
+  txt(ctx, `KILLS ${run.kills.toLocaleString()}`, ix, iy + psz + 14 * u, 11 * u, 'rgba(214,226,255,0.55)', 'left', 500, 'middle', MONO);
+  if (run.coins) {
+    const cx2 = ix + 120 * u, cy2 = iy + psz + 14 * u;
+    ctx.save(); ctx.translate(cx2, cy2); ctx.rotate(Math.PI / 4); ctx.strokeStyle = '#ffd23b'; ctx.lineWidth = 1.6 * u; ctx.strokeRect(-3 * u, -3 * u, 6 * u, 6 * u); ctx.restore();
+    txt(ctx, `${run.coins}`, cx2 + 9 * u, cy2, 11 * u, '#ffd23b', 'left', 700, 'middle', MONO);
+  }
 
   // ---- Off-screen indicators ----
   const v = run.view;
@@ -266,24 +297,24 @@ export function drawHUD(run, ctx, cw, ch, dpr, fps) {
       ctx.fillStyle = '#ff2b55';
       for (let i = -1; i < cw / (40 * u) + 1; i++) { const x = i * 40 * u + (b.t * 120 * u) % (40 * u); ctx.beginPath(); ctx.moveTo(x, ch * 0.36); ctx.lineTo(x + 20 * u, ch * 0.36); ctx.lineTo(x + 10 * u, ch * 0.36 + 10 * u); ctx.lineTo(x - 10 * u, ch * 0.36 + 10 * u); ctx.fill(); ctx.beginPath(); ctx.moveTo(x, ch * 0.56); ctx.lineTo(x + 20 * u, ch * 0.56); ctx.lineTo(x + 10 * u, ch * 0.56 - 10 * u); ctx.lineTo(x - 10 * u, ch * 0.56 - 10 * u); ctx.fill(); }
       ctx.shadowColor = '#ff2b55'; ctx.shadowBlur = 30;
-      txt(ctx, b.text, cw / 2, ch * 0.44, 64 * u * flick, '#ff2b55', 'center', 900);
+      txt(ctx, b.text, cw / 2, ch * 0.44, 64 * u * flick, '#ff2b55', 'center', 700);
       ctx.shadowBlur = 0;
       stxt(ctx, b.sub, cw / 2, ch * 0.51, 16 * u, '#ffffff', 'center', 700, 4 * u);
     } else if (b.big) {
       const sc = 1 + Math.max(0, 0.15 - b.t) * 4;
       band(ctx, cw, ch * 0.4 - 50 * u, (b.sub ? 116 : 96) * u);
       ctx.shadowColor = b.color; ctx.shadowBlur = 30;
-      txt(ctx, b.text, cw / 2, ch * 0.4, 58 * u * sc, b.color, 'center', 900);
+      txt(ctx, b.text, cw / 2, ch * 0.4, 58 * u * sc, b.color, 'center', 700);
       ctx.shadowBlur = 0;
       if (b.sub) stxt(ctx, b.sub, cw / 2, ch * 0.4 + 46 * u, 16 * u, '#ffffff', 'center', 600, 4 * u);
     } else if (b.small) {
-      stxt(ctx, b.text, cw / 2, smallY + (1 - fadeIn) * 20 * u, 22 * u, b.color, 'center', 900, 5 * u);
+      stxt(ctx, b.text, cw / 2, smallY + (1 - fadeIn) * 20 * u, 22 * u, b.color, 'center', 700, 5 * u);
       if (b.sub) stxt(ctx, b.sub, cw / 2, smallY + 22 * u, 12 * u, '#ffffff', 'center', 700, 3 * u);
       smallY += 46 * u;
     } else {
       band(ctx, cw, ch * 0.24 - 32 * u, (b.sub ? 80 : 64) * u, 0.5);
       ctx.shadowColor = b.color; ctx.shadowBlur = 20;
-      txt(ctx, b.text, cw / 2, ch * 0.24, 38 * u, b.color, 'center', 900);
+      txt(ctx, b.text, cw / 2, ch * 0.24, 38 * u, b.color, 'center', 700);
       ctx.shadowBlur = 0;
       if (b.sub) stxt(ctx, b.sub, cw / 2, ch * 0.24 + 32 * u, 13 * u, '#ffffff', 'center', 700, 3 * u);
     }
@@ -311,10 +342,9 @@ export function drawHUD(run, ctx, cw, ch, dpr, fps) {
       if (run.time >= a && run.time < b) {
         const k = Math.min(1, (run.time - a) * 3, (b - run.time) * 3);
         ctx.globalAlpha = k;
-        ctx.font = `600 ${16 * u}px Rajdhani, sans-serif`;
+        ctx.font = `500 ${17 * u}px ${BODY}`;
         const w = ctx.measureText(s).width + 40 * u;
-        ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(cw / 2 - w / 2, ch * 0.78, w, 36 * u);
-        ctx.strokeStyle = run.arena.c1; ctx.lineWidth = 1.5 * u; ctx.strokeRect(cw / 2 - w / 2, ch * 0.78, w, 36 * u);
+        panel(ctx, cw / 2 - w / 2, ch * 0.78, w, 36 * u, u, run.arena.c1);
         ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillText(s, cw / 2, ch * 0.78 + 18 * u);
         ctx.globalAlpha = 1;

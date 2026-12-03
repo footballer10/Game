@@ -5,7 +5,9 @@ import { WEAPONS, WEAPON_IDS, ULTS, buildOffers } from './weapons.js';
 import { AI, initEnemy, Director } from './enemies.js';
 import { BOSS_AI, shardAI } from './bosses.js';
 import { Hazards } from './hazards.js';
-import { Particles, Texts, WarpGrid, View, glowSprite, dotSprite } from './fx.js';
+import { Particles, Texts, WarpGrid, View, glowSprite, dotSprite, setRenderScale, GFX } from './fx.js';
+import { enemySprite, enemyCore, hasEnemyArt, shipSprite, shipEngines, gemSprite, enemyBulletSprite, boltSprite } from './art.js';
+import { Floor, drawStars, Bloom, vignette } from './backdrop.js';
 import { Audio } from './audio.js';
 import { Input } from './input.js';
 import { Save } from './save.js';
@@ -34,6 +36,7 @@ export class Run {
     this.fx = { particles: new Particles(), texts: new Texts() };
     this.fx.particles.quality = Save.data.settings.particles;
     this.grid = new WarpGrid(this.W, this.H, 64);
+    this.floor = null; // painted lazily on first render
     this.hash = new SpatialHash(80);
     this.enemies = []; this.bullets = []; this.enemyBullets = []; this.pickups = []; this.objs = [];
     this.beams = []; this.lightnings = []; this.lasers = []; this.warnZones = []; this.warnLines = [];
@@ -488,6 +491,7 @@ export class Run {
     // effects
     const big = e.r > 22 || e.elite;
     this.fx.particles.burst(e.x, e.y, e.color, big ? 26 : 11, big ? 460 : 300, big ? 0.6 : 0.42, big ? 4.5 : 3);
+    this.fx.particles.debris(e.x, e.y, e.color, big ? 8 : 3 + (e.r > 14 ? 2 : 0), big ? 380 : 260, Math.min(16, e.r * 0.6));
     if (big) this.fx.particles.ring(e.x, e.y, e.color, e.r * 3, 0.35, 6);
     this.grid.impulse(e.x, e.y, big ? 380 : 160, big ? 200 : 110);
     Audio.play('explode', big ? 0.8 : 0.3);
@@ -1207,17 +1211,12 @@ export class Run {
     const view = this.view;
     view.ctx = ctx;
     view.set(this.camX, this.camY, zoom, cw, ch, sx, sy);
-    // background
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    setRenderScale(zoom);
+    // background: deep space outside, the painted arena floor inside
+    drawStars(ctx, cw, ch, this.camX, this.camY, zoom, this.arena.c1);
+    if (!this.floor) this.floor = new Floor(this.arena, this.W, this.H);
     ctx.globalCompositeOperation = 'source-over';
-    ctx.fillStyle = this.arena.bg;
-    ctx.fillRect(0, 0, cw, ch);
-    // outside-arena darkening
-    view.apply();
-    ctx.fillStyle = 'rgba(0,0,0,0.5)';
-    ctx.fillRect(view.x0 - 200, view.y0 - 200, view.x1 - view.x0 + 400, view.y1 - view.y0 + 400);
-    ctx.fillStyle = this.arena.bg;
-    ctx.fillRect(0, 0, this.W, this.H);
+    this.floor.draw(view);
     ctx.globalCompositeOperation = 'lighter';
     const pulse = this.boss && this.boss.final ? (Math.sin(this.time * 6) * 0.5 + 0.5) * 0.4 : 0;
     this.grid.draw(view, this.arena.grid, this.arena.c2, pulse);
@@ -1258,7 +1257,7 @@ export class Run {
     const gemCols = ['#3dc8ff', '#3dff9e', '#ffe23d', '#ff3d5a'];
     for (const g of this.pickups) {
       if (!view.visible(g.x, g.y, 30)) continue;
-      if (g.type === 'xp') view.sprite(glowSprite('diamond', gemCols[g.tier], 5 + g.tier * 2, { lw: 2, blur: 8, fill: 0.5 }), g.x, g.y, g.t * 2);
+      if (g.type === 'xp') { ctx.globalCompositeOperation = 'source-over'; view.sprite(gemSprite(gemCols[g.tier], 5 + g.tier * 2), g.x, g.y + Math.sin(g.t * 4 + g.x) * 2, Math.sin(g.t * 2 + g.y) * 0.25); ctx.globalCompositeOperation = 'lighter'; }
       else if (g.type === 'coin') view.sprite(glowSprite('diamond', '#ffd23b', 7, { lw: 2.5, blur: 10, fill: 0.6 }), g.x, g.y, Math.PI / 2 + Math.sin(g.t * 6) * 0.4);
       else if (g.type === 'heal') { view.sprite(glowSprite('cross', '#3dff9e', 11, { lw: 2.5, fill: 0.5 }), g.x, g.y, 0, 1 + Math.sin(g.t * 5) * 0.1); }
       else if (g.type === 'magnet') view.sprite(glowSprite('ring', '#c03dff', 11, { lw: 3, fill: 0.3 }), g.x, g.y, g.t * 3);
@@ -1287,7 +1286,7 @@ export class Run {
       if (e.spawnT > 0) {
         const k = 1 - e.spawnT / 0.45;
         ctx.globalAlpha = k * 0.6;
-        view.sprite(glowSprite(e.shape, e.color, e.r), e.x, e.y, e.angle, 0.3 + k * 0.7);
+        view.sprite(this.enemyImg(e, e.color), e.x, e.y, e.angle, 0.3 + k * 0.7);
         ctx.globalAlpha = 1;
         view.sprite(dotSprite(e.color, 6), e.x, e.y, 0, (1 - k) * 2.5);
         continue;
@@ -1295,7 +1294,16 @@ export class Run {
       if (e.fade < 1) ctx.globalAlpha = Math.max(0.1, e.fade);
       if (e.elite) view.sprite(dotSprite(e.color, e.r * 0.9), e.x, e.y, 0, 1 + Math.sin(this.time * 6 + e.seed * 9) * 0.1);
       const col = e.flash > 0 ? '#ffffff' : e.color;
-      view.sprite(glowSprite(e.shape, col, e.r, e.elite ? { lw: 3.5, blur: 18, fill: 0.3 } : undefined), e.x, e.y, e.angle);
+      view.sprite(this.enemyImg(e, col), e.x, e.y, e.angle);
+      const core = enemyCore(e.type);
+      if (core) {
+        // animated reactor core: pulses faster as the enemy gets hurt
+        const hurt = 1 - e.hp / e.maxHp, ph = this.time * (5 + hurt * 10) + e.seed * 9;
+        const ca = e.angle || 0, cx = e.x + Math.cos(ca) * core[0] * e.r, cy = e.y + Math.sin(ca) * core[0] * e.r;
+        ctx.globalCompositeOperation = 'lighter';
+        view.sprite(dotSprite(hurt > 0.5 ? '#ffffff' : e.color, Math.max(2, core[2] * e.r)), cx, cy, 0, 0.85 + Math.sin(ph) * 0.2);
+        ctx.globalCompositeOperation = 'source-over';
+      }
       if (e.shield > 0) view.sprite(glowSprite('orb', '#3dfff2', e.r + 7, { lw: 2, fill: 0.06, core: false }), e.x, e.y, 0);
       if (e.burnT > 0 && Math.random() < 0.3) this.fx.particles.add(e.x + rand(-e.r, e.r) * 0.6, e.y + rand(-e.r, e.r) * 0.6, 0, -50, 0.3, 3, e.plasma ? '#4bd2ff' : '#ff7b1c', 0, 0.95);
       if (e.stun > 0) view.sprite(dotSprite('#b8c6ff', 4), e.x + Math.cos(this.time * 10) * e.r, e.y - e.r, 0);
@@ -1333,7 +1341,7 @@ export class Run {
     for (const b of this.bullets) {
       if (b.delay > 0 || !view.visible(b.x, b.y, 30)) continue;
       const a = Math.atan2(b.vy, b.vx);
-      if (b.shape === 'bolt') view.stretch(dotSprite(b.color, b.size * 0.6), b.x, b.y, a, 2.2, 0.8);
+      if (b.shape === 'bolt') view.sprite(boltSprite(b.color, Math.max(2, b.size * 0.75)), b.x, b.y, a);
       else if (b.shape === 'missile') view.sprite(glowSprite('missile', b.color, b.size, { lw: 2, blur: 10, fill: 0.5 }), b.x, b.y, a);
       else if (b.shape === 'flame') { ctx.globalAlpha = Math.min(1, b.life / b.max * 1.5) * 0.8; view.sprite(dotSprite(b.color, Math.max(3, b.r * 0.4)), b.x, b.y, 0, 1); ctx.globalAlpha = 1; }
       else view.sprite(dotSprite(b.color, b.size), b.x, b.y, 0);
@@ -1379,12 +1387,14 @@ export class Run {
       if (!view.visible(b.x, b.y, 20)) continue;
       if (b.len) view.stretch(dotSprite(b.color, b.r), b.x, b.y, Math.atan2(b.vy, b.vx), 3, 0.7);
       else if (b.shape === 'diamond') view.sprite(glowSprite('diamond', b.color, b.r * 1.2, { lw: 2.5, blur: 8, fill: 0.6 }), b.x, b.y, Math.atan2(b.vy, b.vx));
-      else view.sprite(glowSprite('orb', b.color, b.r, { lw: 3, blur: 10, fill: 0.55 }), b.x, b.y, 0);
+      else view.sprite(enemyBulletSprite(b.color, b.r), b.x, b.y, 0, 1 + Math.sin(this.time * 18 + b.x * 0.05) * 0.08);
     }
     ctx.globalCompositeOperation = 'lighter';
     this.hazards.drawTop(view);
     this.fx.particles.draw(view);
     ctx.globalCompositeOperation = 'source-over';
+    if (GFX.bloom) { if (!this.bloom) this.bloom = new Bloom(); this.bloom.apply(ctx, ctx.canvas, cw, ch, this.boss && this.boss.final ? 0.7 : 0.55); }
+    if (GFX.vignette) vignette(ctx, cw, ch, 0.5);
     this.fx.texts.draw(view);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     // time stop tint
@@ -1392,20 +1402,35 @@ export class Run {
     if (this.slowmo > 0) { ctx.fillStyle = 'rgba(192,61,255,0.07)'; ctx.fillRect(0, 0, cw, ch); }
   }
 
+  enemyImg(e, col) {
+    return hasEnemyArt(e.type) ? enemySprite(e.type, col, e.r, e.elite) : glowSprite(e.shape, col, e.r, e.elite ? { lw: 3.5, blur: 18, fill: 0.3 } : undefined);
+  }
+
   drawPlayer(view) {
     const P = this.player, ctx = view.ctx;
     const col = this.ship.color;
     for (const t of P.trail) {
-      ctx.globalAlpha = t.t / 0.25 * 0.5;
-      view.sprite(glowSprite('ship_' + this.ship.id, col, 15), t.x, t.y, t.a);
+      ctx.globalAlpha = t.t / 0.25 * 0.35;
+      view.sprite(shipSprite(this.ship.id, col, 15), t.x, t.y, t.a);
     }
     ctx.globalAlpha = 1;
+    // engine exhaust: length follows movement speed, flickers
+    const spd = Math.hypot(P.vx || 0, P.vy || 0) / Math.max(1, P.st.speed || 260);
+    const fl = 0.55 + Math.min(1, spd) * 0.9 + (P.dashing > 0 ? 1.2 : 0);
+    for (const [ex, ey] of shipEngines(this.ship.id)) {
+      const c = Math.cos(P.aim), s = Math.sin(P.aim);
+      const wx = P.x + (ex * c - ey * s) * 15, wy = P.y + (ex * s + ey * c) * 15;
+      const f = fl * (0.85 + Math.random() * 0.3);
+      view.stretch(dotSprite(col, 4), wx - c * 7 * f, wy - s * 7 * f, P.aim, 1.9 * f, 0.6);
+      view.stretch(dotSprite('#ffffff', 2), wx - c * 4 * f, wy - s * 4 * f, P.aim, 1.6 * f, 0.6);
+    }
     const blink = P.invuln > 0 && P.dashing <= 0 && Math.floor(this.realTime * 20) % 2 === 0;
     if (P.buffs.aegis > 0) view.sprite(glowSprite('hex', '#3dff9e', 30, { lw: 3, fill: 0.12 }), P.x, P.y, this.time * 2);
     if (P.buffs.overdrive > 0) view.sprite(dotSprite('#ffe23d', 12), P.x, P.y, 0, 1.2 + Math.random() * 0.3);
     if (!blink) {
-      view.sprite(dotSprite(col, 9), P.x, P.y, 0, 0.9);
-      view.sprite(glowSprite('ship_' + this.ship.id, P.hurtT > 0 ? '#ff2b55' : col, 15, { lw: 3, blur: 14, fill: 0.25 }), P.x, P.y, P.aim);
+      ctx.globalCompositeOperation = 'source-over';
+      view.sprite(shipSprite(this.ship.id, col, 15, P.hurtT > 0), P.x, P.y, P.aim);
+      ctx.globalCompositeOperation = 'lighter';
     }
     // hitbox core
     view.sprite(dotSprite('#ffffff', 2), P.x, P.y, 0);

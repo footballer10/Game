@@ -1,5 +1,5 @@
 // Rendering helpers: glow sprite cache, particles, warping grid, floating text.
-import { TAU, rgba, clamp } from './util.js';
+import { TAU, rgba, clamp, mixHex } from './util.js';
 
 // ---------------- Shapes ----------------
 function poly(ctx, n, r, rot = 0) {
@@ -67,56 +67,121 @@ function poly2(ctx, n, r, rot) {
   ctx.closePath();
 }
 
-// ---------------- Glow sprite cache ----------------
+// ---------------- Sprite cache ----------------
+// Sprites are rendered once at the current on-screen scale (RS) so they stay crisp,
+// then drawn with drawImage. img.s records the scale they were baked at.
 const cache = new Map();
-export function glowSprite(shape, color, r, { lw = 2.5, blur = 14, fill = 0.18, core = true } = {}) {
-  r = Math.max(2, Math.round(r));
-  const key = `${shape}|${color}|${r}|${lw}|${blur}|${fill}|${core}`;
-  let c = cache.get(key);
-  if (c) return c;
-  const pad = blur + lw + 4;
-  const size = Math.ceil((r * 1.5 + pad) * 2);
-  c = document.createElement('canvas');
-  c.width = c.height = size;
+let RS = 1;
+// Global graphics switches, set from the quality system in main.js.
+export const GFX = { bloom: true, vignette: true };
+export function setRenderScale(z) {
+  const s = Math.min(3, Math.max(1, Math.round(z * 4) / 4));
+  if (s !== RS) { RS = s; cache.clear(); }
+}
+export const renderScale = () => RS;
+// Bake sprites at a specific scale (used for UI images). Cache keys include RS, so this is safe.
+export function withScale(sc, fn) { const o = RS; RS = sc; try { return fn(); } finally { RS = o; } }
+export function makeSprite(worldSize, scale = RS) {
+  const c = document.createElement('canvas');
+  const px = Math.max(2, Math.ceil(worldSize * scale));
+  c.width = c.height = px;
+  c.half = px / 2; c.s = scale;
   const g = c.getContext('2d');
-  g.translate(size / 2, size / 2);
+  g.translate(px / 2, px / 2);
+  g.scale(scale, scale);
   g.lineJoin = 'round'; g.lineCap = 'round';
-  tracePath(g, shape, r);
-  if (fill > 0) { g.fillStyle = rgba(color, fill); g.fill('evenodd'); }
-  g.shadowColor = color; g.shadowBlur = blur;
+  return [c, g];
+}
+export function cached(key, fn) {
+  const k = key + '|' + RS;
+  let c = cache.get(k);
+  if (!c) { c = fn(); cache.set(k, c); }
+  return c;
+}
+export const shade = (hex, t) => mixHex(hex, t > 0 ? '#ffffff' : '#000000', Math.abs(t));
+
+// Shaded "hull" rendering used by every vector shape: soft halo, lit body,
+// coloured rim, inner bevel and a specular edge. pathFn(g) traces the outline.
+export function paintHull(g, pathFn, color, r, { lw = 2.5, blur = 14, fill = 0.18, core = true, bevel = 0.62, body = true } = {}) {
+  // halo
+  if (blur > 0) {
+    pathFn(g);
+    g.save();
+    g.shadowColor = color; g.shadowBlur = blur * RS * 0.8;
+    g.strokeStyle = rgba(color, 0.55); g.lineWidth = lw * 1.4;
+    g.stroke();
+    g.restore();
+  }
+  // body
+  if (fill > 0 && body) {
+    pathFn(g);
+    const grd = g.createRadialGradient(-r * 0.35, -r * 0.4, r * 0.05, 0, 0, r * 1.3);
+    const a = Math.min(1, 0.55 + fill * 1.6);
+    grd.addColorStop(0, rgba(shade(color, 0.15), a * Math.min(1, fill * 3.2)));
+    grd.addColorStop(0.45, rgba(shade(color, -0.45), a));
+    grd.addColorStop(1, rgba(shade(color, -0.8), a));
+    g.fillStyle = grd;
+    g.fill('evenodd');
+  }
+  // inner bevel
+  if (bevel > 0 && fill > 0) {
+    g.save();
+    g.scale(bevel, bevel);
+    pathFn(g);
+    g.strokeStyle = rgba(color, 0.4); g.lineWidth = Math.max(1, lw * 0.55) / bevel;
+    g.stroke();
+    g.restore();
+  }
+  // rim
+  pathFn(g);
   g.strokeStyle = color; g.lineWidth = lw;
   g.stroke();
-  g.stroke();
+  // specular edge, lit from the upper left
   if (core) {
-    g.shadowBlur = 0;
-    g.strokeStyle = 'rgba(255,255,255,0.75)';
-    g.lineWidth = Math.max(1, lw * 0.4);
+    const sg = g.createLinearGradient(-r, -r, r * 0.6, r * 0.6);
+    sg.addColorStop(0, 'rgba(255,255,255,0.95)');
+    sg.addColorStop(0.45, 'rgba(255,255,255,0.35)');
+    sg.addColorStop(1, 'rgba(255,255,255,0)');
+    g.strokeStyle = sg; g.lineWidth = Math.max(0.8, lw * 0.42);
     g.stroke();
   }
-  c.half = size / 2;
-  cache.set(key, c);
-  return c;
+}
+
+export function glowSprite(shape, color, r, opts = {}) {
+  r = Math.max(2, Math.round(r));
+  const { lw = 2.5, blur = 14, fill = 0.18, core = true } = opts;
+  return cached(`g|${shape}|${color}|${r}|${lw}|${blur}|${fill}|${core}`, () => {
+    const [c, g] = makeSprite((r * 1.5 + blur + lw + 4) * 2);
+    paintHull(g, (gg) => tracePath(gg, shape, r), color, r, { lw, blur, fill, core });
+    return c;
+  });
+}
+// Short glowing line fragment used for debris.
+export function shardSprite(color, len) {
+  len = Math.max(3, Math.round(len));
+  return cached(`sh|${color}|${len}`, () => {
+    const [c, g] = makeSprite(len * 2 + 10, Math.min(RS, 2));
+    g.save(); g.shadowColor = color; g.shadowBlur = 5 * Math.min(RS, 2);
+    g.beginPath(); g.moveTo(-len / 2, 0); g.lineTo(len / 2, len * 0.12); g.strokeStyle = color; g.lineWidth = 2.2; g.stroke();
+    g.restore();
+    g.beginPath(); g.moveTo(-len / 3, 0); g.lineTo(len / 3, len * 0.08); g.strokeStyle = 'rgba(255,255,255,0.85)'; g.lineWidth = 0.8; g.stroke();
+    return c;
+  });
 }
 // Soft round glow (for bullets/particles)
 export function dotSprite(color, r) {
   r = Math.max(1, Math.round(r));
-  const key = `dot|${color}|${r}`;
-  let c = cache.get(key);
-  if (c) return c;
-  const size = r * 6;
-  c = document.createElement('canvas');
-  c.width = c.height = size;
-  const g = c.getContext('2d');
-  const grd = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-  grd.addColorStop(0, 'rgba(255,255,255,1)');
-  grd.addColorStop(0.16, rgba(color, 1));
-  grd.addColorStop(0.4, rgba(color, 0.35));
-  grd.addColorStop(1, rgba(color, 0));
-  g.fillStyle = grd;
-  g.fillRect(0, 0, size, size);
-  c.half = size / 2;
-  cache.set(key, c);
-  return c;
+  return cached(`dot|${color}|${r}`, () => {
+    const [c, g] = makeSprite(r * 6, Math.min(RS, 2));
+    const grd = g.createRadialGradient(0, 0, 0, 0, 0, r * 3);
+    grd.addColorStop(0, 'rgba(255,255,255,1)');
+    grd.addColorStop(0.16, rgba(color, 1));
+    grd.addColorStop(0.4, rgba(color, 0.35));
+    grd.addColorStop(1, rgba(color, 0));
+    g.fillStyle = grd;
+    g.fillRect(-r * 3, -r * 3, r * 6, r * 6);
+    return c;
+  });
 }
 
 // ---------------- View / camera transform helper ----------------
@@ -132,13 +197,13 @@ export class View {
   apply() { this.ctx.setTransform(this.z, 0, 0, this.z, this.ox, this.oy); }
   visible(x, y, r) { return x + r > this.x0 && x - r < this.x1 && y + r > this.y0 && y - r < this.y1; }
   sprite(img, x, y, ang = 0, scale = 1) {
-    const z = this.z * scale, c = Math.cos(ang) * z, s = Math.sin(ang) * z;
+    const z = this.z * scale / (img.s || 1), c = Math.cos(ang) * z, s = Math.sin(ang) * z;
     this.ctx.setTransform(c, s, -s, c, this.ox + x * this.z, this.oy + y * this.z);
     this.ctx.drawImage(img, -img.half, -img.half);
   }
   // stretched sprite along angle
   stretch(img, x, y, ang, sx, sy) {
-    const z = this.z, c = Math.cos(ang) * z, s = Math.sin(ang) * z;
+    const z = this.z / (img.s || 1), c = Math.cos(ang) * z, s = Math.sin(ang) * z;
     this.ctx.setTransform(c * sx, s * sx, -s * sy, c * sy, this.ox + x * this.z, this.oy + y * this.z);
     this.ctx.drawImage(img, -img.half, -img.half);
   }
@@ -165,6 +230,14 @@ export class Particles {
       this.add(x, y, Math.cos(a) * s, Math.sin(a) * s, life * (0.5 + Math.random() * 0.7), size * (0.6 + Math.random() * 0.7), color, 1, 0.92);
     }
   }
+  // Spinning hull fragments that tumble outward and fade.
+  debris(x, y, color, n = 5, speed = 260, size = 9) {
+    n = Math.ceil(n * this.quality);
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * TAU, s = speed * (0.4 + Math.random() * 0.8);
+      this.list.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.5 + Math.random() * 0.4, max: 0.9, size: size * (0.5 + Math.random() * 0.8), color, type: 3, drag: 0.93, rot: Math.random() * TAU, vr: (Math.random() - 0.5) * 18 });
+    }
+  }
   ring(x, y, color, radius, life = 0.4, width = 4) {
     this.list.push({ x, y, vx: 0, vy: 0, life, max: life, size: radius, color, type: 2, drag: width });
   }
@@ -180,6 +253,7 @@ export class Particles {
         const d = Math.pow(p.drag, f60);
         p.vx *= d; p.vy *= d;
         p.x += p.vx * dt; p.y += p.vy * dt;
+        if (p.type === 3) p.rot += p.vr * dt;
       }
       L[j++] = p;
     }
@@ -202,6 +276,7 @@ export class Particles {
         continue;
       }
       ctx.globalAlpha = Math.min(1, t * 1.6);
+      if (p.type === 3) { view.sprite(shardSprite(p.color, p.size), p.x, p.y, p.rot); continue; }
       const img = dotSprite(p.color, p.size);
       if (p.type === 1) {
         const sp = Math.hypot(p.vx, p.vy);
@@ -243,7 +318,7 @@ export class Texts {
       const k = t.life / t.max;
       const pop = k > 0.8 ? 1 + (k - 0.8) * 2.5 : 1;
       ctx.globalAlpha = Math.min(1, k * 2.5);
-      ctx.font = `700 ${Math.round(t.size * pop * view.z)}px Orbitron, sans-serif`;
+      ctx.font = `700 ${Math.round(t.size * pop * view.z)}px "Chakra Petch", sans-serif`;
       ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.75)';
       ctx.strokeText(t.text, sx, sy);
       ctx.fillStyle = t.color;
@@ -320,7 +395,7 @@ export class WarpGrid {
     const r0 = Math.max(0, Math.floor(view.y0 / sp) - 1), r1 = Math.min(rows - 1, Math.ceil(view.y1 / sp) + 1);
     ctx.lineWidth = 1.2 / Math.max(0.6, view.z);
     // minor lines
-    ctx.strokeStyle = rgba(color, 0.28 + pulse * 0.15);
+    ctx.strokeStyle = rgba(color, 0.13 + pulse * 0.15);
     ctx.beginPath();
     for (let r = r0; r <= r1; r++) {
       if (r % 4 === 0) continue;
@@ -336,8 +411,8 @@ export class WarpGrid {
     }
     ctx.stroke();
     // major lines
-    ctx.strokeStyle = rgba(color, 0.6 + pulse * 0.3);
-    ctx.lineWidth = 2 / Math.max(0.6, view.z);
+    ctx.strokeStyle = rgba(color, 0.32 + pulse * 0.3);
+    ctx.lineWidth = 1.6 / Math.max(0.6, view.z);
     ctx.beginPath();
     for (let r = r0; r <= r1; r++) {
       if (r % 4 !== 0 && r !== rows - 1) continue;
@@ -352,12 +427,17 @@ export class WarpGrid {
       for (let r = r0 + 1; r <= r1; r++) { i = r * cols + c; ctx.lineTo(px[i], py[i]); }
     }
     ctx.stroke();
-    // arena border
-    ctx.strokeStyle = color2;
-    ctx.shadowColor = color2; ctx.shadowBlur = 18;
-    ctx.lineWidth = 4;
+    // arena border: a bright rail with corner brackets
+    ctx.strokeStyle = rgba(color2, 0.35); ctx.lineWidth = 10;
+    ctx.strokeRect(-5, -5, this.w + 10, this.h + 10);
+    ctx.strokeStyle = color2; ctx.lineWidth = 2.5;
     ctx.strokeRect(0, 0, this.w, this.h);
-    ctx.shadowBlur = 0;
+    ctx.lineWidth = 6; ctx.beginPath();
+    const L = 90;
+    for (const [x, y, sx, sy] of [[0, 0, 1, 1], [this.w, 0, -1, 1], [0, this.h, 1, -1], [this.w, this.h, -1, -1]]) {
+      ctx.moveTo(x + sx * L, y - sy * 10); ctx.lineTo(x - sx * 10, y - sy * 10); ctx.lineTo(x - sx * 10, y + sy * L);
+    }
+    ctx.strokeStyle = '#ffffff'; ctx.stroke();
   }
 }
 

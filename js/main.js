@@ -5,7 +5,9 @@ import { Audio } from './audio.js';
 import { Run } from './game.js';
 import { drawHUD } from './hud.js';
 import { UI, parseChallenge } from './ui.js';
-import { WarpGrid, View, Particles, glowSprite } from './fx.js';
+import { WarpGrid, View, Particles, setRenderScale, GFX } from './fx.js';
+import { enemySprite, shipSprite } from './art.js';
+import { drawStars, Bloom, vignette } from './backdrop.js';
 import { ACHIEVEMENTS, SHIPS, ENEMIES, BOSSES, PASSIVES, MODIFIERS, arenaById } from './data.js';
 import { WEAPONS } from './weapons.js';
 import { boardKey } from './leaderboard.js';
@@ -40,7 +42,9 @@ const Quality = {
     const fps = this.winN / this.winT;
     this.winT = 0; this.winN = 0;
     if (fps < 48) { this.badT++; this.goodT = 0; } else if (fps > 57) { this.goodT++; this.badT = 0; } else { this.badT = 0; this.goodT = 0; }
-    if (this.badT >= 2 && this.autoIdx < SCALES.length - 1) { this.autoIdx++; this.badT = 0; resize(); }
+    // first drop the cheap-to-lose screen effects, then lower the resolution
+    if (this.badT >= 2 && GFX.vignette) { this.fxDropped = true; GFX.vignette = false; this.badT = 0; }
+    else if (this.badT >= 2 && this.autoIdx < SCALES.length - 1) { this.autoIdx++; this.badT = 0; resize(); }
     else if (this.goodT >= 20 && SCALES[this.autoIdx - 1] && SCALES[this.autoIdx - 1] <= this.maxScale()) { this.autoIdx--; this.goodT = 0; resize(); }
   },
   particleMult() {
@@ -55,6 +59,9 @@ function resize() {
   cw = Math.floor(window.innerWidth * dpr); ch = Math.floor(window.innerHeight * dpr);
   canvas.width = cw; canvas.height = ch;
   dpr = cw / window.innerWidth;
+  const q = Save.data.settings.quality;
+  GFX.bloom = q !== 'low' && !(q === 'auto' && SCALES[Quality.autoIdx] <= 0.7);
+  GFX.vignette = q === 'high' || (q !== 'low' && !(q === 'auto' && Quality.fxDropped));
 }
 window.addEventListener('resize', resize);
 resize();
@@ -71,10 +78,11 @@ class Attract {
     this.t = 0;
     this.shapes = [];
     const types = Object.keys(ENEMIES);
-    for (let i = 0; i < 40; i++) {
-      const d = ENEMIES[pick(types)];
-      this.shapes.push({ x: rand(0, this.W), y: rand(0, this.H), vx: rand(-40, 40), vy: rand(-40, 40), a: rand(0, TAU), va: rand(-1, 1), d });
+    for (let i = 0; i < 34; i++) {
+      const type = pick(types), d = ENEMIES[type];
+      this.shapes.push({ x: rand(0, this.W), y: rand(0, this.H), vx: rand(-40, 40), vy: rand(-40, 40), a: rand(0, TAU), va: rand(-0.6, 0.6), d, type });
     }
+    this.bloom = new Bloom();
     this.boom = 1;
   }
   frame(dt) {
@@ -98,20 +106,21 @@ class Attract {
     const cx = this.W / 2 + Math.sin(this.t * 0.07) * 80, cy = this.H / 2 + Math.cos(this.t * 0.05) * 50;
     this.view.ctx = ctx;
     this.view.set(cx, cy, z, cw, ch);
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.fillStyle = '#04040d'; ctx.fillRect(0, 0, cw, ch);
+    setRenderScale(z);
+    drawStars(ctx, cw, ch, cx * 3, cy * 3, z, '#9fc8ff', '#03030a');
     ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 0.5;
     this.grid.draw(this.view, '#14306a', '#ff2bd6', 0);
-    ctx.globalAlpha = 0.55;
-    for (const s of this.shapes) this.view.sprite(glowSprite(s.d.shape, s.d.color, s.d.r), s.x, s.y, s.a);
     ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 0.6;
+    for (const s of this.shapes) this.view.sprite(enemySprite(s.type, s.d.color, s.d.r), s.x, s.y, s.a);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'lighter';
     this.parts.draw(this.view);
     ctx.globalCompositeOperation = 'source-over';
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    const g = ctx.createRadialGradient(cw / 2, ch / 2, Math.min(cw, ch) * 0.2, cw / 2, ch / 2, Math.max(cw, ch) * 0.75);
-    g.addColorStop(0, 'rgba(4,4,13,0)'); g.addColorStop(1, 'rgba(4,4,13,0.85)');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, cw, ch);
+    if (GFX.bloom) this.bloom.apply(ctx, canvas, cw, ch, 0.5);
+    vignette(ctx, cw, ch, 0.8);
   }
 }
 const attract = new Attract();
@@ -190,7 +199,7 @@ const App = {
     }
     Save.save();
     if (!r) {
-      for (const a of fresh) UI.toast('AWARD EARNED', `${a.name} (+◆${a.reward})`);
+      for (const a of fresh) UI.toast('AWARD EARNED', `${a.name} (+${a.reward} shards)`);
       for (const sh of ships) UI.toast('SHIP UNLOCKED', sh.name);
     }
     return { fresh, ships };
@@ -298,5 +307,7 @@ function boot() {
   requestAnimationFrame(frame);
 }
 if (document.fonts && document.fonts.ready) {
-  Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1500))]).then(boot);
+  // Canvas text needs the web fonts loaded explicitly before first use.
+  const want = ['700 20px "Chakra Petch"', '600 20px "Chakra Petch"', '500 20px "Barlow Semi Condensed"', '700 20px "JetBrains Mono"', '500 20px "JetBrains Mono"'];
+  Promise.race([Promise.all(want.map((f) => document.fonts.load(f).catch(() => null))), new Promise((r) => setTimeout(r, 1500))]).then(boot);
 } else boot();
