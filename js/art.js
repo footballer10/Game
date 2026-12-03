@@ -258,6 +258,82 @@ export function gemSprite(color, r) {
   });
 }
 
+// Field pickups (repair kit, magnet, bomb, coin) and the supply crate that drops them.
+function rrect(g, x, y, w, h, rad) { g.beginPath(); g.moveTo(x + rad, y); g.arcTo(x + w, y, x + w, y + h, rad); g.arcTo(x + w, y + h, x, y + h, rad); g.arcTo(x, y + h, x, y, rad); g.arcTo(x, y, x + w, y, rad); g.closePath(); }
+const PICKUP_ART = {
+  heal(g, r) {
+    const c = '#3dff9e';
+    g.save(); g.shadowColor = c; g.shadowBlur = 14 * renderScale();
+    rrect(g, -r, -r * 0.8, r * 2, r * 1.6, r * 0.35); g.fillStyle = rgba(c, 0.55); g.fill(); g.restore();
+    rrect(g, -r, -r * 0.8, r * 2, r * 1.6, r * 0.35);
+    const grd = g.createLinearGradient(0, -r, 0, r); grd.addColorStop(0, '#f2fff8'); grd.addColorStop(1, '#a9d8c1'); g.fillStyle = grd; g.fill();
+    g.strokeStyle = c; g.lineWidth = 2; g.stroke();
+    rrect(g, -r * 0.35, -r * 1.05, r * 0.7, r * 0.3, r * 0.1); g.fillStyle = '#1b3a2c'; g.fill(); // handle
+    g.fillStyle = '#12c46a'; g.fillRect(-r * 0.16, -r * 0.55, r * 0.32, r * 1.1); g.fillRect(-r * 0.55, -r * 0.16, r * 1.1, r * 0.32);
+    g.fillStyle = 'rgba(255,255,255,.7)'; g.fillRect(-r * 0.85, -r * 0.62, r * 0.5, r * 0.12);
+  },
+  magnet(g, r) {
+    const c = '#ff3d6a';
+    g.save(); g.shadowColor = '#c03dff'; g.shadowBlur = 14 * renderScale();
+    g.beginPath(); g.arc(0, -r * 0.05, r * 0.72, Math.PI, 0); g.strokeStyle = 'rgba(192,61,255,.6)'; g.lineWidth = r * 0.62; g.stroke(); g.restore();
+    g.beginPath(); g.arc(0, -r * 0.05, r * 0.72, Math.PI, 0); g.lineTo(r * 0.72, r * 0.55); g.moveTo(-r * 0.72, -r * 0.05); g.lineTo(-r * 0.72, r * 0.55);
+    g.strokeStyle = c; g.lineWidth = r * 0.5; g.lineCap = 'butt'; g.stroke();
+    g.beginPath(); g.arc(0, -r * 0.05, r * 0.72, Math.PI * 1.1, Math.PI * 1.5); g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = r * 0.12; g.stroke();
+    g.fillStyle = '#e8eef8'; g.fillRect(-r * 0.97, r * 0.42, r * 0.5, r * 0.42); g.fillRect(r * 0.47, r * 0.42, r * 0.5, r * 0.42);
+    g.fillStyle = '#8a93a8'; g.fillRect(-r * 0.97, r * 0.72, r * 0.5, r * 0.12); g.fillRect(r * 0.47, r * 0.72, r * 0.5, r * 0.12);
+  },
+  bomb(g, r) {
+    g.save(); g.shadowColor = '#ff7b1c'; g.shadowBlur = 14 * renderScale();
+    g.beginPath(); g.arc(0, r * 0.12, r * 0.85, 0, TAU); g.fillStyle = 'rgba(255,123,28,.4)'; g.fill(); g.restore();
+    g.beginPath(); g.arc(0, r * 0.12, r * 0.85, 0, TAU);
+    const grd = g.createRadialGradient(-r * 0.3, -r * 0.2, r * 0.05, 0, r * 0.12, r * 0.9); grd.addColorStop(0, '#5b6275'); grd.addColorStop(1, '#0b0d14');
+    g.fillStyle = grd; g.fill(); g.strokeStyle = '#ff7b1c'; g.lineWidth = 1.6; g.stroke();
+    g.fillStyle = '#2a2f3d'; g.fillRect(-r * 0.25, -r * 0.92, r * 0.5, r * 0.3);
+    g.beginPath(); g.moveTo(0, -r * 0.9); g.quadraticCurveTo(r * 0.35, -r * 1.3, r * 0.6, -r * 1.05); g.strokeStyle = '#d8c39a'; g.lineWidth = 1.6; g.stroke();
+    disc(g, r * 0.62, -r * 1.06, r * 0.2, '#fff6b0', 1); glowDot(g, r * 0.62, -r * 1.06, r * 0.16, '#ffae00');
+    disc(g, -r * 0.32, -r * 0.18, r * 0.16, '#ffffff', 0.55);
+  },
+  coin(g, r) {
+    g.save(); g.shadowColor = '#ffd23b'; g.shadowBlur = 10 * renderScale();
+    g.beginPath(); g.arc(0, 0, r, 0, TAU); g.fillStyle = '#c8961b'; g.fill(); g.restore();
+    g.beginPath(); g.arc(0, 0, r, 0, TAU); const grd = g.createLinearGradient(-r, -r, r, r); grd.addColorStop(0, '#fff3b0'); grd.addColorStop(0.5, '#ffd23b'); grd.addColorStop(1, '#b07a10'); g.fillStyle = grd; g.fill();
+    g.beginPath(); g.arc(0, 0, r * 0.72, 0, TAU); g.strokeStyle = 'rgba(120,70,0,.6)'; g.lineWidth = 1; g.stroke();
+    g.beginPath(); g.moveTo(0, -r * 0.5); g.lineTo(r * 0.36, 0); g.lineTo(0, r * 0.5); g.lineTo(-r * 0.36, 0); g.closePath(); g.fillStyle = '#fffbe0'; g.fill();
+  },
+};
+export function pickupSprite(type, r) {
+  r = Math.max(4, Math.round(r));
+  return cached(`pk|${type}|${r}`, () => { const [c, g] = makeSprite(r * 4 + 20); PICKUP_ART[type](g, r); return c; });
+}
+export function crateSprite(r) {
+  r = Math.max(6, Math.round(r));
+  return cached(`crate|${r}`, () => {
+    const [c, g] = makeSprite(r * 3.4 + 20);
+    const amber = '#ffae00';
+    g.save(); g.shadowColor = amber; g.shadowBlur = 16 * renderScale();
+    rrect(g, -r, -r, r * 2, r * 2, r * 0.22); g.fillStyle = 'rgba(255,174,0,.35)'; g.fill(); g.restore();
+    rrect(g, -r, -r, r * 2, r * 2, r * 0.22);
+    const grd = g.createLinearGradient(-r, -r, r, r); grd.addColorStop(0, '#4a4f5e'); grd.addColorStop(0.5, '#262a35'); grd.addColorStop(1, '#11131a');
+    g.fillStyle = grd; g.fill();
+    // hazard band
+    g.save(); g.beginPath(); g.rect(-r, -r * 0.28, r * 2, r * 0.56); g.clip();
+    g.fillStyle = amber; g.fillRect(-r, -r * 0.28, r * 2, r * 0.56);
+    g.strokeStyle = '#14161d'; g.lineWidth = r * 0.16;
+    for (let x = -r * 2; x < r * 2; x += r * 0.42) { g.beginPath(); g.moveTo(x, r * 0.3); g.lineTo(x + r * 0.6, -r * 0.3); g.stroke(); }
+    g.restore();
+    // corner brackets and bolts
+    g.strokeStyle = '#8f97aa'; g.lineWidth = 1.6;
+    for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      g.beginPath(); g.moveTo(sx * r * 0.88, sy * r * 0.45); g.lineTo(sx * r * 0.88, sy * r * 0.88); g.lineTo(sx * r * 0.45, sy * r * 0.88); g.stroke();
+      disc(g, sx * r * 0.62, sy * r * 0.62, r * 0.07, '#c9cfdb', 0.9);
+    }
+    rrect(g, -r, -r, r * 2, r * 2, r * 0.22); g.strokeStyle = amber; g.lineWidth = 2; g.stroke();
+    const sg = g.createLinearGradient(-r, -r, r * 0.4, r * 0.4); sg.addColorStop(0, 'rgba(255,255,255,.8)'); sg.addColorStop(1, 'rgba(255,255,255,0)');
+    g.strokeStyle = sg; g.lineWidth = 1; g.stroke();
+    return c;
+  });
+}
+
 // ---------- Bullets ----------
 // Enemy bullets: bright white core with a thick coloured ring. Built to read
 // clearly against everything else on screen.

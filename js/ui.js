@@ -270,6 +270,7 @@ export const UI = {
         ${sec('TOUCH + GAMEPAD', `<p><b>Touch:</b> drag on the left half to move and on the right half to aim. Push the aim stick all the way out to focus fire. Tap DASH and ULT on the right.</p><p><b>Gamepad:</b> left stick moves, right stick aims, A or LB dashes, Y or RB fires your ultimate, RT focuses fire, START pauses.</p>`)}
         ${sec('EVOLUTIONS', `<p>Get a weapon to <b>level 5</b> and own its matching passive, then a glowing <b>EVOLUTION</b> card can appear. Evolved weapons are far stronger. The Codex lists every recipe you have discovered.</p><p>Gold chests from bosses and elites give free upgrades. Every elite carries a tag: <b style="color:#ff7b1c">VOLATILE</b> explodes after it dies, <b style="color:#22e4ff">SWIFT</b> is fast but frail, <b style="color:#3dfff2">WARDEN</b> keeps shielding itself, and <b style="color:#c08bff">SPLINTER</b> bursts into a ring of bullets.</p>`)}
         ${sec('SURGES + COMBOS', `<p>Mid-run surges shake things up: <b style="color:#ffd23b">GOLD RUSH</b> (shard drops), <b style="color:#3dc8ff">XP SURGE</b> (double XP), <b style="color:#ff2bd6">POWER SURGE</b> (faster firing) and <b style="color:#ff9a3d">METEOR SHOWER</b> (meteors hit you and enemies alike).</p><p>Kill quickly to build a combo. Higher combos multiply your score; getting hit resets it.</p>`)}
+        ${sec('PICKUPS + CRATES', `<p>Orange <b style="color:#ffae00">SUPPLY CRATES</b> drop in around you every 20 seconds or so. Shoot or ram one to break it open. Crates drop a <b style="color:#3dff9e">REPAIR KIT</b> (heals 35%), a <b style="color:#c03dff">MAGNET</b> (pulls in every crystal on the map), a <b style="color:#ff7b1c">BOMB</b> (wipes the screen) or a pile of shards. The lower your hull, the more likely a repair kit. Mini-bosses always drop one, and on Normal your hull slowly repairs itself.</p>`)}
         ${sec('PROGRESS', `<p>Every run earns <b class="gold">${SH} Shards</b>. Spend them in the <b>LAB</b> on permanent upgrades and in the <b>HANGAR</b> on new ships. Beat an arena to unlock the next one, and win to unlock harder difficulties. Finish <b>daily missions</b> for bonus shards.</p><p>After a run, press <b>CHALLENGE A FRIEND</b> to send a link with your exact ship, arena and upgrade offers.</p>`)}
       </div>
     </div>`);
@@ -640,6 +641,9 @@ export const UI = {
         ${tog('muted', 'Mute everything (M)')}
         ${rng('shake', 'Screen shake', 0, 1.5, 0.1)}
         <div class="set"><span>Graphics quality<br><small class="muted">Auto lowers the resolution if the game runs slowly.</small></span><select data-quality>${[['auto', 'Auto (recommended)'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low (fastest)']].map(([v, n]) => `<option value="${v}" ${s.quality === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+        <div class="set"><span>Crosshair size</span><select data-sel="reticle">${[['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']].map(([v, n]) => `<option value="${v}" ${s.reticle === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+        <div class="set"><span>Crosshair colour</span><select data-sel="reticleColor">${[['#ffffff', 'White'], ['#3dff9e', 'Green'], ['#22e4ff', 'Cyan'], ['#ff3dd2', 'Pink']].map(([v, n]) => `<option value="${v}" ${s.reticleColor === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+        ${tog('aimLine', 'Aim guide line')}
         ${rng('particles', 'Particle amount', 0.2, 1, 0.1)}
         ${tog('dmgNumbers', 'Damage numbers')}
         ${tog('flashes', 'Screen flashes')}
@@ -654,6 +658,7 @@ export const UI = {
     on('[data-rng]', 'input', (e, el) => { s[el.dataset.rng] = +el.value; Audio.applySettings(); Save.save(); });
     on('[data-rng]', 'change', (e, el) => { if (el.dataset.rng === 'sfx') Audio.play('select'); });
     click('[data-tog]', (e, el) => { const k = el.dataset.tog; s[k] = !s[k]; el.classList.toggle('on', s[k]); Audio.applySettings(); Save.save(); Audio.play('select'); });
+    on('[data-sel]', 'change', (e, el) => { s[el.dataset.sel] = el.value; Save.save(); Audio.play('select'); });
     on('[data-quality]', 'change', (e, el) => { s.quality = el.value; Save.save(); App.applyQuality(); Audio.play('select'); });
     on('[data-name]', 'input', (e, el) => { Save.data.name = el.value.slice(0, 12); Save.save(); });
     click('[data-export]', () => { const ta = root().querySelector('[data-io]'); ta.value = Save.export(); ta.select(); });

@@ -91,6 +91,7 @@ const SFX = {
   },
   xp(t, p = 0) { osc('sine', mtof(84 + Math.min(p, 24)), t, 0.07, 0.045); },
   coin(t) { osc('square', 1320, t, 0.06, 0.04, { filter: 5000 }); osc('square', 1760, t + 0.06, 0.1, 0.04, { filter: 5000 }); },
+  crate(t) { noise(t, 0.14, 0.16, { type: 'bandpass', freq: 900, freqEnd: 300, q: 0.8 }); osc('triangle', 330, t, 0.1, 0.07, { freqEnd: 160 }); [0, 7, 12].forEach((n, i) => osc('square', mtof(76 + n), t + 0.06 + i * 0.05, 0.12, 0.04, { filter: 4000 })); },
   heal(t) { [0, 4, 7, 12].forEach((n, i) => osc('sine', mtof(72 + n), t + i * 0.05, 0.18, 0.06)); },
   levelup(t) { [0, 4, 7, 12, 16, 19].forEach((n, i) => osc('square', mtof(67 + n), t + i * 0.045, 0.2, 0.05, { filter: 4000 })); },
   select(t) { osc('square', 660, t, 0.05, 0.05, { filter: 3000 }); osc('square', 990, t + 0.05, 0.12, 0.05, { filter: 3000 }); },

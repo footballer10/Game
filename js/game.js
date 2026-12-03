@@ -7,7 +7,7 @@ import { BOSS_AI, shardAI } from './bosses.js';
 import { drawBoss, prewarmBoss } from './bossart.js';
 import { Hazards } from './hazards.js';
 import { Particles, Texts, WarpGrid, View, glowSprite, dotSprite, setRenderScale, GFX } from './fx.js';
-import { enemySprite, enemyCore, hasEnemyArt, shipSprite, shipEngines, gemSprite, enemyBulletSprite, boltSprite } from './art.js';
+import { enemySprite, enemyCore, hasEnemyArt, shipSprite, shipEngines, gemSprite, enemyBulletSprite, boltSprite, pickupSprite, crateSprite } from './art.js';
 import { Floor, drawStars, Bloom, vignette } from './backdrop.js';
 import { Audio } from './audio.js';
 import { Input } from './input.js';
@@ -48,7 +48,7 @@ export class Run {
     this.grid = new WarpGrid(this.W, this.H, 64);
     this.floor = null; // painted lazily on first render
     this.hash = new SpatialHash(80);
-    this.enemies = []; this.bullets = []; this.enemyBullets = []; this.pickups = []; this.objs = [];
+    this.enemies = []; this.bullets = []; this.enemyBullets = []; this.pickups = []; this.objs = []; this.crates = []; this.crateT = 14;
     this.beams = []; this.lightnings = []; this.lasers = []; this.warnZones = []; this.warnLines = [];
     this.bosses = []; this.boss = null;
     this.banners = [];
@@ -135,7 +135,7 @@ export class Run {
     st.dashCd = 1.7 * (sh.dashCd || 1) * (1 - 0.1 * this.plv('capacitor'));
     st.dashMax = 1 + L('dash');
     st.ultRate = (1 + 0.15 * this.plv('capacitor')) * (1 + 0.1 * L('ult')) * (this.mod === 'overcharge' ? 2 : 1);
-    st.regen = this.mod === 'vampire' ? 0 : 0.35 * this.plv('nanobots');
+    st.regen = this.mod === 'vampire' ? 0 : 0.35 * this.plv('nanobots') + (this.diff.regen || 0);
     st.projSpeed = 1 + 0.12 * this.plv('velocity');
     st.duration = 1 + 0.1 * this.plv('velocity');
     st.extra = this.plv('splitter');
@@ -225,7 +225,7 @@ export class Run {
       if (dist2(x, y, P.x, P.y) > 380 * 380) break;
     }
     let hp = def.hp * BOSS_HP_FINAL_DIFF(this.diff);
-    if (!def.final && this.mode !== 'bossrush') hp *= 0.75 + this.time / 220;
+    if (!def.final && this.mode !== 'bossrush') hp *= (0.75 + this.time / 220);
     if (this.mode === 'endless') hp *= 1 + this.endless.idx * 0.45;
     if (this.mode === 'bossrush') hp *= 0.3 + this.rushIdx * 0.2;
     if (this.mod === 'glass') hp *= 1.3;
@@ -412,6 +412,7 @@ export class Run {
     return amt;
   }
   explode(x, y, r, dmg, color, o = {}) {
+    for (const c of this.crates) if (!c.dead && dist2(x, y, c.x, c.y) < (r + 18) ** 2) this.hitCrate(c, 3);
     this.queryEnemies(x, y, r, (e) => {
       if (dist2(x, y, e.x, e.y) > (r + e.r) ** 2) return;
       const a = angleTo(x, y, e.x, e.y);
@@ -580,6 +581,7 @@ export class Run {
     // rewards
     if (!b.final || this.mode === 'endless' || this.mode === 'bossrush') {
       this.dropPickup('chest', b.x, b.y, { big: true });
+      if (this.mod !== 'vampire') this.dropPickup('heal', b.x + rand(-40, 40), b.y + rand(-40, 40), { life: 40 });
       this.dropXp(b.x, b.y, b.xp * (1 + this.time / 240) * P.st.xp + 40, 12);
     }
     for (let i = 0; i < (b.final ? 20 : 8); i++) this.dropPickup('coin', b.x + rand(-80, 80), b.y + rand(-80, 80));
@@ -604,7 +606,7 @@ export class Run {
   }
   dropPickup(type, x, y, o = {}) {
     const a = rand(0, TAU);
-    this.pickups.push({ type, x, y, vx: Math.cos(a) * 120, vy: Math.sin(a) * 120, mag: false, t: 0, big: o.big, life: type === 'chest' ? 1e9 : 25 });
+    this.pickups.push({ type, x, y, vx: Math.cos(a) * (o.speed ?? 120), vy: Math.sin(a) * (o.speed ?? 120), mag: false, t: 0, big: o.big, n: o.n, life: type === 'chest' ? 1e9 : (o.life || 25) });
   }
 
   // ---------------- Level up / upgrades ----------------
@@ -789,6 +791,7 @@ export class Run {
     // objects (player-owned)
     this.objs = this.objs.filter((o) => { this.src = o.src || 'other'; return o.update(gdt) !== false; });
     this.src = 'other';
+    if (playing) this.updateCrates(gdt);
     this.updatePickups(gdt);
     // effects
     for (const b of this.beams) b.life -= gdt;
@@ -1052,6 +1055,7 @@ export class Run {
       if (b.shape === 'flame' && Math.random() < 0.5) this.fx.particles.add(b.x, b.y, b.vx * 0.3, b.vy * 0.3, 0.25, b.r * 0.45, Math.random() < 0.5 ? b.color : (b.plasma ? '#bff0ff' : '#ffd23b'), 0, 0.9);
       if (b.x < -50 || b.y < -50 || b.x > this.W + 50 || b.y > this.H + 50) b.life = 0;
       // collision
+      if (b.life > 0 && this.crates.length) for (const c of this.crates) if (!c.dead && dist2(b.x, b.y, c.x, c.y) < (b.r + 18) ** 2 && !(b.hitCrates && b.hitCrates.includes(c))) { (b.hitCrates ||= []).push(c); this.hitCrate(c, 1); }
       if (b.life > 0) {
         this.hash.query(b.x, b.y, b.r, (e) => {
           const tg = e.parent || e;
@@ -1164,6 +1168,56 @@ export class Run {
     return [ox, oy, ox + Math.cos(l.a) * l.len, oy + Math.sin(l.a) * l.len];
   }
 
+  // ---------------- Supply crates ----------------
+  // Crates drop in around the player every so often. Shoot or ram them to break them open.
+  updateCrates(dt) {
+    const P = this.player;
+    if (this.mode !== 'bossrush') {
+      this.crateT -= dt;
+      const alive = this.crates.filter((c) => !c.dead).length;
+      if (this.crateT <= 0) {
+        this.crateT = rand(17, 23) * (this.diff.id === 'normal' ? 1 : 1.25);
+        if (alive < 3) {
+          let x, y;
+          for (let i = 0; i < 10; i++) {
+            const a = rand(0, TAU), d = rand(320, 560);
+            x = clamp(P.x + Math.cos(a) * d, 80, this.W - 80); y = clamp(P.y + Math.sin(a) * d, 80, this.H - 80);
+            if (dist2(x, y, P.x, P.y) > 250 * 250) break;
+          }
+          this.crates.push({ x, y, hp: 3, t: 0, hitT: 0, dead: false });
+          this.fx.particles.ring(x, y, '#ffae00', 120, 0.5, 8);
+          if ((this.cratesSeen = (this.cratesSeen || 0) + 1) <= 2) this.fx.texts.add(x, y - 34, 'SUPPLY CRATE', '#ffae00', 14, 2.5, -10);
+        }
+      }
+    }
+    for (const c of this.crates) {
+      if (c.dead) continue;
+      c.t += dt;
+      if (c.hitT > 0) c.hitT -= dt;
+      if (dist2(c.x, c.y, P.x, P.y) < (P.r + 22) ** 2) this.hitCrate(c, 99);
+      if (c.t > 60) { c.dead = true; this.fx.particles.burst(c.x, c.y, '#ffae00', 8, 120, 0.4, 2); }
+    }
+    this.crates = this.crates.filter((c) => !c.dead);
+  }
+  hitCrate(c, n) {
+    if (c.dead) return;
+    c.hp -= n; c.hitT = 0.12;
+    if (c.hp > 0) { Audio.play('hit', 0.6); return; }
+    c.dead = true;
+    this.crateCount = (this.crateCount || 0) + 1;
+    this.fx.particles.debris(c.x, c.y, '#ffae00', 8, 320, 10);
+    this.fx.particles.burst(c.x, c.y, '#ffd23b', 18, 300, 0.45, 3.5);
+    this.grid.impulse(c.x, c.y, 300, 180);
+    Audio.play('crate');
+    // the drop leans towards what you need: low hull means repair kits
+    const P = this.player;
+    const low = 1 - P.hp / P.st.maxHp;
+    const W = [['heal', this.mod === 'vampire' ? 0 : 30 + low * 70], ['magnet', 22], ['bomb', 16], ['coins', 20]];
+    let roll = Math.random() * W.reduce((s, w) => s + w[1], 0), type = 'coins';
+    for (const [t, w] of W) { roll -= w; if (roll <= 0) { type = t; break; } }
+    this.dropPickup(type, c.x, c.y, { life: 40, speed: 60, n: type === 'coins' ? 3 + Math.floor(Math.random() * 3) : undefined });
+  }
+
   updatePickups(dt) {
     const P = this.player, st = P.st;
     const pr2 = st.pickup * st.pickup;
@@ -1203,8 +1257,9 @@ export class Run {
     switch (g.type) {
       case 'xp': this.gainXp(g.value); Audio.play('xp', Math.min(24, this.combo / 6)); break;
       case 'coin': this.coins += 1; Audio.play('coin'); break;
-      case 'heal': this.heal(P.st.maxHp * 0.3); break;
-      case 'magnet': for (const o of this.pickups) if (o.type === 'xp') o.mag = true; Audio.play('shield'); this.announce('MAGNET', '#c03dff'); break;
+      case 'heal': this.heal(P.st.maxHp * 0.35); break;
+      case 'coins': this.coins += g.n || 3; Audio.play('coin'); this.fx.texts.add(P.x, P.y - 24, '+' + (g.n || 3), '#ffd23b', 15, 0.9); break;
+      case 'magnet': for (const o of this.pickups) if (o.type === 'xp' || o.type === 'coin') o.mag = true; Audio.play('shield'); this.announce('MAGNET', '#c03dff'); break;
       case 'bomb':
         for (const e of this.enemies) {
           if (e.dead || e.spawnT > 0) continue;
@@ -1283,13 +1338,35 @@ export class Run {
     }
     // pickups
     const gemCols = ['#3dc8ff', '#3dff9e', '#ffe23d', '#ff3d5a'];
+    ctx.globalCompositeOperation = 'source-over';
+    for (const c of this.crates) {
+      if (!view.visible(c.x, c.y, 60)) continue;
+      const k = (c.t * 0.8) % 1;
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = (1 - k) * 0.5; view.sprite(glowSprite('ring', '#ffae00', 22 + k * 30, { lw: 2, blur: 6, fill: 0, core: false }), c.x, c.y, 0); ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+      const sq = c.hitT > 0 ? 1 + c.hitT * 1.5 : 1;
+      view.sprite(crateSprite(16), c.x + (c.hitT > 0 ? rand(-2, 2) : 0), c.y, Math.sin(c.t * 1.5) * 0.08, sq);
+      if (c.hitT > 0) { ctx.globalAlpha = c.hitT * 5; view.sprite(glowSprite('square', '#ffffff', 16, { lw: 3, fill: 0.9 }), c.x, c.y, Math.PI / 4); ctx.globalAlpha = 1; }
+      ctx.globalCompositeOperation = 'lighter';
+      view.sprite(dotSprite(Math.floor(c.t * 2) % 2 ? '#ffae00' : '#ff3d3d', 3), c.x, c.y - 20, 0);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    ctx.globalCompositeOperation = 'lighter';
     for (const g of this.pickups) {
       if (!view.visible(g.x, g.y, 30)) continue;
       if (g.type === 'xp') { ctx.globalCompositeOperation = 'source-over'; view.sprite(gemSprite(gemCols[g.tier], 5 + g.tier * 2), g.x, g.y + Math.sin(g.t * 4 + g.x) * 2, Math.sin(g.t * 2 + g.y) * 0.25); ctx.globalCompositeOperation = 'lighter'; }
-      else if (g.type === 'coin') view.sprite(glowSprite('diamond', '#ffd23b', 7, { lw: 2.5, blur: 10, fill: 0.6 }), g.x, g.y, Math.PI / 2 + Math.sin(g.t * 6) * 0.4);
-      else if (g.type === 'heal') { view.sprite(glowSprite('cross', '#3dff9e', 11, { lw: 2.5, fill: 0.5 }), g.x, g.y, 0, 1 + Math.sin(g.t * 5) * 0.1); }
-      else if (g.type === 'magnet') view.sprite(glowSprite('ring', '#c03dff', 11, { lw: 3, fill: 0.3 }), g.x, g.y, g.t * 3);
-      else if (g.type === 'bomb') view.sprite(glowSprite('star', '#ffffff', 12, { lw: 3, fill: 0.4 }), g.x, g.y, g.t * 2, 1 + Math.sin(g.t * 8) * 0.12);
+      else if (g.type === 'coin') { ctx.globalCompositeOperation = 'source-over'; view.stretch(pickupSprite('coin', 7), g.x, g.y, 0, Math.max(0.15, Math.abs(Math.cos(g.t * 4))), 1); ctx.globalCompositeOperation = 'lighter'; }
+      else if (g.type === 'heal' || g.type === 'magnet' || g.type === 'bomb' || g.type === 'coins') {
+        // field items: bob, pulse a ground ring, blink when about to vanish
+        if (g.life < 4 && Math.floor(g.life * 6) % 2) continue;
+        const col = g.type === 'heal' ? '#3dff9e' : g.type === 'magnet' ? '#c03dff' : g.type === 'bomb' ? '#ff7b1c' : '#ffd23b';
+        const k = (g.t * 1.2) % 1;
+        ctx.globalAlpha = (1 - k) * 0.6; view.sprite(glowSprite('ring', col, 10 + k * 18, { lw: 2, blur: 6, fill: 0, core: false }), g.x, g.y, 0); ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = 'source-over';
+        view.sprite(pickupSprite(g.type === 'coins' ? 'coin' : g.type, g.type === 'coins' ? 10 : 12), g.x, g.y - 3 + Math.sin(g.t * 4) * 3, Math.sin(g.t * 2.5) * 0.12);
+        ctx.globalCompositeOperation = 'lighter';
+      }
       else if (g.type === 'chest') {
         const s = g.big ? 1.4 : 1;
         view.sprite(dotSprite('#ffe23d', 14 * s), g.x, g.y, 0, 1 + Math.sin(g.t * 4) * 0.15);
@@ -1439,6 +1516,7 @@ export class Run {
     if (GFX.bloom) { if (!this.bloom) this.bloom = new Bloom(); this.bloom.apply(ctx, ctx.canvas, cw, ch, this.boss && this.boss.final ? 0.7 : 0.55); }
     if (GFX.vignette) vignette(ctx, cw, ch, 0.5);
     this.fx.texts.draw(view);
+    if (this.state !== 'dying' && this.state !== 'ended') this.drawAim(view, dpr);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     // time stop tint
     if (this.timestop > 0) { ctx.fillStyle = 'rgba(57,255,136,0.08)'; ctx.fillRect(0, 0, cw, ch); }
@@ -1479,6 +1557,48 @@ export class Run {
     return hasEnemyArt(e.type) ? enemySprite(e.type, col, e.r, e.elite) : glowSprite(e.shape, col, e.r, e.elite ? { lw: 3.5, blur: 18, fill: 0.3 } : undefined);
   }
 
+  // Aim feedback drawn on top of everything (after bloom) with a dark outline,
+  // so it stays readable however busy the screen gets.
+  drawAim(view, dpr) {
+    const P = this.player, ctx = view.ctx, S = Save.data.settings;
+    const u = dpr || 1;
+    const col = P.focus ? '#ffe23d' : (S.reticleColor || '#ffffff');
+    const mouse = Input.lastDevice === 'mouse' || (Input.lastDevice === 'touch' && Input.touch.aimMag > 0.25);
+    const [sx, sy] = view.toScreen(P.x, P.y);
+    const c = Math.cos(P.aim), s = Math.sin(P.aim);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    const both = (w, draw) => { ctx.strokeStyle = 'rgba(0,0,0,0.75)'; ctx.lineWidth = (w + 2.5) * u; draw(); ctx.stroke(); ctx.strokeStyle = col; ctx.lineWidth = w * u; draw(); ctx.stroke(); };
+    // nose arrow: always shows which way the ship is pointing
+    const nd = 30 * u * Math.max(0.8, view.z);
+    const nx = sx + c * nd, ny = sy + s * nd, a = 6 * u;
+    ctx.fillStyle = 'rgba(0,0,0,0.75)';
+    const arrow = (k) => { ctx.beginPath(); ctx.moveTo(nx + c * a * 1.3 * k, ny + s * a * 1.3 * k); ctx.lineTo(nx - c * a * k - s * a * k, ny - s * a * k + c * a * k); ctx.lineTo(nx - c * a * 0.4 * k, ny - s * a * 0.4 * k); ctx.lineTo(nx - c * a * k + s * a * k, ny - s * a * k - c * a * k); ctx.closePath(); };
+    arrow(1.45); ctx.fill(); arrow(1); ctx.fillStyle = col; ctx.fill();
+    if (!mouse) return;
+    const [mx, my] = view.toScreen(P.mx, P.my);
+    const size = { small: 0.75, medium: 1, large: 1.4 }[S.reticle || 'medium'] || 1;
+    const R = (P.focus ? 9 : 13) * size * u;
+    // aim line from the nose to the reticle
+    const dx = mx - nx, dy = my - ny, d = Math.hypot(dx, dy);
+    if (S.aimLine !== false && d > R + 30 * u) {
+      const ux = dx / d, uy = dy / d;
+      const x0 = nx + ux * 10 * u, y0 = ny + uy * 10 * u, x1 = mx - ux * (R + 6 * u), y1 = my - uy * (R + 6 * u);
+      ctx.setLineDash([6 * u, 7 * u]);
+      ctx.globalAlpha = 0.5;
+      both(1.2, () => { ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); });
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+    }
+    // reticle: ring with four gaps, outer ticks and a centre dot
+    both(2, () => { ctx.beginPath(); for (let i = 0; i < 4; i++) { const a0 = i * Math.PI / 2 + 0.32, a1 = (i + 1) * Math.PI / 2 - 0.32; ctx.moveTo(mx + Math.cos(a0) * R, my + Math.sin(a0) * R); ctx.arc(mx, my, R, a0, a1); } });
+    const t0 = R - 4 * u, t1 = R + 7 * u * size;
+    both(2, () => { ctx.beginPath(); ctx.moveTo(mx - t1, my); ctx.lineTo(mx - t0, my); ctx.moveTo(mx + t0, my); ctx.lineTo(mx + t1, my); ctx.moveTo(mx, my - t1); ctx.lineTo(mx, my - t0); ctx.moveTo(mx, my + t0); ctx.lineTo(mx, my + t1); });
+    ctx.fillStyle = 'rgba(0,0,0,0.75)'; ctx.beginPath(); ctx.arc(mx, my, 3.2 * u, 0, TAU); ctx.fill();
+    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(mx, my, 1.8 * u, 0, TAU); ctx.fill();
+  }
+
   drawPlayer(view) {
     const P = this.player, ctx = view.ctx;
     const col = this.ship.color;
@@ -1507,18 +1627,6 @@ export class Run {
     }
     // hitbox core
     view.sprite(dotSprite('#ffffff', 2), P.x, P.y, 0);
-    // crosshair at cursor
-    if (Input.lastDevice === 'mouse' || (Input.lastDevice === 'touch' && Input.touch.aimMag > 0.25)) {
-      view.apply();
-      ctx.strokeStyle = P.focus ? '#ffe23d' : 'rgba(255,255,255,0.7)';
-      ctx.lineWidth = 2 / view.z;
-      const r = P.focus ? 8 : 12;
-      ctx.beginPath(); ctx.arc(P.mx, P.my, r, 0, TAU); ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(P.mx - r - 6, P.my); ctx.lineTo(P.mx - r + 3, P.my); ctx.moveTo(P.mx + r - 3, P.my); ctx.lineTo(P.mx + r + 6, P.my);
-      ctx.moveTo(P.mx, P.my - r - 6); ctx.lineTo(P.mx, P.my - r + 3); ctx.moveTo(P.mx, P.my + r - 3); ctx.lineTo(P.mx, P.my + r + 6);
-      ctx.stroke();
-    }
     // pickup radius hint when magnet passive
     if (this.plv('magnet') > 0) {
       view.apply();

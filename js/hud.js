@@ -271,6 +271,8 @@ export function drawHUD(run, ctx, cw, ch, dpr, fps) {
     const arrows = [];
     for (const b of run.bosses) arrows.push([b.x, b.y, b.color, 14]);
     for (const g of run.pickups) if (g.type === 'chest') arrows.push([g.x, g.y, '#ffe23d', 10]);
+    for (const c of run.crates || []) arrows.push([c.x, c.y, '#ffae00', 8]);
+    if (run.player.hp < run.player.st.maxHp * 0.6) for (const g of run.pickups) if (g.type === 'heal') arrows.push([g.x, g.y, '#3dff9e', 9]);
     for (const [x, y, col, s] of arrows) {
       const [sx, sy] = v.toScreen(x, y);
       const m = 40 * u;
@@ -331,12 +333,14 @@ export function drawHUD(run, ctx, cw, ch, dpr, fps) {
       [12, 18, 'Tap DASH to dodge through danger. You are invincible while dashing.'],
       [18, 26, 'Collect XP crystals to level up and choose upgrades.'],
       [26, 34, 'Your ULTIMATE charges from kills. Tap ULT when it glows.'],
+      [34, 42, 'Shoot or ram orange SUPPLY CRATES for repair kits, magnets and bombs.'],
     ] : [
       [0, 6, 'Move with WASD or the arrow keys. Aim with the mouse.'],
       [6, 12, 'Your weapon fires automatically. Hold LEFT CLICK to focus fire.'],
       [12, 18, 'Press SPACE to dash through danger. You are invincible while dashing.'],
       [18, 26, 'Collect XP crystals to level up and choose upgrades.'],
       [26, 34, 'Your ULTIMATE charges from kills. Use it with RIGHT CLICK or E.'],
+      [34, 42, 'Shoot or ram orange SUPPLY CRATES for repair kits, magnets and bombs.'],
     ];
     for (const [a, b, s] of tips) {
       if (run.time >= a && run.time < b) {
