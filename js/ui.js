@@ -1,5 +1,5 @@
 // DOM-based menus and overlays.
-import { ARENAS, SHIPS, DIFFICULTIES, DIFF_ORDER, PASSIVES, ENEMIES, BOSSES, LAB, labCost, ACHIEVEMENTS, MODIFIERS, TIPS, shipById, arenaById, ENDLESS_MARKS } from './data.js';
+import { ARENAS, SHIPS, DIFFICULTIES, DIFF_ORDER, PASSIVES, ENEMIES, BOSSES, LAB, labCost, ACHIEVEMENTS, MODIFIERS, TIPS, shipById, arenaById, ENDLESS_MARKS, MODULES } from './data.js';
 import { WEAPONS, WEAPON_IDS } from './weapons.js';
 import { Save } from './save.js';
 import { Audio } from './audio.js';
@@ -61,6 +61,8 @@ function arenaThumb(a) {
   });
 }
 function bakeThumb(key, make) { if (!imgCache.has(key)) imgCache.set(key, make()); return imgCache.get(key); }
+const mIcon = (id) => iconURL('m', MODULES[id].icon, MODULES[id].color);
+const modItems = (list) => list.map(({ id, n }) => `<div class="it mod" title="${MODULES[id].name}"><img src="${mIcon(id)}"><i>×${n}</i></div>`).join('');
 const bossImg = (id) => withScale(1.5, () => bossPortrait(id, BOSSES[id].color, undefined, 160));
 
 function set(html) {
@@ -269,7 +271,7 @@ export const UI = {
         ${sec('THE GOAL', `<p>Survive <b>5 minutes</b>. Mini-bosses arrive at <b>1:30</b> and <b>3:00</b>. The final boss lands at <b>4:00</b>: destroy it before <b>5:00</b> or the core overloads and the run ends.</p><p>Every enemy drops XP crystals. Fill the bar to level up and pick one of three upgrades.</p>`)}
         ${sec('KEYBOARD + MOUSE', `<div class="hrow">${k('WASD')} or ${k('ARROWS')}<span>Move</span></div><div class="hrow">${k('MOUSE')}<span>Aim. Weapons fire on their own.</span></div><div class="hrow">${k('HOLD LEFT CLICK')}<span>Focus fire: +35% fire rate, slower movement</span></div><div class="hrow">${k('SPACE')} or ${k('SHIFT')}<span>Dash. You are invincible mid-dash.</span></div><div class="hrow">${k('RIGHT CLICK')} or ${k('E')}<span>Ultimate, once the meter is full</span></div><div class="hrow">${k('ESC')} or ${k('P')}<span>Pause</span></div><div class="hrow">${k('M')}<span>Mute</span></div>`)}
         ${sec('TOUCH + GAMEPAD', `<p><b>Touch:</b> drag on the left half to move and on the right half to aim. Push the aim stick all the way out to focus fire. Tap DASH and ULT on the right.</p><p><b>Gamepad:</b> left stick moves, right stick aims, A or LB dashes, Y or RB fires your ultimate, RT focuses fire, START pauses.</p>`)}
-        ${sec('EVOLUTIONS', `<p>Get a weapon to <b>level 5</b> and own its matching passive, then a glowing <b>EVOLUTION</b> card can appear. Evolved weapons are far stronger. The Codex lists every recipe you have discovered.</p><p>Gold chests from bosses and elites give free upgrades. Every elite carries a tag: <b style="color:#ff7b1c">VOLATILE</b> explodes after it dies, <b style="color:#22e4ff">SWIFT</b> is fast but frail, <b style="color:#3dfff2">WARDEN</b> keeps shielding itself, and <b style="color:#c08bff">SPLINTER</b> bursts into a ring of bullets.</p>`)}
+        ${sec('EVOLUTIONS', `<p>Get a weapon to <b>level 5</b> and own its matching passive, then a glowing <b>EVOLUTION</b> card can appear. Evolved weapons are far stronger. Once every slot is full and maxed, level-ups offer <b>OVERDRIVE MODULES</b>: stackable boosts, some with trade-offs (Glass Cannon, Bulwark), so the late game still has choices. The Codex lists every recipe you have discovered.</p><p>Gold chests from bosses and elites give free upgrades. Every elite carries a tag: <b style="color:#ff7b1c">VOLATILE</b> explodes after it dies, <b style="color:#22e4ff">SWIFT</b> is fast but frail, <b style="color:#3dfff2">WARDEN</b> keeps shielding itself, and <b style="color:#c08bff">SPLINTER</b> bursts into a ring of bullets.</p>`)}
         ${sec('SURGES + COMBOS', `<p>Mid-run surges shake things up: <b style="color:#ffd23b">GOLD RUSH</b> (shard drops), <b style="color:#3dc8ff">XP SURGE</b> (double XP), <b style="color:#ff2bd6">POWER SURGE</b> (faster firing) and <b style="color:#ff9a3d">METEOR SHOWER</b> (meteors hit you and enemies alike).</p><p>Kill quickly to build a combo. Higher combos multiply your score; getting hit resets it.</p>`)}
         ${sec('PICKUPS + CRATES', `<p>Orange <b style="color:#ffae00">SUPPLY CRATES</b> drop in around you every 20 seconds or so. Shoot or ram one to break it open. Crates drop a <b style="color:#3dff9e">REPAIR KIT</b> (heals 35%), a <b style="color:#c03dff">MAGNET</b> (pulls in every crystal on the map), a <b style="color:#ff7b1c">BOMB</b> (wipes the screen) or a pile of shards. The lower your hull, the more likely a repair kit. Mini-bosses always drop one, and on Normal your hull slowly repairs itself.</p>`)}
         ${sec('PROGRESS', `<p>Every run earns <b class="gold">${SH} Shards</b>. Spend them in the <b>LAB</b> on permanent upgrades and in the <b>HANGAR</b> on new ships. Beat an arena to unlock the next one, and win to unlock harder difficulties. Finish <b>daily missions</b> for bonus shards.</p><p>After a run, press <b>CHALLENGE A FRIEND</b> to send a link with your exact ship, arena and upgrade offers.</p>`)}
@@ -704,6 +706,11 @@ export const UI = {
     } else if (o.type === 'evo') {
       const W = WEAPONS[o.id];
       color = '#ffe23d'; img = wIcon(o.id, true); name = W.evo.name; type = 'EVOLUTION'; desc = W.evo.desc; lvl = `${W.name} + ${PASSIVES[W.evo.passive].name}`;
+    } else if (o.type === 'mod') {
+      const M = MODULES[o.id], cur = P.mods[o.id] || 0;
+      color = M.color; img = mIcon(o.id); name = M.name.toUpperCase(); type = 'OVERDRIVE MODULE'; desc = M.desc;
+      lvl = cur ? `STACK ${cur} → ${cur + 1}` : 'STACK 1';
+      pips = Array.from({ length: M.max }, (_, k) => `<i class="${k < cur ? 'on' : k === cur ? 'new' : ''}"></i>`).join('');
     } else if (o.type === 'heal') {
       color = '#3dff9e'; img = iconURL('m', 'heal', '#3dff9e'); name = 'NANO REPAIR'; type = 'SUPPLY'; desc = 'Restore 30% of your hull.';
     } else {
@@ -771,6 +778,7 @@ export const UI = {
         }).join('')}
         <h3 class="mt">PASSIVES</h3>
         ${P.passives.length ? P.passives.map((p) => `<div class="kv"><img src="${pIcon(p.id)}"><div><b style="color:${PASSIVES[p.id].color}">${PASSIVES[p.id].name.toUpperCase()} · LV ${p.level}/${PASSIVES[p.id].max}</b><span>${escapeHtml(PASSIVES[p.id].desc)}</span></div></div>`).join('') : '<div class="muted">None yet.</div>'}
+        ${Object.keys(P.mods).length ? `<h3 class="mt">OVERDRIVE MODULES</h3>${Object.entries(P.mods).map(([id, n]) => `<div class="kv"><img src="${mIcon(id)}"><div><b style="color:${MODULES[id].color}">${MODULES[id].name.toUpperCase()} ×${n}/${MODULES[id].max}</b><span>${escapeHtml(MODULES[id].desc)}</span></div></div>`).join('')}` : ''}
         <h3 class="mt">STATS</h3>
         <div class="statgrid">
           ${[['Damage', '×' + P.st.dmg.toFixed(2)], ['Fire rate', '×' + P.st.fireRate.toFixed(2)], ['Speed', Math.round(P.st.speed)], ['Max HP', P.st.maxHp], ['Armor', P.st.armor], ['Crit', Math.round(P.st.crit * 100) + '%'], ['Area', '×' + P.st.area.toFixed(2)], ['Pickup', Math.round(P.st.pickup)], ['Regen', P.st.regen.toFixed(1) + '/s']].map(([k, v]) => `<div class="statbox"><div class="v">${v}</div><div class="k">${k}</div></div>`).join('')}
@@ -790,6 +798,7 @@ export const UI = {
       if (o.type === 'weapon') { color = WEAPONS[o.id].color; name = WEAPONS[o.id].name; img = wIcon(o.id); const w = run.player.weapons.find((x) => x.id === o.id); lvl = `LV ${w ? w.level : 1}`; }
       else if (o.type === 'passive') { color = PASSIVES[o.id].color; name = PASSIVES[o.id].name; img = pIcon(o.id); const p = run.player.passives.find((x) => x.id === o.id); lvl = `LV ${p ? p.level : 1}`; }
       else if (o.type === 'evo') { color = '#ffe23d'; name = WEAPONS[o.id].evo.name; img = wIcon(o.id, true); lvl = 'EVOLVED!'; }
+      else if (o.type === 'mod') { color = MODULES[o.id].color; name = MODULES[o.id].name; img = mIcon(o.id); lvl = '×' + (run.player.mods[o.id] || 1); }
       else if (o.type === 'heal') { color = '#3dff9e'; name = 'Nano Repair'; img = iconURL('m', 'heal', '#3dff9e'); lvl = '+30% HP'; }
       else { color = '#ffd23b'; name = 'Shard Cache'; img = iconURL('m', 'shards', '#ffd23b'); lvl = '+15'; }
       return { color, name, img, lvl };
@@ -811,7 +820,7 @@ export const UI = {
     set(`<div class="screen overlay">
       <h2 class="big-title">PAUSED</h2>
       <div class="muted mt">${arenaById(run.arena.id).name} · ${DIFFICULTIES[run.diff.id].name} · ${fmtTime(run.time)} · LV ${P.level} · ${fmtNum(run.score)} pts</div>
-      <div class="build mt" style="justify-content:center">${P.weapons.map((w) => `<div class="it ${w.evo ? 'evo' : ''}"><img src="${wIcon(w.id, w.evo)}"><i>${w.level}</i></div>`).join('')}${P.passives.map((p) => `<div class="it"><img src="${pIcon(p.id)}"><i>${p.level}</i></div>`).join('')}</div>
+      <div class="build mt" style="justify-content:center">${P.weapons.map((w) => `<div class="it ${w.evo ? 'evo' : ''}"><img src="${wIcon(w.id, w.evo)}"><i>${w.level}</i></div>`).join('')}${P.passives.map((p) => `<div class="it"><img src="${pIcon(p.id)}"><i>${p.level}</i></div>`).join('')}${modItems(Object.entries(P.mods).map(([id, n]) => ({ id, n })))}</div>
       <div class="menu mt" style="margin-top:28px">
         <button class="btn primary" data-resume data-primary>RESUME</button>
         <button class="btn" data-build>VIEW BUILD</button>
@@ -870,7 +879,7 @@ export const UI = {
           <div class="statgrid">${box(fmtTime(r.time), 'Time')}${box(fmtNum(r.kills), 'Kills')}${box('LV ' + r.level, 'Level')}${box(fmtNum(r.maxCombo), 'Best combo')}${box(r.bossesKilled, 'Bosses')}${box(fmtNum(r.damage), 'Damage')}</div>
           ${dmgBreakdown(r)}
           <h3 class="mt">BUILD</h3>
-          <div class="build">${r.weaponList.map((w) => `<div class="it ${w.evo ? 'evo' : ''}" title="${w.evo ? WEAPONS[w.id].evo.name : WEAPONS[w.id].name}"><img src="${wIcon(w.id, w.evo)}"><i>${w.level}</i></div>`).join('')}${r.passiveList.map((p) => `<div class="it" title="${PASSIVES[p.id].name}"><img src="${pIcon(p.id)}"><i>${p.level}</i></div>`).join('')}</div>
+          <div class="build">${r.weaponList.map((w) => `<div class="it ${w.evo ? 'evo' : ''}" title="${w.evo ? WEAPONS[w.id].evo.name : WEAPONS[w.id].name}"><img src="${wIcon(w.id, w.evo)}"><i>${w.level}</i></div>`).join('')}${r.passiveList.map((p) => `<div class="it" title="${PASSIVES[p.id].name}"><img src="${pIcon(p.id)}"><i>${p.level}</i></div>`).join('')}${modItems(r.modList || [])}</div>
           ${newAchs.length || unlockedShips.length || r.rushBest || (r.newMarks && r.newMarks.length) ? '<h3 class="mt">UNLOCKED</h3>' : ''}
           ${r.won && r.mode === 'bossrush' && r.rushBest ? `<div class="ach-pop"><span class="gold">${ico('trophy')}</span><div><b>${r.rushFirst ? 'BOSS RUSH CLEARED' : 'NEW BOSS RUSH RECORD'} · ${DIFFICULTIES[r.difficulty].name}</b><div class="muted">All five bosses in ${fmtTime(r.time)}. Marked on the Launch Bay.</div></div></div>` : ''}
           ${(r.newMarks || []).map(([t, b]) => `<div class="ach-pop"><span class="gold">${ico('star')}</span><div><b>ENDLESS ${t / 60}:00 MILESTONE · ${DIFFICULTIES[r.difficulty].name}</b> <span class="gold">+${SH}${b}</span><div class="muted">Survived ${t / 60} minutes in Endless.</div></div></div>`).join('')}

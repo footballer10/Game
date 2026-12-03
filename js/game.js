@@ -1,6 +1,6 @@
 // The Run: one play session of NEON ONSLAUGHT.
 import { TAU, clamp, lerp, rand, dist2, segDist2, angleTo, RNG, hashString, SpatialHash, pick } from './util.js';
-import { ENEMIES, ARENAS, arenaById, shipById, DIFFICULTIES, PASSIVES, BOSSES, LAB, SHIPS, ENDLESS_MARKS } from './data.js';
+import { ENEMIES, ARENAS, arenaById, shipById, DIFFICULTIES, PASSIVES, BOSSES, LAB, SHIPS, ENDLESS_MARKS, MODULES } from './data.js';
 import { WEAPONS, WEAPON_IDS, ULTS, buildOffers } from './weapons.js';
 import { AI, initEnemy, Director } from './enemies.js';
 import { BOSS_AI, shardAI } from './bosses.js';
@@ -14,6 +14,9 @@ import { Input } from './input.js';
 import { Save } from './save.js';
 
 let EID = 1;
+// Ultimate pacing: no charging for ULT_LOCK seconds after use, then a full bar takes at least
+// ULT_MIN_FILL seconds (ULT_BURST lets an elite kill still give a satisfying chunk).
+const ULT_LOCK = 15, ULT_MIN_FILL = 25, ULT_BURST = 14;
 const BOSS_HP_FINAL_DIFF = (d) => 1 + (d.hp - 1) * 0.5;
 
 // Elite affixes: each elite gets one, and it changes how you should fight it.
@@ -100,7 +103,7 @@ export class Run {
     const s = this.ship;
     const P = {
       x: this.W / 2, y: this.H / 2, vx: 0, vy: 0, r: 13, ship: s, aim: 0, mx: this.W / 2 + 100, my: this.H / 2,
-      weapons: [], passives: [], level: 1, xp: 0, xpNext: 0, ult: 0, invuln: 1.0, dashing: 0, dashVx: 0, dashVy: 0,
+      weapons: [], passives: [], mods: {}, level: 1, xp: 0, xpNext: 0, ult: 0, invuln: 1.0, dashing: 0, dashVx: 0, dashVy: 0,
       dashT: 0, fireMult: 1, buffs: {}, ex: 0, ey: 0, kickX: 0, kickY: 0, trail: [], hurtT: 0, focus: false,
       revives: Save.data.lab.revive ? 1 : 0, hp: 1, st: {}, tilt: 0,
     };
@@ -114,6 +117,13 @@ export class Run {
     let wid = s.weapon;
     if (wid === 'random') wid = WEAPON_IDS[Math.floor(this.offerRng.next() * WEAPON_IDS.length)];
     this.addWeapon(wid);
+  }
+  gainUlt(amt) {
+    const P = this.player;
+    if (P.ultLock > 0 || P.ult >= 100) return;
+    const g = Math.min(amt, P.ultBudget ?? ULT_BURST);
+    P.ultBudget = (P.ultBudget ?? ULT_BURST) - g;
+    P.ult = Math.min(100, P.ult + g);
   }
   xpFor(L) { return Math.round(6 + L * 5 + L * L * 0.75); }
   plv(id) { const p = this.player.passives.find((q) => q.id === id); return p ? p.level : 0; }
@@ -136,6 +146,15 @@ export class Run {
     st.dashMax = 1 + L('dash');
     st.ultRate = (1 + 0.15 * this.plv('capacitor')) * (1 + 0.1 * L('ult')) * (this.mod === 'overcharge' ? 2 : 1);
     st.regen = this.mod === 'vampire' ? 0 : 0.35 * this.plv('nanobots') + (this.diff.regen || 0);
+    const M = (id) => P.mods[id] || 0;
+    st.dmg *= (1 + 0.08 * M('m_dmg')) * (1 + 0.25 * M('m_glass')) * (1 - 0.06 * M('m_bulwark'));
+    st.fireRate *= 1 + 0.07 * M('m_rate');
+    st.maxHp = Math.max(20, Math.round((st.maxHp + 20 * M('m_hull') + 35 * M('m_bulwark')) * (1 - 0.15 * M('m_glass'))));
+    st.armor += M('m_armor') + M('m_bulwark');
+    st.area *= 1 + 0.07 * M('m_area');
+    st.crit += 0.04 * M('m_crit'); st.critDmg += 0.1 * M('m_crit');
+    st.speed *= 1 + 0.05 * M('m_speed'); st.dashCd *= 1 - 0.08 * M('m_speed');
+    st.leech = 0.08 * M('m_leech');
     st.projSpeed = 1 + 0.12 * this.plv('velocity');
     st.duration = 1 + 0.1 * this.plv('velocity');
     st.extra = this.plv('splitter');
@@ -405,7 +424,7 @@ export class Run {
       if (v >= 1) this.fx.texts.add(target.x, target.y - e.r * 0.4, crit ? v + '!' : String(v), crit ? '#ffe23d' : (o.color || '#ffffff'), crit ? 17 : 12.5, crit ? 0.75 : 0.55);
     }
     if (e.boss && this.src !== 'ult') {
-      P.ult = Math.min(100, P.ult + amt * 0.0025 * st.ultRate);
+      this.gainUlt(amt * 0.0025 * st.ultRate);
     }
     if (crit) Audio.play('crit'); else Audio.play('hit', 1 + Math.random() * 0.3);
     if (e.hp <= 0) this.killEnemy(e);
@@ -504,8 +523,9 @@ export class Run {
     const pts = Math.round(e.score * cm * this.diff.score);
     this.score += pts; this.breakdown.kills += pts;
     // kills made by your ultimate (including its burn) do not charge the next one
-    if (this.src !== 'ult') P.ult = Math.min(100, P.ult + 0.9 * P.st.ultRate * (e.elite ? 5 : 1));
+    if (this.src !== 'ult') this.gainUlt(0.9 * P.st.ultRate * (e.elite ? 5 : 1));
     if (this.mod === 'vampire') this.heal(0.35, true);
+    else if (P.st.leech) this.heal(P.st.leech, true);
     // effects
     const big = e.r > 22 || e.elite;
     this.fx.particles.burst(e.x, e.y, e.color, big ? 26 : 11, big ? 460 : 300, big ? 0.6 : 0.42, big ? 4.5 : 3);
@@ -661,6 +681,11 @@ export class Run {
         this.grid.impulse(P.x, P.y, 1500, 600);
         this.fx.particles.burst(P.x, P.y, WEAPONS[o.id].color, 60, 600, 0.9, 5);
       }
+    } else if (o.type === 'mod') {
+      P.mods[o.id] = Math.min(MODULES[o.id].max, (P.mods[o.id] || 0) + 1);
+      this.recompute();
+      if (o.id === 'm_hull') this.heal(20);
+      if (P.hp > P.st.maxHp) P.hp = P.st.maxHp;
     } else if (o.type === 'heal') this.heal(P.st.maxHp * 0.3);
     else if (o.type === 'shards') { this.coins += 15; Audio.play('coin'); }
     if (o.rarity === 'epic') this.epics++;
@@ -686,7 +711,7 @@ export class Run {
     const items = [];
     for (let i = 0; i < n; i++) {
       const offers = buildOffers(this, 3, this.offerRng, PASSIVES, { ownedOnly: true });
-      const pick1 = offers.find((o) => o.type === 'evo') || offers.find((o) => o.type !== 'heal' && o.type !== 'shards') || offers[0];
+      const pick1 = offers.find((o) => o.type === 'evo') || offers.find((o) => o.type !== 'heal' && o.type !== 'shards' && o.type !== 'mod') || offers.find((o) => o.type === 'mod') || offers[0];
       this.applyOffer(pick1);
       items.push(pick1);
     }
@@ -751,7 +776,7 @@ export class Run {
     const summary = {
       mode: this.mode, arena: this.arena.id, ship: this.ship.id, difficulty: this.diff.id, mod: this.mod, won, reason: this.reason || (won ? 'victory' : 'destroyed'),
       time: this.time, score, kills: this.kills, level: P.level, maxCombo: this.maxCombo, maxComboMult: this.maxComboMult, evolutions: this.evolutions,
-      weapons: P.weapons.length, weaponList: P.weapons.map((w) => ({ id: w.id, level: w.level, evo: w.evo })), passiveList: P.passives.map((p) => ({ ...p })),
+      weapons: P.weapons.length, weaponList: P.weapons.map((w) => ({ id: w.id, level: w.level, evo: w.evo })), passiveList: P.passives.map((p) => ({ ...p })), modList: Object.entries(P.mods).map(([id, n]) => ({ id, n })),
       bossesKilled: this.bossKills, flawlessBoss: this.flawlessBoss, fastFinal: this.fastFinal, hpFrac: P.hp / P.st.maxHp, epics: this.epics,
       shards, damage: Math.round(this.damageDealt), dmgBySrc: this.dmgBySrc, ultName: this.ship.ult.name, eliteKills: this.eliteKills, breakdown: this.breakdown, seed: this.seed, daily: this.opts.daily || null,
       discovered: [...this.discovered], challenge: this.opts.challenge || null, dashes: this.dashCount, ults: this.ultCount,
@@ -911,9 +936,12 @@ export class Run {
       this.grid.impulse(P.x, P.y, 600, 180);
       this.fx.particles.burst(P.x, P.y, this.ship.color, 12, 260, 0.35, 3);
     }
-    // ultimate
+    // ultimate: charge budget refills over time, so a full bar always takes a while however fast you kill
+    if (P.ultLock > 0) P.ultLock -= dt;
+    else P.ultBudget = Math.min(ULT_BURST, (P.ultBudget ?? ULT_BURST) + dt * (100 / ULT_MIN_FILL) * st.ultRate);
     if ((Input.mouse.rightPressed || Input.hit('KeyE') || pad.ult || touch.ult) && P.ult >= 100 && this.state === 'play') {
       P.ult = 0;
+      P.ultLock = ULT_LOCK; P.ultBudget = 0;
       Save.data.stats.ults++; this.ultCount++;
       this.src = 'ult';
       ULTS[this.ship.ult.id](this);

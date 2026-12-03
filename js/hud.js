@@ -163,8 +163,12 @@ export function drawHUD(run, ctx, cw, ch, dpr, fps) {
   // ult meter
   const uy = dy + 16 * u;
   const ready = P.ult >= 100;
-  txt(ctx, 'ULT', hx, uy + 4 * u, 10 * u, ready ? '#ffd23b' : 'rgba(214,226,255,0.55)', 'left', 500, 'middle', MONO);
+  const locked = P.ultLock > 0;
+  // while the post-ult cooldown runs, the label becomes a countdown and the bar dims
+  txt(ctx, locked ? `ULT ${Math.ceil(P.ultLock)}s` : 'ULT', hx, uy + 4 * u, 10 * u, ready ? '#ffd23b' : locked ? '#ff8a5c' : 'rgba(214,226,255,0.55)', 'left', 500, 'middle', MONO);
+  if (locked) ctx.globalAlpha = 0.4;
   bar(ctx, hx + 44 * u, uy, hw - 44 * u, 8 * u, P.ult / 100, ready ? '#ffd23b' : '#b34dff', 'rgba(255,255,255,0.07)', ready, 10);
+  ctx.globalAlpha = 1;
   if (ready) {
     const k = 0.65 + 0.35 * Math.sin(run.realTime * 8);
     ctx.globalAlpha = k;

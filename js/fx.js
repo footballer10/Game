@@ -490,6 +490,11 @@ export function drawIcon(g, kind, id, color, size) {
     case 'velocity': for (let i = 0; i < 3; i++) { P([[-16 + i * 12, -14], [-4 + i * 12, 0], [-16 + i * 12, 14]]); g.stroke(); } break;
     case 'splitter': P([[-20, 0], [0, 0]]); g.stroke(); P([[0, 0], [18, -14]]); g.stroke(); P([[0, 0], [20, 0]]); g.stroke(); P([[0, 0], [18, 14]]); g.stroke(); break;
     case 'conductor': g.beginPath(); for (let i = 0; i < 4; i++) { g.moveTo(-18 + i * 12 + 4, -12 + (i % 2) * 24); g.arc(-18 + i * 12, -12 + (i % 2) * 24, 4, 0, TAU); } g.fill(); P([[-18, -12], [-6, 12], [6, -12], [18, 12]]); g.stroke(); break;
+    // overdrive modules
+    case 'm_armor': for (let i = 0; i < 3; i++) { P([[-18, -10 + i * 10], [0, -18 + i * 10], [18, -10 + i * 10]]); g.stroke(); } break;
+    case 'm_leech': g.beginPath(); g.moveTo(0, -22); g.bezierCurveTo(16, -2, 16, 18, 0, 18); g.bezierCurveTo(-16, 18, -16, -2, 0, -22); g.stroke(); P([[-6, 6], [0, 0], [6, 6]]); g.stroke(); break;
+    case 'm_glass': P([[0, -22], [16, 0], [0, 22], [-16, 0]]); g.closePath(); g.stroke(); P([[-4, -12], [3, -2], [-3, 4], [4, 14]]); g.stroke(); break;
+    case 'm_bulwark': P([[0, -22], [18, -14], [16, 8], [0, 22], [-16, 8], [-18, -14]]); g.closePath(); g.stroke(); P([[0, -12], [0, 12]]); g.stroke(); P([[-9, 0], [9, 0]]); g.stroke(); break;
     // misc
     case 'heal': g.fillRect(-5, -16, 10, 32); g.fillRect(-16, -5, 32, 10); break;
     case 'shards': P([[0, -20], [12, 0], [0, 20], [-12, 0]]); g.closePath(); g.stroke(); break;

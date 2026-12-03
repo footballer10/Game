@@ -2,6 +2,7 @@
 import { TAU, rand, clamp, dist2, segDist2, angleDiff } from './util.js';
 import { glowSprite, dotSprite } from './fx.js';
 import { Audio } from './audio.js';
+import { MODULES } from './data.js';
 
 const lv = (arr, l) => arr[Math.min(l, arr.length) - 1];
 
@@ -716,6 +717,14 @@ export function buildOffers(run, count, rng, PASSIVES, opts = {}) {
     const o = rng.weighted(avail, (x) => x.weight);
     taken.add(o.type + o.id);
     out.push(o);
+  }
+  // build full or maxed: fill with overdrive modules (stackable, some with trade-offs)
+  if (out.length < count) {
+    const mods = Object.keys(MODULES).filter((id) => (P.mods[id] || 0) < MODULES[id].max && !(run.mod === 'vampire' && id === 'm_leech'));
+    while (out.length < count && mods.length) {
+      const id = mods.splice(Math.floor(rng.next() * mods.length), 1)[0];
+      out.push({ type: 'mod', id });
+    }
   }
   // fillers
   const fillers = [{ type: 'heal', id: 'heal' }, { type: 'shards', id: 'shards' }];

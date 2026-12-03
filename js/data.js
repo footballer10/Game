@@ -116,6 +116,21 @@ export const PASSIVES = {
   conductor: { name: 'Conductor', color: '#ffd23b', max: 3, desc: '+1 pierce and +2 lightning chains per level.' },
 };
 
+// Overdrive modules: stackable endgame upgrades offered once your weapons and passives are
+// full or maxed. Some trade one strength for another, so late-game picks stay a choice.
+export const MODULES = {
+  m_dmg: { name: 'Hot Rounds', color: '#ff3d5a', icon: 'power', max: 10, desc: '+8% damage.' },
+  m_rate: { name: 'Hair Trigger', color: '#ffe23d', icon: 'overclock', max: 10, desc: '+7% fire rate.' },
+  m_hull: { name: 'Hull Weld', color: '#3dff9e', icon: 'plating', max: 10, desc: '+20 max HP and repair 20 HP now.' },
+  m_area: { name: 'Wide Field', color: '#ff4bd8', icon: 'amp', max: 8, desc: '+7% area of effect.' },
+  m_crit: { name: 'Killer Instinct', color: '#ff9a3d', icon: 'lens', max: 8, desc: '+4% crit chance and +10% crit damage.' },
+  m_armor: { name: 'Ablative Layer', color: '#7fe0ff', icon: 'm_armor', max: 6, desc: '+1 armor (every hit you take is 1 lower).' },
+  m_speed: { name: 'Afterburner', color: '#3dfff2', icon: 'thrusters', max: 5, desc: '+5% move speed and +8% dash recharge.' },
+  m_leech: { name: 'Siphon', color: '#9dff3d', icon: 'm_leech', max: 5, desc: 'Each kill repairs 0.08 HP.' },
+  m_glass: { name: 'Glass Cannon', color: '#ffffff', icon: 'm_glass', max: 3, desc: '+25% damage, but -15% max HP.' },
+  m_bulwark: { name: 'Bulwark', color: '#3dc8ff', icon: 'm_bulwark', max: 3, desc: '+35 max HP and +1 armor, but -6% damage.' },
+};
+
 export const LAB = [
   { id: 'dmg', name: 'Weapon Calibration', desc: '+5% damage', max: 5, base: 60, per: 0.05 },
   { id: 'hp', name: 'Hull Reinforcement', desc: '+10 max HP', max: 5, base: 50, per: 10 },
