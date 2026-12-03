@@ -170,7 +170,7 @@ export const UI = {
           <div class="row"><button class="btn" data-go="hangar">HANGAR</button><button class="btn" data-go="lab">LAB</button></div>
           <div class="row"><button class="btn" data-go="leaderboards">SCORES</button><button class="btn" data-go="achievements">AWARDS</button></div>
           <div class="row"><button class="btn" data-go="codex">CODEX</button><button class="btn" data-go="stats">STATS</button></div>
-          <button class="btn" data-go="settings">SETTINGS</button>
+          <div class="row"><button class="btn" data-go="howto">HOW TO PLAY</button><button class="btn" data-go="settings">SETTINGS</button></div>
         </div>
         <div class="panel title-missions"><h3>TODAY'S MISSIONS</h3>${missionList()}<div class="hint" style="margin-top:6px">New missions every day.</div></div>
         </div>
@@ -182,6 +182,24 @@ export const UI = {
     </div>`);
     click('[data-go]', (e, el) => { Audio.play('select'); UI[el.dataset.go](); });
     setKeys((e) => { if (e.key === 'Enter') { Audio.resume(); UI.setup(); return true; } });
+  },
+
+  // ---------------- How to play ----------------
+  howto() {
+    const k = (x) => `<span class="kbd">${x}</span>`;
+    const sec = (t, body) => `<div class="panel howto-sec"><h3>${t}</h3>${body}</div>`;
+    set(`<div class="screen dim">
+      ${topbar('HOW TO PLAY')}
+      <div class="howto">
+        ${sec('THE GOAL', `<p>Survive <b>5 minutes</b>. Mini-bosses arrive at <b>1:30</b> and <b>3:00</b>. The final boss lands at <b>4:00</b>: destroy it before <b>5:00</b> or the core overloads and the run ends.</p><p>Every enemy drops XP crystals. Fill the bar to level up and pick one of three upgrades.</p>`)}
+        ${sec('KEYBOARD + MOUSE', `<div class="hrow">${k('WASD')} or ${k('ARROWS')}<span>Move</span></div><div class="hrow">${k('MOUSE')}<span>Aim. Weapons fire on their own.</span></div><div class="hrow">${k('HOLD LEFT CLICK')}<span>Focus fire: +35% fire rate, slower movement</span></div><div class="hrow">${k('SPACE')} or ${k('SHIFT')}<span>Dash. You are invincible mid-dash.</span></div><div class="hrow">${k('RIGHT CLICK')} or ${k('E')}<span>Ultimate, once the meter is full</span></div><div class="hrow">${k('ESC')} or ${k('P')}<span>Pause</span></div><div class="hrow">${k('M')}<span>Mute</span></div>`)}
+        ${sec('TOUCH + GAMEPAD', `<p><b>Touch:</b> drag on the left half to move and on the right half to aim. Push the aim stick all the way out to focus fire. Tap DASH and ULT on the right.</p><p><b>Gamepad:</b> left stick moves, right stick aims, A or LB dashes, Y or RB fires your ultimate, RT focuses fire, START pauses.</p>`)}
+        ${sec('EVOLUTIONS', `<p>Get a weapon to <b>level 5</b> and own its matching passive, then a glowing <b>EVOLUTION</b> card can appear. Evolved weapons are far stronger. The Codex lists every recipe you have discovered.</p><p>Gold chests from bosses and elites give free upgrades.</p>`)}
+        ${sec('SURGES + COMBOS', `<p>Mid-run surges shake things up: <b style="color:#ffd23b">GOLD RUSH</b> (shard drops), <b style="color:#3dc8ff">XP SURGE</b> (double XP), <b style="color:#ff2bd6">POWER SURGE</b> (faster firing) and <b style="color:#ff9a3d">METEOR SHOWER</b> (meteors hit you and enemies alike).</p><p>Kill quickly to build a combo. Higher combos multiply your score; getting hit resets it.</p>`)}
+        ${sec('PROGRESS', `<p>Every run earns <b class="gold">◆ Shards</b>. Spend them in the <b>LAB</b> on permanent upgrades and in the <b>HANGAR</b> on new ships. Beat an arena to unlock the next one, and win to unlock harder difficulties. Finish <b>daily missions</b> for bonus shards.</p><p>After a run, press <b>CHALLENGE A FRIEND</b> to send a link with your exact ship, arena and upgrade offers.</p>`)}
+      </div>
+    </div>`);
+    backTo(() => UI.title());
   },
 
   // ---------------- Incoming challenge ----------------

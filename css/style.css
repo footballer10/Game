@@ -355,3 +355,10 @@ input, select { font-family: var(--body); }
 .missions.compact .mt1 { font-size: 14px; }
 .mpc { font-family: var(--head); font-size: 11px; color: var(--dim); white-space: nowrap; }
 .ms.new .mpc { color: var(--green); }
+
+/* ---------- How to play ---------- */
+.howto { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 14px; width: 100%; max-width: 1280px; }
+.howto-sec p { margin: 0 0 8px; font-size: 16px; line-height: 1.35; color: var(--text); }
+.howto-sec p:last-child { margin-bottom: 0; }
+.hrow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 5px 0; font-size: 15px; }
+.hrow span:not(.kbd) { color: var(--dim); margin-left: auto; }
