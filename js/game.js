@@ -16,6 +16,7 @@ import { Save } from './save.js';
 let EID = 1;
 // Ultimate pacing: no charging for ULT_LOCK seconds after use, then a full bar takes at least
 // ULT_MIN_FILL seconds (ULT_BURST lets an elite kill still give a satisfying chunk).
+export const SIG_BONUS = 1.5;
 const ULT_LOCK = 15, ULT_MIN_FILL = 25, ULT_BURST = 14;
 const BOSS_HP_FINAL_DIFF = (d) => 1 + (d.hp - 1) * 0.5;
 
@@ -117,6 +118,7 @@ export class Run {
     let wid = s.weapon;
     if (wid === 'random') wid = WEAPON_IDS[Math.floor(this.offerRng.next() * WEAPON_IDS.length)];
     this.addWeapon(wid);
+    this.sigWeapon = wid; // the ship's own weapon hits harder for the whole run
   }
   gainUlt(amt) {
     const P = this.player;
@@ -395,7 +397,7 @@ export class Run {
     if (e.dead || e.spawnT > 0 || e.invuln || e.invulnT > 0 || e.hidden) return 0;
     const P = this.player, st = P.st;
     const crit = o.crit !== undefined ? o.crit : (P.buffs.phase > 0 || Math.random() < st.crit);
-    let amt = amount * (crit ? st.critDmg : 1) * (e.dazed ? 1.5 : 1);
+    let amt = amount * (crit ? st.critDmg : 1) * (e.dazed ? 1.5 : 1) * (this.src === this.sigWeapon ? SIG_BONUS : 1);
     if (e.boss) {
       // leaky-bucket damage cap so huge builds cannot delete bosses instantly
       const cap = e.maxHp * (e.bossId === 'omega' ? 0.032 : e.final ? 0.04 : 0.07);
@@ -717,7 +719,10 @@ export class Run {
       const pick1 = offers[0];
       if (!pick1) break;
       used.add(pick1.type + ':' + pick1.id);
+      const lvOf = () => pick1.type === 'mod' ? (P.mods[pick1.id] || 0) : ((pick1.type === 'weapon' ? P.weapons : P.passives).find((x) => x.id === pick1.id) || { level: 0 }).level;
+      pick1.from = lvOf();
       this.applyOffer(pick1);
+      pick1.to = lvOf();
       items.push(pick1);
     }
     this.state = 'chest';

@@ -358,7 +358,7 @@ export const UI = {
             <div class="dd">${escapeHtml(ship.desc)}</div>
             <div class="statrow"><span>HULL</span><div class="statbar"><i style="width:${ship.stats.hp / 1.65}%"></i></div><b>${ship.stats.hp}</b></div>
             <div class="statrow"><span>SPEED</span><div class="statbar"><i style="width:${ship.stats.speed / 3.3}%"></i></div><b>${ship.stats.speed}</b></div>
-            <div class="kv">${wid === 'random' ? '<div style="width:34px;height:34px;display:grid;place-items:center;font-size:24px">?</div>' : `<img src="${wIcon(wid)}">`}<div><b>${wid === 'random' ? 'RANDOM WEAPON' : WEAPONS[wid].name.toUpperCase()}</b><span>${wid === 'random' ? 'A different starting weapon every run.' : escapeHtml(WEAPONS[wid].desc)}</span></div></div>
+            <div class="kv">${wid === 'random' ? '<div style="width:34px;height:34px;display:grid;place-items:center;font-size:24px">?</div>' : `<img src="${wIcon(wid)}">`}<div><b>${wid === 'random' ? 'RANDOM WEAPON' : WEAPONS[wid].name.toUpperCase()}</b><em class="sig">SIGNATURE · +50% DMG</em><span>${wid === 'random' ? 'A different starting weapon every run.' : escapeHtml(WEAPONS[wid].desc)}</span></div></div>
             <div class="kv"><div style="width:34px;height:34px;display:grid;place-items:center;font-size:22px;color:var(--gold)">${ico('bolt')}</div><div><b style="color:var(--gold)">ULT: ${ship.ult.name}</b><span>${escapeHtml(ship.ult.desc)}</span></div></div>
             <h3 class="mt">DIFFICULTY</h3>
             <div class="diff-row">${DIFF_ORDER.map((d) => `<button class="diff-btn ${sel.diff === d ? 'sel' : ''}" style="--dc:${DIFFICULTIES[d].color}" data-diff="${d}" ${Unlocks.diff(d) ? '' : 'disabled'}>${DIFFICULTIES[d].name}${Unlocks.diff(d) ? '' : LOCK}</button>`).join('')}</div>
@@ -457,7 +457,7 @@ export const UI = {
             <div class="statrow"><span>HULL</span><div class="statbar"><i style="width:${ship.stats.hp / 1.65}%"></i></div><b>${ship.stats.hp}</b></div>
             <div class="statrow"><span>SPEED</span><div class="statbar"><i style="width:${ship.stats.speed / 3.3}%"></i></div><b>${ship.stats.speed}</b></div>
             <div class="hint">${escapeHtml(ship.perk)}</div>
-            <div class="kv">${ship.weapon === 'random' ? '<b style="width:34px;text-align:center;font-size:22px">?</b>' : `<img src="${wIcon(ship.weapon)}">`}<div><b>${ship.weapon === 'random' ? 'RANDOM' : WEAPONS[ship.weapon].name.toUpperCase()}</b><span>${ship.weapon === 'random' ? 'Random each run.' : escapeHtml(WEAPONS[ship.weapon].desc)}</span></div></div>
+            <div class="kv">${ship.weapon === 'random' ? '<b style="width:34px;text-align:center;font-size:22px">?</b>' : `<img src="${wIcon(ship.weapon)}">`}<div><b>${ship.weapon === 'random' ? 'RANDOM' : WEAPONS[ship.weapon].name.toUpperCase()}</b><em class="sig">SIGNATURE · +50% DMG</em><span>${ship.weapon === 'random' ? 'Random each run.' : escapeHtml(WEAPONS[ship.weapon].desc)}</span></div></div>
             <div class="kv"><b style="width:34px;text-align:center;font-size:22px;color:var(--gold)">${ico('bolt')}</b><div><b style="color:var(--gold)">${ship.ult.name}</b><span>${escapeHtml(ship.ult.desc)}</span></div></div>
             <div class="launch">
               ${ok ? `<button class="btn primary" data-fly>FLY THIS SHIP${ico('arrow')}</button>`
@@ -687,7 +687,7 @@ export const UI = {
       const cur = owned ? owned.level : 0;
       const to = Math.min(5, cur + o.levels);
       color = W.color; img = wIcon(o.id); name = W.name.toUpperCase();
-      type = owned ? 'WEAPON UPGRADE' : 'NEW WEAPON';
+      type = (owned ? 'WEAPON UPGRADE' : 'NEW WEAPON') + (App.run && App.run.sigWeapon === o.id ? ' · SIGNATURE +50%' : '');
       desc = owned ? W.levels.slice(cur - 1, to - 1).join(' · ') : W.desc;
       lvl = owned ? `LV ${cur} → ${to}` : 'LV 1';
       pips = Array.from({ length: 5 }, (_, k) => `<i class="${k < cur ? 'on' : k < (owned ? to : 1) ? 'new' : ''}"></i>`).join('');
@@ -795,10 +795,10 @@ export const UI = {
     const run = App.run;
     const card = (o) => {
       let color, name, img, lvl = '';
-      if (o.type === 'weapon') { color = WEAPONS[o.id].color; name = WEAPONS[o.id].name; img = wIcon(o.id); const w = run.player.weapons.find((x) => x.id === o.id); lvl = `LV ${w ? w.level : 1}`; }
-      else if (o.type === 'passive') { color = PASSIVES[o.id].color; name = PASSIVES[o.id].name; img = pIcon(o.id); const p = run.player.passives.find((x) => x.id === o.id); lvl = `LV ${p ? p.level : 1}`; }
+      if (o.type === 'weapon') { color = WEAPONS[o.id].color; name = WEAPONS[o.id].name; img = wIcon(o.id); const w = run.player.weapons.find((x) => x.id === o.id); lvl = w && o.from ? `LV ${o.from} → ${o.to}` : `LV ${w ? w.level : 1}`; }
+      else if (o.type === 'passive') { color = PASSIVES[o.id].color; name = PASSIVES[o.id].name; img = pIcon(o.id); const p = run.player.passives.find((x) => x.id === o.id); lvl = p && o.from ? `LV ${o.from} → ${o.to}` : `LV ${p ? p.level : 1}`; }
       else if (o.type === 'evo') { color = '#ffe23d'; name = WEAPONS[o.id].evo.name; img = wIcon(o.id, true); lvl = 'EVOLVED!'; }
-      else if (o.type === 'mod') { color = MODULES[o.id].color; name = MODULES[o.id].name; img = mIcon(o.id); lvl = '×' + (run.player.mods[o.id] || 1); }
+      else if (o.type === 'mod') { color = MODULES[o.id].color; name = MODULES[o.id].name; img = mIcon(o.id); lvl = o.from ? `×${o.from} → ×${o.to}` : '×' + (run.player.mods[o.id] || 1); }
       else if (o.type === 'heal') { color = '#3dff9e'; name = 'Nano Repair'; img = iconURL('m', 'heal', '#3dff9e'); lvl = '+30% HP'; }
       else { color = '#ffd23b'; name = 'Shard Cache'; img = iconURL('m', 'shards', '#ffd23b'); lvl = '+15'; }
       return { color, name, img, lvl };

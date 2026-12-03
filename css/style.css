@@ -555,3 +555,4 @@ b, strong { font-weight: 700; }
 .mk .pips em { font-style: normal; font-family: var(--mono); font-size: 10px; width: 20px; text-align: center; padding: 1px 0; border: 1px solid var(--hair2); color: var(--dim); }
 .mk .pips em.on { background: var(--dc); border-color: var(--dc); color: #05060b; font-weight: 700; }
 .build .it.mod { border-style: dashed; }
+.kv em.sig { display:block; font-style:normal; font-size:12px !important; font-weight:600; letter-spacing:.1em; color:var(--gold); margin:2px 0; }
