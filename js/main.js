@@ -4,7 +4,7 @@ import { Input } from './input.js';
 import { Audio } from './audio.js';
 import { Run } from './game.js';
 import { drawHUD } from './hud.js';
-import { UI } from './ui.js';
+import { UI, parseChallenge } from './ui.js';
 import { WarpGrid, View, Particles, glowSprite } from './fx.js';
 import { ACHIEVEMENTS, SHIPS, ENEMIES, BOSSES, PASSIVES, MODIFIERS, arenaById } from './data.js';
 import { WEAPONS } from './weapons.js';
@@ -289,7 +289,10 @@ function boot() {
   const b = document.getElementById('boot');
   b.classList.add('hide');
   setTimeout(() => b.remove(), 600);
-  UI.title();
+  const code = new URLSearchParams(location.search).get('c');
+  const ch = code && parseChallenge(code);
+  if (code) history.replaceState(null, '', location.pathname);
+  if (ch) UI.challenge(ch); else UI.title();
   requestAnimationFrame(frame);
 }
 if (document.fonts && document.fonts.ready) {

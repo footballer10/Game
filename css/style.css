@@ -295,3 +295,29 @@ input, select { font-family: var(--body); }
 @media (pointer: coarse) {
   .title-foot .keys { display: none; }
 }
+
+/* ---------- Damage breakdown ---------- */
+.dmg { display: flex; flex-direction: column; gap: 5px; }
+.dr { display: grid; grid-template-columns: 22px 150px 1fr 40px; align-items: center; gap: 8px; font-size: 14px; }
+.dr img { width: 22px; height: 22px; }
+.dr .di { color: var(--dc); text-align: center; }
+.dr .dn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--dc); font-weight: 700; }
+.dr .dbar { height: 8px; background: rgba(255,255,255,.07); }
+.dr .dbar i { display: block; height: 100%; background: var(--dc); box-shadow: 0 0 8px var(--dc); animation: growBar .8s ease backwards; transform-origin: left; }
+.dr b { font-family: var(--head); font-size: 12px; text-align: right; }
+@keyframes growBar { from { transform: scaleX(0); } }
+
+/* ---------- Challenges ---------- */
+.challenge { width: min(620px, 94vw); text-align: center; padding: 26px; box-shadow: 0 0 30px rgba(255,43,214,.25); border-color: rgba(255,43,214,.5); }
+.challenge h3 { color: var(--c2); }
+.ch-name { font-family: var(--head); font-weight: 900; font-size: 40px; letter-spacing: 3px; color: #fff; text-shadow: 0 0 18px var(--c2); }
+.ch-line { font-size: 20px; margin: 6px 0 16px; }
+.ch-line b { font-family: var(--head); color: var(--gold); }
+.ch-grid { text-align: left; display: inline-flex; flex-direction: column; margin-bottom: 10px; }
+.ch-sq { flex: 0 0 34px; width: 34px; height: 34px; border: 2px solid; }
+.ch-verdict { font-family: var(--head); font-weight: 900; letter-spacing: 3px; font-size: 22px; margin-top: 8px; padding: 6px 16px; animation: pop .5s ease backwards .3s; }
+.ch-verdict.win { color: var(--green); text-shadow: 0 0 14px var(--green); }
+.ch-verdict.lose { color: var(--c2); text-shadow: 0 0 14px var(--c2); }
+.share-box { width: 100%; max-width: 760px; margin-top: 12px; text-align: center; }
+.share-box input { width: 100%; margin-top: 6px; background: rgba(0,0,0,.5); border: 1.5px solid var(--gold); color: #fff; padding: 10px; font-size: 13px; font-family: monospace; }
+.panel h3.mt { margin-top: 18px; }

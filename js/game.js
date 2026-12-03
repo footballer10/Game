@@ -50,6 +50,7 @@ export class Run {
     this.camX = this.W / 2; this.camY = this.H / 2;
     this.hpScale = 1;
     this.damageDealt = 0;
+    this.dmgBySrc = {}; this.src = 'other';
     this.discovered = new Set();
     this.timeline = this.buildTimeline();
     this.hazards = new Hazards(this);
@@ -249,7 +250,7 @@ export class Run {
       pierce: o.pierce || 0, life: (o.life || 1) * st.duration, max: (o.life || 1) * st.duration, color: o.color, shape: o.shape || 'dot',
       size: o.size || 5, hit: null, drag: o.drag || 1, homing: o.homing || 0, accel: o.accel || 0, maxSpeed: o.maxSpeed || 0,
       explode: o.explode || null, onEnd: o.onEnd || null, grow: o.grow || 0, r0: o.r, burn: o.burn || 0, plasma: o.plasma,
-      trail: o.trail, delay: o.delay || 0, target: null, dead: false, a: o.a,
+      trail: o.trail, delay: o.delay || 0, target: null, dead: false, a: o.a, src: o.src || this.src,
     };
     this.bullets.push(b);
     return b;
@@ -269,7 +270,7 @@ export class Run {
   addWarnLine(x1, y1, x2, y2, w, delay, dmg, color, hurtEnemies = false) { this.warnLines.push({ x1, y1, x2, y2, w, delay, t: 0, dmg, color, hurtEnemies }); }
   addBlackHole(x, y, life, str) { this.hazards.addHole(x, y, life, str, false); }
   spawnLaserWall(n) { this.hazards.spawnWall(n); }
-  addObj(o) { this.objs.push(o); }
+  addObj(o) { if (!o.src) o.src = this.src; this.objs.push(o); }
   countObjs(kind) { let n = 0; for (const o of this.objs) if (o.kind === kind) n++; return n; }
   addBeam(x1, y1, x2, y2, color, w, life) { this.beams.push({ x1, y1, x2, y2, color, w, life, max: life }); }
   addLightning(pts, color, life = 0.18) {
@@ -336,7 +337,8 @@ export class Run {
     e.hp -= amt;
     e.flash = 0.08;
     this.damageDealt += amt;
-    if (o.burn) { e.burn = Math.max(e.burn, o.burn); e.burnT = 2.5; if (o.plasma) e.plasma = true; }
+    this.dmgBySrc[this.src] = (this.dmgBySrc[this.src] || 0) + amt;
+    if (o.burn) { e.burn = Math.max(e.burn, o.burn); e.burnT = 2.5; e.burnSrc = this.src; if (o.plasma) e.plasma = true; }
     if (o.stun) e.stun = Math.max(e.stun, o.stun);
     if (o.knock && !e.boss) {
       const k = o.knock * (e.heavy ? 0.3 : 1) * (e.elite ? 0.5 : 1);
@@ -679,8 +681,8 @@ export class Run {
       time: this.time, score, kills: this.kills, level: P.level, maxCombo: this.maxCombo, maxComboMult: this.maxComboMult, evolutions: this.evolutions,
       weapons: P.weapons.length, weaponList: P.weapons.map((w) => ({ id: w.id, level: w.level, evo: w.evo })), passiveList: P.passives.map((p) => ({ ...p })),
       bossesKilled: this.bossKills, flawlessBoss: this.flawlessBoss, fastFinal: this.fastFinal, hpFrac: P.hp / P.st.maxHp, epics: this.epics,
-      shards, damage: Math.round(this.damageDealt), eliteKills: this.eliteKills, breakdown: this.breakdown, seed: this.seed, daily: this.opts.daily || null,
-      discovered: [...this.discovered],
+      shards, damage: Math.round(this.damageDealt), dmgBySrc: this.dmgBySrc, ultName: this.ship.ult.name, eliteKills: this.eliteKills, breakdown: this.breakdown, seed: this.seed, daily: this.opts.daily || null,
+      discovered: [...this.discovered], challenge: this.opts.challenge || null,
     };
     this.hooks.onEnd && this.hooks.onEnd(summary);
   }
@@ -711,10 +713,12 @@ export class Run {
     if (this.timestop > 0) { this.timestop -= dt; edt = 0; }
     this.updateEnemies(edt, gdt);
     this.updateBullets(gdt);
+    this.src = 'other';
     this.updateEnemyBullets(edt);
     this.updateHazardsObjs(edt);
     // objects (player-owned)
-    this.objs = this.objs.filter((o) => o.update(gdt) !== false);
+    this.objs = this.objs.filter((o) => { this.src = o.src || 'other'; return o.update(gdt) !== false; });
+    this.src = 'other';
     this.updatePickups(gdt);
     // effects
     for (const b of this.beams) b.life -= gdt;
@@ -829,7 +833,9 @@ export class Run {
     if ((Input.mouse.rightPressed || Input.hit('KeyE') || pad.ult || touch.ult) && P.ult >= 100 && this.state === 'play') {
       P.ult = 0;
       Save.data.stats.ults++;
+      this.src = 'ult';
       ULTS[this.ship.ult.id](this);
+      this.src = 'other';
       Audio.play('ult');
       this.shake(0.6);
       this.banners.push({ text: this.ship.ult.name, color: this.ship.color, t: 0, life: 1.4, small: true });
@@ -857,7 +863,8 @@ export class Run {
     }
     if (spd > 60 && Math.random() < 0.25) this.grid.impulse(P.x, P.y, 40, 90);
     // weapons
-    if (this.state === 'play') for (const w of P.weapons) WEAPONS[w.id].update(this, w, dt);
+    if (this.state === 'play') for (const w of P.weapons) { this.src = w.id; WEAPONS[w.id].update(this, w, dt); }
+    this.src = 'other';
   }
 
   updateEnemies(edt, gdt) {
@@ -877,7 +884,9 @@ export class Run {
         e.burnAcc += e.burn * gdt;
         if (e.burnAcc >= 4 || e.burnT <= 0) {
           const amt = e.burnAcc; e.burnAcc = 0;
+          this.src = e.burnSrc || 'other';
           this.damage(e, amt, { crit: false, color: e.plasma ? '#4bd2ff' : '#ff9a3d', noText: amt < 3 });
+          this.src = 'other';
           if (Math.random() < 0.5) this.fx.particles.add(e.x + rand(-e.r, e.r), e.y + rand(-e.r, e.r), 0, -60, 0.4, 3, e.plasma ? '#4bd2ff' : '#ff7b1c', 0, 0.95);
           if (e.dead) continue;
         }
@@ -933,6 +942,7 @@ export class Run {
       const b = list[i];
       if (b.dead) continue;
       if (b.delay > 0) { b.delay -= dt; b.x = this.player.x; b.y = this.player.y; continue; }
+      this.src = b.src;
       b.life -= dt;
       if (b.homing) {
         if (!b.target || b.target.dead) {

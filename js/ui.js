@@ -87,6 +87,46 @@ export function dailyConfig() {
   return { date, arena, ship, difficulty, mod, seed };
 }
 
+function dmgBreakdown(r) {
+  const src = r.dmgBySrc || {};
+  const total = Object.values(src).reduce((a, b) => a + b, 0);
+  if (total < 1) return '';
+  const rows = Object.entries(src).filter(([, v]) => v / total >= 0.005).sort((a, b) => b[1] - a[1]);
+  const evo = Object.fromEntries((r.weaponList || []).map((w) => [w.id, w.evo]));
+  return `<h3 class="mt">DAMAGE BY SOURCE</h3><div class="dmg">${rows.map(([k, v]) => {
+    const W = WEAPONS[k];
+    const name = W ? (evo[k] ? W.evo.name : W.name) : k === 'ult' ? 'Ultimate: ' + (r.ultName || '') : 'Passives & other';
+    const col = W ? (evo[k] ? '#ffe23d' : W.color) : k === 'ult' ? '#ffe23d' : '#9aa6c0';
+    const icon = W ? `<img src="${wIcon(k, evo[k])}">` : `<span class="di">${k === 'ult' ? '✦' : '•'}</span>`;
+    const pct = v / total * 100;
+    return `<div class="dr" style="--dc:${col}">${icon}<span class="dn">${escapeHtml(name)}</span><div class="dbar"><i style="width:${pct.toFixed(1)}%"></i></div><b>${pct.toFixed(0)}%</b></div>`;
+  }).join('')}</div>`;
+}
+
+// ---------- challenge links ----------
+const b64e = (str) => btoa(unescape(encodeURIComponent(str))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const b64d = (str) => decodeURIComponent(escape(atob(str.replace(/-/g, '+').replace(/_/g, '/'))));
+export function challengeURL(r, name) {
+  const data = { v: 1, m: r.mode, a: r.arena, s: r.ship, d: r.difficulty, x: r.mod || 0, seed: r.seed, sc: r.score, n: (name || 'PILOT').slice(0, 12), w: r.won ? 1 : 0, t: Math.round(r.time * 100) / 100, day: r.daily || 0 };
+  return location.origin + location.pathname + '?c=' + b64e(JSON.stringify(data));
+}
+export function parseChallenge(code) {
+  try {
+    const d = JSON.parse(b64d(code));
+    if (!d || d.v !== 1) return null;
+    if (!['main', 'endless', 'bossrush', 'daily'].includes(d.m)) return null;
+    if (!arenaById(d.a) || !SHIPS.some((x) => x.id === d.s) || !DIFFICULTIES[d.d]) return null;
+    if (d.x && !MODIFIERS.some((m) => m.id === d.x)) d.x = 0;
+    d.sc = Math.max(0, Math.min(5e6, +d.sc || 0));
+    d.n = String(d.n || 'PILOT').slice(0, 12);
+    d.seed = (+d.seed >>> 0);
+    return d;
+  } catch { return null; }
+}
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
+}
+
 // =====================================================================
 export const UI = {
   init(app) { App = app; },
@@ -125,6 +165,32 @@ export const UI = {
     </div>`);
     click('[data-go]', (e, el) => { Audio.play('select'); UI[el.dataset.go](); });
     setKeys((e) => { if (e.key === 'Enter') { Audio.resume(); UI.setup(); return true; } });
+  },
+
+  // ---------------- Incoming challenge ----------------
+  challenge(c) {
+    const ship = shipById(c.s), arena = arenaById(c.a), diff = DIFFICULTIES[c.d];
+    const mod = c.x ? MODIFIERS.find((m) => m.id === c.x) : null;
+    const modeName = { main: 'MAIN RUN', endless: 'ENDLESS', bossrush: 'BOSS RUSH', daily: 'DAILY CHALLENGE' }[c.m];
+    const target = c.m === 'bossrush' ? (c.w ? `cleared Boss Rush in <b>${fmtTimeMs(c.t)}</b>` : 'tried Boss Rush') : `scored <b>${fmtNum(c.sc)}</b>${c.m === 'endless' ? ` surviving ${fmtTime(c.t)}` : c.w ? ' and won' : ''}`;
+    set(`<div class="screen dim" style="justify-content:center">
+      <div class="panel challenge" style="--sc:${ship.color}">
+        <h3>⚔ INCOMING CHALLENGE</h3>
+        <div class="ch-name">${escapeHtml(c.n)}</div>
+        <div class="ch-line">${target}. Can you beat it?</div>
+        <div class="ch-grid">
+          <div class="kv"><img src="${shipImg(ship, 64)}"><div><b style="color:${ship.color}">${ship.name}</b><span>${escapeHtml(ship.perk)}</span></div></div>
+          <div class="kv"><div class="ch-sq" style="border-color:${arena.c1};box-shadow:0 0 10px ${arena.c1}"></div><div><b style="color:${arena.c1}">${arena.name}</b><span>${modeName} · <span style="color:${diff.color}">${diff.name}</span></span></div></div>
+          ${mod ? `<div class="kv"><div class="ch-sq" style="border-color:var(--c2);display:grid;place-items:center;color:var(--c2)">!</div><div><b style="color:var(--c2)">${mod.name}</b><span>${escapeHtml(mod.desc)}</span></div></div>` : ''}
+        </div>
+        <div class="hint">Same ship, same arena, same upgrade offers as ${escapeHtml(c.n)} got. The ship and arena are unlocked for this run only.</div>
+        <div class="res-actions"><button class="btn primary" data-accept>ACCEPT · ENTER</button><button class="btn" data-decline>NOT NOW</button></div>
+      </div>
+    </div>`);
+    const accept = () => App.startRun({ mode: c.m, arena: c.a, ship: c.s, difficulty: c.d, mod: c.x || undefined, seed: c.seed, daily: c.m === 'daily' ? (c.day || todayKey()) : undefined, challenge: { name: c.n, score: c.sc, time: c.t, won: !!c.w } });
+    click('[data-accept]', accept);
+    click('[data-decline]', () => { Audio.play('back'); UI.title(); });
+    setKeys((e) => { if (e.key === 'Enter') { accept(); return true; } if (e.key === 'Escape') { UI.title(); return true; } });
   },
 
   // ---------------- Run setup ----------------
@@ -654,6 +720,7 @@ export const UI = {
     set(`<div class="screen overlay" style="justify-content:flex-start">
       <h2 class="big-title" style="color:${titleColor};text-shadow:0 0 24px ${titleColor};margin-top:10px">${reasonText}</h2>
       <div class="muted">${r.mode === 'daily' ? 'DAILY CHALLENGE · ' : r.mode === 'endless' ? 'ENDLESS · ' : isRush ? 'BOSS RUSH · ' : ''}${arena.name} · ${DIFFICULTIES[r.difficulty].name} · <span style="color:${ship.color}">${ship.name}</span></div>
+      ${r.challenge ? (() => { const c = r.challenge; const diffS = r.score - c.score; const win = diffS > 0; return `<div class="ch-verdict ${win ? 'win' : 'lose'}">${win ? `YOU BEAT ${escapeHtml(c.name)} BY ${fmtNum(diffS)}!` : diffS === 0 ? `A PERFECT TIE WITH ${escapeHtml(c.name)}` : `${escapeHtml(c.name)} WINS BY ${fmtNum(-diffS)}`}</div>`; })() : ''}
       <div class="results">
         <div class="panel">
           <h3>FINAL SCORE</h3>
@@ -674,6 +741,7 @@ export const UI = {
         <div class="panel">
           <h3>RUN STATS</h3>
           <div class="statgrid">${box(fmtTime(r.time), 'Time')}${box(fmtNum(r.kills), 'Kills')}${box('LV ' + r.level, 'Level')}${box(fmtNum(r.maxCombo), 'Best combo')}${box(r.bossesKilled, 'Bosses')}${box(fmtNum(r.damage), 'Damage')}</div>
+          ${dmgBreakdown(r)}
           <h3 class="mt">BUILD</h3>
           <div class="build">${r.weaponList.map((w) => `<div class="it ${w.evo ? 'evo' : ''}" title="${w.evo ? WEAPONS[w.id].evo.name : WEAPONS[w.id].name}"><img src="${wIcon(w.id, w.evo)}"><i>${w.level}</i></div>`).join('')}${r.passiveList.map((p) => `<div class="it" title="${PASSIVES[p.id].name}"><img src="${pIcon(p.id)}"><i>${p.level}</i></div>`).join('')}</div>
           ${newAchs.length || unlockedShips.length ? '<h3 class="mt">UNLOCKED</h3>' : ''}
@@ -685,9 +753,11 @@ export const UI = {
       <div class="res-actions">
         <button class="btn primary" data-retry data-primary>${r.mode === 'daily' ? 'RETRY DAILY' : 'FLY AGAIN'} · ENTER</button>
         <button class="btn" data-setup>CHANGE SHIP</button>
+        <button class="btn gold" data-share>⚔ CHALLENGE A FRIEND</button>
         <button class="btn" data-lb>LEADERBOARD</button>
         <button class="btn" data-menu>MAIN MENU</button>
       </div>
+      <div class="share-box" data-share-box hidden><div class="hint">Send this link to a friend. They play your exact ship, arena and upgrade offers and try to beat your score.</div><input type="text" readonly data-share-url></div>
     </div>`);
     let submitted = false;
     const submit = async () => {
@@ -706,6 +776,18 @@ export const UI = {
       else st.innerHTML = '<span style="color:var(--green)">Saved to this device\'s leaderboard.</span>';
     };
     click('[data-submit]', submit);
+    click('[data-share]', async () => {
+      const inp = root().querySelector('[data-name]');
+      const name = ((inp && inp.value) || Save.data.name || 'PILOT').trim().slice(0, 12) || 'PILOT';
+      const url = challengeURL(r, name);
+      const box = root().querySelector('[data-share-box]');
+      const field = root().querySelector('[data-share-url]');
+      box.hidden = false; field.value = url; field.focus(); field.select();
+      const msg = `I scored ${fmtNum(r.score)} in NEON ONSLAUGHT (${arena.name}, ${ship.name}). Think you can beat me? ${url}`;
+      const ok = await copyText(msg);
+      UI.toast('CHALLENGE LINK', ok ? 'Copied! Paste it to a friend.' : 'Copy the link below and send it to a friend.');
+      Audio.play('coin');
+    });
     click('[data-retry]', () => App.retry());
     click('[data-setup]', () => { App.toMenu(); UI.setup(r.mode === 'daily' ? 'main' : r.mode); });
     click('[data-lb]', () => { App.toMenu(); UI.leaderboards({ mode: r.mode, arena: r.arena, diff: r.difficulty, day: 0 }); });
