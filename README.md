@@ -20,14 +20,21 @@ Open `index.html` through any static web host (GitHub Pages works with no build 
 | Pick an upgrade | 1–4 or click | D-pad + A |
 | Reroll upgrades | R | X |
 
+On touch screens, drag on the left half to move and on the right half to aim, and tap the on-screen DASH, ULT and pause buttons.
+
 ## Features
 
 - 10 ships, each with its own starting weapon and ultimate
 - 12 weapons, each with an evolution, and 12 passive upgrades
-- 5 arenas with their own hazards, mini-bosses and final bosses
+- 5 arenas with their own hazards, mini-bosses and final bosses, plus a secret sixth arena (THE CORE) with a four-phase true final boss
 - Main run, Daily Challenge, Endless and Boss Rush modes
+- Challenge links: send a friend your exact ship, arena and upgrade offers and see who scores higher
+- Daily missions, mid-run surge events and combo milestones
+- Damage-by-source breakdown on the results screen
+- Touch controls for tablets and touchscreen laptops
+- Automatic graphics quality that lowers the resolution on slower computers
 - Normal, Hard and Nightmare difficulties
-- Shards, a Research Lab, 40 awards and a Codex for long-term progression
+- Shards, a Research Lab, 40+ awards and a Codex for long-term progression
 - Online leaderboard (see [FIREBASE_SETUP.md](FIREBASE_SETUP.md)), with a per-device leaderboard as the default
 - Procedural synthwave soundtrack and sound effects
 
