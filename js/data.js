@@ -74,7 +74,7 @@ export const SHIPS = [
   { id: 'striker', name: 'STRIKER', color: '#ffe23d', desc: 'Lightning fast but fragile. Hit and run.', weapon: 'scatter',
     stats: { hp: 80, speed: 330, fireRate: 1.1 }, perk: '+25% speed, +10% fire rate, low HP.', ult: { id: 'overdrive', name: 'OVERDRIVE', desc: 'Triple fire rate and +50% speed for 6 seconds.' }, unlock: { type: 'shards', cost: 250 } },
   { id: 'bulwark', name: 'BULWARK', color: '#3dff9e', desc: 'A flying fortress. Slow, but extremely hard to kill.', weapon: 'orbit',
-    stats: { hp: 165, speed: 220, armor: 3, area: 1.1 }, perk: '+65% HP, +3 armor, +10% area. Slow.', ult: { id: 'aegis', name: 'AEGIS', desc: 'Invincible for 4 seconds. Enemy bullets that touch you are reflected.' }, unlock: { type: 'shards', cost: 400 } },
+    stats: { hp: 165, speed: 220, armor: 3, area: 1.1, ram: 1 }, perk: '+65% HP, +3 armor. Ramming enemies hurts them. Slow.', ult: { id: 'aegis', name: 'AEGIS', desc: 'Invincible for 4 seconds. Enemy bullets that touch you are reflected.' }, unlock: { type: 'shards', cost: 400 } },
   { id: 'phantom', name: 'PHANTOM', color: '#c03dff', desc: 'Precision assassin. Crits hard and dashes often.', weapon: 'railgun',
     stats: { hp: 80, speed: 285, crit: 0.15, dashCd: 0.6 }, perk: '+15% crit, 40% faster dash recharge.', ult: { id: 'phase', name: 'PHASE SHIFT', desc: 'Slows time to a crawl for 5 seconds. All your hits crit.' }, unlock: { type: 'shards', cost: 600 } },
   { id: 'engineer', name: 'ENGINEER', color: '#ff9a3d', desc: 'Lets the machines do the work.', weapon: 'drones',

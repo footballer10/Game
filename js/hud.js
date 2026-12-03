@@ -26,6 +26,19 @@ function txt(ctx, s, x, y, size, color, align = 'left', weight = 700, base = 'mi
   ctx.fillStyle = color;
   ctx.fillText(s, x, y);
 }
+// text with a dark outline so it stays readable over bright effects
+function stxt(ctx, s, x, y, size, color, align = 'left', weight = 700, lw = 4) {
+  ctx.font = `${weight} ${size}px ${FONT}`;
+  ctx.textAlign = align; ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round'; ctx.lineWidth = lw; ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+  ctx.strokeText(s, x, y);
+  ctx.fillStyle = color; ctx.fillText(s, x, y);
+}
+function band(ctx, cw, y, h, a = 0.6) {
+  const g = ctx.createLinearGradient(0, 0, cw, 0);
+  g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.25, `rgba(0,0,0,${a})`); g.addColorStop(0.75, `rgba(0,0,0,${a})`); g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, y, cw, h);
+}
 function bar(ctx, x, y, w, h, frac, color, bg = 'rgba(255,255,255,0.08)', glow = true) {
   ctx.fillStyle = bg;
   ctx.fillRect(x, y, w, h);
@@ -247,22 +260,24 @@ export function drawHUD(run, ctx, cw, ch, dpr, fps) {
       ctx.shadowColor = '#ff2b55'; ctx.shadowBlur = 30;
       txt(ctx, b.text, cw / 2, ch * 0.44, 64 * u * flick, '#ff2b55', 'center', 900);
       ctx.shadowBlur = 0;
-      txt(ctx, b.sub, cw / 2, ch * 0.51, 16 * u, '#ffffff', 'center');
+      stxt(ctx, b.sub, cw / 2, ch * 0.51, 16 * u, '#ffffff', 'center', 700, 4 * u);
     } else if (b.big) {
       const sc = 1 + Math.max(0, 0.15 - b.t) * 4;
+      band(ctx, cw, ch * 0.4 - 50 * u, (b.sub ? 116 : 96) * u);
       ctx.shadowColor = b.color; ctx.shadowBlur = 30;
       txt(ctx, b.text, cw / 2, ch * 0.4, 58 * u * sc, b.color, 'center', 900);
       ctx.shadowBlur = 0;
-      if (b.sub) txt(ctx, b.sub, cw / 2, ch * 0.4 + 46 * u, 16 * u, '#ffffff', 'center', 600);
+      if (b.sub) stxt(ctx, b.sub, cw / 2, ch * 0.4 + 46 * u, 16 * u, '#ffffff', 'center', 600, 4 * u);
     } else if (b.small) {
-      txt(ctx, b.text, cw / 2, smallY + (1 - fadeIn) * 20 * u, 22 * u, b.color, 'center', 900);
-      if (b.sub) txt(ctx, b.sub, cw / 2, smallY + 22 * u, 12 * u, '#ffffff', 'center');
+      stxt(ctx, b.text, cw / 2, smallY + (1 - fadeIn) * 20 * u, 22 * u, b.color, 'center', 900, 5 * u);
+      if (b.sub) stxt(ctx, b.sub, cw / 2, smallY + 22 * u, 12 * u, '#ffffff', 'center', 700, 3 * u);
       smallY += 46 * u;
     } else {
+      band(ctx, cw, ch * 0.24 - 32 * u, (b.sub ? 80 : 64) * u, 0.5);
       ctx.shadowColor = b.color; ctx.shadowBlur = 20;
       txt(ctx, b.text, cw / 2, ch * 0.24, 38 * u, b.color, 'center', 900);
       ctx.shadowBlur = 0;
-      if (b.sub) txt(ctx, b.sub, cw / 2, ch * 0.24 + 32 * u, 13 * u, '#ffffff', 'center');
+      if (b.sub) stxt(ctx, b.sub, cw / 2, ch * 0.24 + 32 * u, 13 * u, '#ffffff', 'center', 700, 3 * u);
     }
     ctx.globalAlpha = 1;
   }

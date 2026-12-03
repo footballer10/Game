@@ -61,7 +61,7 @@ export class Run {
     Audio.music(this.mode === 'bossrush' ? 'boss' : this.arena.music);
     Audio.setIntensity(0);
     if (this.mode === 'bossrush') {
-      this.levelQueue = 12;
+      this.levelQueue = 15;
       this.rushIdx = 0;
       this.rushOrder = ['overseer', 'hydra', 'crystal', 'singularity', 'architect'];
       this.rushGap = 2.5;
@@ -128,6 +128,7 @@ export class Run {
     st.luck = (sh.luck || 0) + 0.1 * L('luck');
     st.xp = 1 + 0.06 * L('xp');
     st.burn = sh.burn || 1;
+    st.ram = sh.ram || 0;
     const oldMax = P.st.maxHp || st.maxHp;
     P.st = st;
     if (!initial && st.maxHp > oldMax) P.hp += st.maxHp - oldMax;
@@ -205,7 +206,7 @@ export class Run {
     let hp = def.hp * BOSS_HP_FINAL_DIFF(this.diff);
     if (!def.final && this.mode !== 'bossrush') hp *= 0.75 + this.time / 220;
     if (this.mode === 'endless') hp *= 1 + this.endless.idx * 0.45;
-    if (this.mode === 'bossrush') hp *= 0.4 + this.rushIdx * 0.2;
+    if (this.mode === 'bossrush') hp *= 0.3 + this.rushIdx * 0.2;
     if (this.mod === 'glass') hp *= 1.3;
     const b = {
       id: EID++, type: 'boss', bossId: id, def: { ...def, score: final ? 25000 : 5000, xp: final ? 0 : 60 }, boss: true, final: !!final,
@@ -521,7 +522,7 @@ export class Run {
     if (this.mode === 'bossrush') {
       this.rushIdx++;
       if (this.rushIdx >= this.rushOrder.length) this.victory();
-      else { this.rushGap = 3; this.levelQueue += 4; this.heal(P.st.maxHp * 0.4); }
+      else { this.rushGap = 3; this.levelQueue += 5; this.heal(P.st.maxHp * 0.4); }
     }
     if (b.final || this.mode === 'bossrush') Audio.music(this.mode === 'bossrush' ? 'boss' : this.arena.music);
   }
@@ -928,6 +929,13 @@ export class Run {
         const tg = e.parent || e;
         if (tg.dead || tg.spawnT > 0 || tg.hidden) return;
         if (dist2(P.x, P.y, e.x, e.y) < (P.r * 0.8 + e.r) ** 2) {
+          if (P.st.ram && tg.hitT && (tg.hitT.ram || 0) <= this.time) {
+            tg.hitT.ram = this.time + 0.25;
+            this.src = 'ram';
+            this.damage(e, 22 * P.st.dmg * (1 + this.time / 90), { knock: 420, color: '#3dff9e' });
+            this.src = 'other';
+            this.fx.particles.burst(e.x, e.y, '#3dff9e', 6, 220, 0.25, 2.5);
+          }
           this.hurtPlayer(tg.dmg, e.x, e.y);
           if (!tg.boss && !tg.heavy) { const a = angleTo(P.x, P.y, tg.x, tg.y); tg.kx += Math.cos(a) * 300; tg.ky += Math.sin(a) * 300; }
         }

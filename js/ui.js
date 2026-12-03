@@ -109,9 +109,9 @@ function dmgBreakdown(r) {
   const evo = Object.fromEntries((r.weaponList || []).map((w) => [w.id, w.evo]));
   return `<h3 class="mt">DAMAGE BY SOURCE</h3><div class="dmg">${rows.map(([k, v]) => {
     const W = WEAPONS[k];
-    const name = W ? (evo[k] ? W.evo.name : W.name) : k === 'ult' ? 'Ultimate: ' + (r.ultName || '') : 'Passives & other';
-    const col = W ? (evo[k] ? '#ffe23d' : W.color) : k === 'ult' ? '#ffe23d' : '#9aa6c0';
-    const icon = W ? `<img src="${wIcon(k, evo[k])}">` : `<span class="di">${k === 'ult' ? '✦' : '•'}</span>`;
+    const name = W ? (evo[k] ? W.evo.name : W.name) : k === 'ult' ? 'Ultimate: ' + (r.ultName || '') : k === 'ram' ? 'Hull Ram' : 'Passives & other';
+    const col = W ? (evo[k] ? '#ffe23d' : W.color) : k === 'ult' ? '#ffe23d' : k === 'ram' ? '#3dff9e' : '#9aa6c0';
+    const icon = W ? `<img src="${wIcon(k, evo[k])}">` : `<span class="di">${k === 'ult' ? '✦' : k === 'ram' ? '▲' : '•'}</span>`;
     const pct = v / total * 100;
     return `<div class="dr" style="--dc:${col}">${icon}<span class="dn">${escapeHtml(name)}</span><div class="dbar"><i style="width:${pct.toFixed(1)}%"></i></div><b>${pct.toFixed(0)}%</b></div>`;
   }).join('')}</div>`;
@@ -232,7 +232,7 @@ export const UI = {
           <div class="col">
             <div class="panel"><h3>MODE</h3>
               <div class="tabs">${modes.map(([m, n]) => `<button class="tab ${sel.mode === m ? 'active' : ''}" data-mode="${m}" ${Unlocks.mode(m) ? '' : 'disabled'} title="${modeLockMsg[m] || ''}">${n}${Unlocks.mode(m) ? '' : ' 🔒'}</button>`).join('')}</div>
-              <div class="hint mt">${sel.mode === 'main' ? 'Survive 5:00. Two mini-bosses, then the final boss at 4:00.' : sel.mode === 'endless' ? 'No timer. A boss every 2 minutes. How long can you last?' : 'All five final bosses back to back. Fastest time wins. You start with 12 upgrades, and get 4 more after each boss.'}</div>
+              <div class="hint mt">${sel.mode === 'main' ? 'Survive 5:00. Two mini-bosses, then the final boss at 4:00.' : sel.mode === 'endless' ? 'No timer. A boss every 2 minutes. How long can you last?' : 'All five final bosses back to back. Fastest time wins. You start with 15 upgrades, and get 5 more after each boss.'}</div>
             </div>
             <div class="panel col" style="flex:1;overflow-y:auto"><h3>ARENA</h3>
               ${ARENAS.map((a, i) => {

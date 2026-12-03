@@ -103,9 +103,9 @@ export const WEAPONS = {
 
   orbit: {
     name: 'Orbit Blades', color: '#3dff9e', desc: 'Energy blades circle your ship, shredding anything close.',
-    levels: ['+1 blade', '+40% damage, wider orbit', '+1 blade, faster spin', '+1 blade, +30% damage'],
+    levels: ['+30% damage', '+1 blade, wider orbit', 'faster spin, +30% damage', '+1 blade, +10% damage, wider orbit'],
     evo: { passive: 'plating', name: 'BUZZSAW HALO', desc: 'Six giant saws that also destroy enemy bullets.' },
-    stats: (l) => ({ n: lv([2, 3, 3, 4, 5], l), dmg: lv([9, 9, 13, 13, 17], l), rad: lv([85, 85, 100, 100, 110], l), spd: lv([3.2, 3.2, 3.2, 4, 4], l), size: 12 }),
+    stats: (l) => ({ n: lv([3, 3, 4, 4, 5], l), dmg: lv([10, 13, 13, 17, 19], l), rad: lv([90, 95, 105, 105, 115], l), spd: lv([3.2, 3.4, 3.4, 4, 4.2], l), size: 12 }),
     update(run, w, dt) {
       const P = run.player, st = P.st;
       const s = w.evo ? { n: 6, dmg: 26, rad: 135, spd: 4.4, size: 22 } : this.stats(w.level);
