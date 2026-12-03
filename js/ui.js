@@ -8,6 +8,7 @@ import { Leaderboard, boardKey } from './leaderboard.js';
 import { Missions, ALL_BONUS } from './missions.js';
 import { glowSprite, iconURL, withScale } from './fx.js';
 import { shipSprite, enemySprite } from './art.js';
+import { bossPortrait } from './bossart.js';
 import { ico } from './icons.js';
 import { Floor } from './backdrop.js';
 const SH = ico('shard', 'i-shard');
@@ -59,8 +60,7 @@ function arenaThumb(a) {
   });
 }
 function bakeThumb(key, make) { if (!imgCache.has(key)) imgCache.set(key, make()); return imgCache.get(key); }
-const BOSS_SHAPE = { overseer: 'orb', hydra: 'diamond', crystal: 'diamond', singularity: 'ring', architect: 'square', omega: 'star', juggernaut: 'hex', carrier: 'bigsquare', weaver: 'star', sentinels: 'oct' };
-const bossImg = (id) => spriteURL(BOSS_SHAPE[id], BOSSES[id].color, 22, 72, 0);
+const bossImg = (id) => withScale(1.5, () => bossPortrait(id, BOSSES[id].color, undefined, 160));
 
 function set(html) {
   root().innerHTML = html;
@@ -590,7 +590,7 @@ export const UI = {
       body = Object.keys(BOSSES).map((id) => {
         const b = BOSSES[id], known = c.bosses[id];
         const arena = ARENAS.find((a) => a.boss === id || a.minis.includes(id));
-        return `<div class="cx ${known ? '' : 'unknown'}"><img src="${bossImg(id)}"><div><div class="cn" style="color:${b.color}">${known ? b.name : '???'}</div><div class="cd">${known ? `<i>${b.title}</i> — ${escapeHtml(b.desc)}` : 'Not yet encountered.'}</div>${known && arena ? `<div class="evo muted">${b.final ? 'Final boss of' : 'Appears in'} ${arena.name}</div>` : ''}</div></div>`;
+        return `<div class="cx ${known ? '' : 'unknown'}"><img class="bimg" src="${bossImg(id)}"><div><div class="cn" style="color:${b.color}">${known ? b.name : '???'}</div><div class="cd">${known ? `<i>${b.title}</i> — ${escapeHtml(b.desc)}` : 'Not yet encountered.'}</div>${known && arena ? `<div class="evo muted">${b.final ? 'Final boss of' : 'Appears in'} ${arena.name}</div>` : ''}</div></div>`;
       }).join('');
     }
     set(`<div class="screen dim">

@@ -4,6 +4,7 @@ import { ENEMIES, ARENAS, arenaById, shipById, DIFFICULTIES, PASSIVES, BOSSES, L
 import { WEAPONS, WEAPON_IDS, ULTS, buildOffers } from './weapons.js';
 import { AI, initEnemy, Director } from './enemies.js';
 import { BOSS_AI, shardAI } from './bosses.js';
+import { drawBoss, prewarmBoss } from './bossart.js';
 import { Hazards } from './hazards.js';
 import { Particles, Texts, WarpGrid, View, glowSprite, dotSprite, setRenderScale, GFX } from './fx.js';
 import { enemySprite, enemyCore, hasEnemyArt, shipSprite, shipEngines, gemSprite, enemyBulletSprite, boltSprite } from './art.js';
@@ -248,6 +249,7 @@ export class Run {
   startBossWarning(id, final) {
     this.warning = 2.6;
     this.pendingBoss = { id, final };
+    prewarmBoss(id, BOSSES[id].color);
     this.banners.push({ text: 'WARNING', sub: final ? 'MASSIVE ENERGY SIGNATURE DETECTED' : 'HOSTILE COMMANDER INBOUND', color: '#ff2b55', t: 0, life: 2.6, warn: true });
     Audio.play('warning');
   }
@@ -1366,14 +1368,16 @@ export class Run {
       if (b.spawnT > 0) {
         const k = 1 - b.spawnT;
         ctx.globalAlpha = k;
-        BOSS_AI[b.bossId].draw(this, b, view);
+        if (!drawBoss(this, b, view)) BOSS_AI[b.bossId].draw(this, b, view);
         ctx.globalAlpha = 1;
         this.fx.particles.add(b.x + rand(-200, 200) * (1 - k), b.y + rand(-200, 200) * (1 - k), 0, 0, 0.3, 5, b.color, 0);
         continue;
       }
-      ctx.globalCompositeOperation = 'lighter';
-      BOSS_AI[b.bossId].draw(this, b, view);
-      ctx.globalCompositeOperation = 'source-over';
+      if (!drawBoss(this, b, view)) {
+        ctx.globalCompositeOperation = 'lighter';
+        BOSS_AI[b.bossId].draw(this, b, view);
+        ctx.globalCompositeOperation = 'source-over';
+      }
     }
     ctx.globalCompositeOperation = 'lighter';
     // player bullets
