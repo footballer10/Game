@@ -15,6 +15,15 @@ import { Save } from './save.js';
 let EID = 1;
 const BOSS_HP_FINAL_DIFF = (d) => 1 + (d.hp - 1) * 0.5;
 
+// Elite affixes: each elite gets one, and it changes how you should fight it.
+export const AFFIXES = {
+  volatile: { name: 'VOLATILE', color: '#ff7b1c', desc: 'Explodes shortly after death.' },
+  swift: { name: 'SWIFT', color: '#22e4ff', desc: 'Much faster, a little frailer.' },
+  warden: { name: 'WARDEN', color: '#3dfff2', desc: 'Raises a shield every few seconds.' },
+  splinter: { name: 'SPLINTER', color: '#c08bff', desc: 'Bursts into a ring of bullets on death.' },
+};
+const AFFIX_IDS = Object.keys(AFFIXES);
+
 const COMBO_MILESTONES = { 25: ['KILLING SPREE', '#3dff9e'], 50: ['RAMPAGE', '#ffe23d'], 100: ['UNSTOPPABLE', '#ffae00'], 200: ['GODLIKE', '#ff2b55'], 400: ['NEON LEGEND', '#ff2bd6'], 800: ['BEYOND LEGEND', '#00f0ff'] };
 
 export class Run {
@@ -193,6 +202,11 @@ export class Run {
       dead: false, gen: o.gen || 0, child: !!o.child,
     };
     if (o.extra) Object.assign(e, o.extra);
+    if (elite) {
+      e.affix = o.affix || pick(AFFIX_IDS);
+      if (e.affix === 'swift') { e.speed *= 1.6; e.hp = e.maxHp = e.hp * 0.7; }
+      if (e.affix === 'warden') e.wardT = 1.5;
+    }
     initEnemy(e);
     if (type === 'shard') e.t = rand(0.8, 1.6);
     this.enemies.push(e);
@@ -495,7 +509,14 @@ export class Run {
     if (big) this.fx.particles.ring(e.x, e.y, e.color, e.r * 3, 0.35, 6);
     this.grid.impulse(e.x, e.y, big ? 380 : 160, big ? 200 : 110);
     Audio.play('explode', big ? 0.8 : 0.3);
-    if (e.elite) { this.shake(0.2); this.dropPickup('chest', e.x, e.y); }
+    if (e.elite) {
+      this.shake(0.2); this.dropPickup('chest', e.x, e.y);
+      if (e.affix === 'volatile') this.addWarnZone(e.x, e.y, 150, 0.75, e.dmg * 1.2, '#ff7b1c', 'volatile');
+      else if (e.affix === 'splinter') {
+        const n = this.diff.id === 'normal' ? 10 : 14, a0 = Math.random() * TAU;
+        for (let i = 0; i < n; i++) this.enemyShot(e.x, e.y, a0 + (i / n) * TAU, 175, { dmg: e.dmg * 0.6, color: '#c08bff', r: 7 });
+      }
+    }
     // XP drop
     const xpv = e.xp * (1 + this.time / 240) * P.st.xp * (this.surge && this.surge.kind === 'xp' ? 2 : 1);
     if (xpv > 0) this.dropXp(e.x, e.y, xpv);
@@ -939,6 +960,11 @@ export class Run {
         }
       }
       if (e.stun > 0) e.stun -= edt;
+      if (e.affix === 'warden') {
+        e.wardT -= edt;
+        if (e.wardT <= 0) { e.wardT = 5; e.shield = Math.max(e.shield, e.maxHp * 0.25); this.fx.particles.ring(e.x, e.y, '#3dfff2', e.r * 2.2, 0.4, 4); }
+      }
+      if (e.affix === 'swift' && Math.random() < 0.4) this.fx.particles.add(e.x, e.y, 0, 0, 0.25, e.r * 0.45, '#22e4ff', 0, 0.9);
       const frost = this.hazards.frost.length ? this.hazards.speedFactorAt(e.x, e.y) : 1;
       const dt = edt * frost;
       if (dt > 0 && e.stun <= 0) {
@@ -1109,7 +1135,7 @@ export class Run {
       if (z.t >= z.delay && !z.done) {
         z.done = true;
         if (dist2(z.x, z.y, P.x, P.y) < (z.r + P.r * 0.5) ** 2) this.hurtPlayer(z.dmg, z.x, z.y);
-        if (z.hurtEnemies) { this.src = 'meteor'; this.explode(z.x, z.y, z.r, 70 * this.hpScale, '#ff9a3d', { noText: false }); this.src = 'other'; }
+        if (z.hurtEnemies) { this.src = typeof z.hurtEnemies === 'string' ? z.hurtEnemies : 'meteor'; this.explode(z.x, z.y, z.r, 70 * this.hpScale, '#ff9a3d', { noText: false }); this.src = 'other'; }
         this.fx.particles.burst(z.x, z.y, z.color, 14, 360, 0.45, 4);
         this.grid.impulse(z.x, z.y, 400, z.r * 2);
         Audio.play('explode', 0.6);
@@ -1291,8 +1317,14 @@ export class Run {
         view.sprite(dotSprite(e.color, 6), e.x, e.y, 0, (1 - k) * 2.5);
         continue;
       }
+      this.drawTelegraph(e, view);
       if (e.fade < 1) ctx.globalAlpha = Math.max(0.1, e.fade);
-      if (e.elite) view.sprite(dotSprite(e.color, e.r * 0.9), e.x, e.y, 0, 1 + Math.sin(this.time * 6 + e.seed * 9) * 0.1);
+      if (e.elite) {
+        const ac = AFFIXES[e.affix] ? AFFIXES[e.affix].color : e.color;
+        ctx.globalCompositeOperation = 'lighter';
+        view.sprite(dotSprite(ac, e.r * 0.9), e.x, e.y, 0, 1 + Math.sin(this.time * 6 + e.seed * 9) * 0.1);
+        ctx.globalCompositeOperation = 'source-over';
+      }
       const col = e.flash > 0 ? '#ffffff' : e.color;
       view.sprite(this.enemyImg(e, col), e.x, e.y, e.angle);
       const core = enemyCore(e.type);
@@ -1305,6 +1337,13 @@ export class Run {
         ctx.globalCompositeOperation = 'source-over';
       }
       if (e.shield > 0) view.sprite(glowSprite('orb', '#3dfff2', e.r + 7, { lw: 2, fill: 0.06, core: false }), e.x, e.y, 0);
+      if (e.elite && AFFIXES[e.affix]) {
+        const [sx, sy] = view.toScreen(e.x, e.y + e.r * 1.7);
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.font = `700 ${Math.round(10 * view.z)}px "JetBrains Mono", monospace`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.strokeText(AFFIXES[e.affix].name, sx, sy);
+        ctx.fillStyle = AFFIXES[e.affix].color; ctx.fillText(AFFIXES[e.affix].name, sx, sy);
+      }
       if (e.burnT > 0 && Math.random() < 0.3) this.fx.particles.add(e.x + rand(-e.r, e.r) * 0.6, e.y + rand(-e.r, e.r) * 0.6, 0, -50, 0.3, 3, e.plasma ? '#4bd2ff' : '#ff7b1c', 0, 0.95);
       if (e.stun > 0) view.sprite(dotSprite('#b8c6ff', 4), e.x + Math.cos(this.time * 10) * e.r, e.y - e.r, 0);
       ctx.globalAlpha = 1;
@@ -1400,6 +1439,36 @@ export class Run {
     // time stop tint
     if (this.timestop > 0) { ctx.fillStyle = 'rgba(57,255,136,0.08)'; ctx.fillRect(0, 0, cw, ch); }
     if (this.slowmo > 0) { ctx.fillStyle = 'rgba(192,61,255,0.07)'; ctx.fillRect(0, 0, cw, ch); }
+  }
+
+  // Clear wind-up cues so every enemy attack can be read and dodged.
+  drawTelegraph(e, view) {
+    const ctx = view.ctx;
+    if (e.type === 'blinker' && e.state === 1) {
+      const k = 1 - e.t / 0.6;
+      view.apply();
+      ctx.strokeStyle = e.color; ctx.globalAlpha = 0.35 + k * 0.6; ctx.lineWidth = 2;
+      const rr = e.r * (3 - k * 1.8);
+      ctx.beginPath(); ctx.arc(e.bx, e.by, rr, 0, TAU); ctx.stroke();
+      ctx.beginPath();
+      for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + k * 2; ctx.moveTo(e.bx + Math.cos(a) * rr * 1.25, e.by + Math.sin(a) * rr * 1.25); ctx.lineTo(e.bx + Math.cos(a) * rr * 0.7, e.by + Math.sin(a) * rr * 0.7); }
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    } else if (e.type === 'bomber' && e.state === 1) {
+      const k = 1 - e.t / 0.55;
+      view.apply();
+      ctx.fillStyle = e.color; ctx.globalAlpha = 0.08 + k * 0.17;
+      ctx.beginPath(); ctx.arc(e.x, e.y, 85 * k, 0, TAU); ctx.fill();
+      ctx.globalAlpha = 0.7; ctx.strokeStyle = e.color; ctx.lineWidth = 2; ctx.setLineDash([8, 6]);
+      ctx.beginPath(); ctx.arc(e.x, e.y, 85, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+    } else if (e.type === 'shooter' && e.t < 0.4 && e.t > 0) {
+      const k = 1 - e.t / 0.4;
+      const mx = e.x + Math.cos(e.angle) * e.r * 1.5, my = e.y + Math.sin(e.angle) * e.r * 1.5;
+      ctx.globalCompositeOperation = 'lighter';
+      view.sprite(dotSprite('#ff6b7f', 3 + k * 4), mx, my, 0, 0.6 + k * 0.6);
+      ctx.globalCompositeOperation = 'source-over';
+    }
   }
 
   enemyImg(e, col) {

@@ -29,8 +29,8 @@ export const WEAPONS = {
         for (let i = 0; i < n; i++) {
           const off = (i - (n - 1) / 2) * 11;
           const ox = Math.cos(P.aim + Math.PI / 2) * off, oy = Math.sin(P.aim + Math.PI / 2) * off;
-          const a = P.aim + (i - (n - 1) / 2) * 0.03;
-          run.addBullet({ x: P.x + ox, y: P.y + oy, a, speed: 1300, dmg: dmgOf(run, 20), r: 6, pierce: 3 + st.pierce, life: 0.8, color: '#7ffcff', shape: 'bolt', size: 11 });
+          const a = P.aim + (i - (n - 1) / 2) * 0.13 + Math.sin(run.time * 9 + i) * 0.03;
+          run.addBullet({ x: P.x + ox, y: P.y + oy, a, speed: 1300, dmg: dmgOf(run, 22), r: 6, pierce: 3 + st.pierce, life: 0.8, color: '#7ffcff', shape: 'bolt', size: 11 });
         }
         Audio.play('shoot', 1.3);
         return;
@@ -48,9 +48,9 @@ export const WEAPONS = {
 
   scatter: {
     name: 'Scatter Gun', color: '#ffe23d', desc: 'Short-range shotgun blast. Devastating up close.',
-    levels: ['+2 pellets', '+30% damage, faster fire', '+2 pellets, pellets pierce 1', '+20% damage, faster fire'],
+    levels: ['+2 pellets', '+25% damage, faster fire', '+2 pellets, pellets pierce 1', '+20% damage, faster fire'],
     evo: { passive: 'splitter', name: 'FLAK BARRAGE', desc: 'Shells burst into shrapnel on impact.' },
-    stats: (l) => ({ n: lv([5, 7, 7, 9, 9], l), dmg: lv([7, 7, 9, 9, 11], l), cd: lv([0.78, 0.78, 0.66, 0.66, 0.56], l), pierce: l >= 4 ? 1 : 0 }),
+    stats: (l) => ({ n: lv([5, 7, 7, 9, 9], l), dmg: lv([8, 8, 10, 10, 12], l), cd: lv([0.78, 0.78, 0.66, 0.66, 0.56], l), pierce: l >= 4 ? 1 : 0 }),
     update(run, w, dt) {
       w.t -= dt;
       if (w.t > 0) return;
@@ -152,10 +152,10 @@ export const WEAPONS = {
     name: 'Drones', color: '#ff9a3d', desc: 'Loyal attack drones that auto-target nearby enemies.',
     levels: ['+1 drone', '+35% damage, faster fire', '+1 drone', '+1 drone, +25% damage'],
     evo: { passive: 'capacitor', name: 'HIVE MIND', desc: 'A swarm of six drones firing instant lasers.' },
-    stats: (l) => ({ n: lv([1, 2, 2, 3, 4], l), dmg: lv([9, 9, 12, 12, 15], l), cd: lv([0.72, 0.72, 0.56, 0.56, 0.56], l) }),
+    stats: (l) => ({ n: lv([1, 2, 2, 3, 4], l), dmg: lv([11, 11, 15, 15, 19], l), cd: lv([0.62, 0.62, 0.46, 0.46, 0.4], l) }),
     update(run, w, dt) {
       const P = run.player, st = P.st;
-      const s = w.evo ? { n: 6, dmg: 16, cd: 0.32 } : this.stats(w.level);
+      const s = w.evo ? { n: 6, dmg: 21, cd: 0.3 } : this.stats(w.level);
       const n = s.n + st.extra + (P.ship.id === 'engineer' ? 1 : 0);
       w.d = w.d || [];
       while (w.d.length < n) w.d.push({ x: P.x, y: P.y, t: Math.random() * 0.5, a: 0 });
@@ -274,12 +274,12 @@ export const WEAPONS = {
 
   prism: {
     name: 'Prism Beam', color: '#ff4bd8', desc: 'A continuous laser that burns through everything it touches.',
-    levels: ['+33% damage', '+25% length', '+35% damage, thicker beam', '+25% damage, +20% length'],
+    levels: ['+35% damage', '+25% length', '+40% damage, thicker beam', '+30% damage, +20% length'],
     evo: { passive: 'amp', name: 'SPECTRUM RAY', desc: 'The beam splits into a five-color fan of destruction.' },
-    stats: (l) => ({ dps: lv([30, 40, 40, 55, 70], l), len: lv([420, 420, 520, 520, 620], l), width: lv([6, 6, 6, 9, 9], l) }),
+    stats: (l) => ({ dps: lv([40, 54, 54, 76, 98], l), len: lv([420, 420, 520, 520, 620], l), width: lv([7, 7, 7, 10, 10], l) }),
     update(run, w, dt) {
       const P = run.player, st = P.st;
-      const s = w.evo ? { dps: 95, len: 760, width: 11 } : this.stats(w.level);
+      const s = w.evo ? { dps: 125, len: 760, width: 12 } : this.stats(w.level);
       const n = w.evo ? 5 + st.extra : 1 + st.extra;
       const spread = w.evo ? 0.2 : 0.16;
       w.beams = w.beams || [];
@@ -300,7 +300,7 @@ export const WEAPONS = {
       if (!w.beams) return;
       const ctx = view.ctx, P = run.player;
       view.apply();
-      const width = areaOf(run, w.evo ? 11 : (w.level >= 4 ? 9 : 6));
+      const width = areaOf(run, w.evo ? 12 : (w.level >= 4 ? 10 : 7));
       const cols = ['#ff3d5a', '#ffe23d', '#3dff9e', '#3dc8ff', '#c03dff'];
       w.beams.forEach((b, i) => {
         if (!b) return;
@@ -356,8 +356,7 @@ export const WEAPONS = {
       if (w.t > 0) return;
       if (w.evo) {
         const sp = Math.hypot(P.vx, P.vy);
-        if (sp < 40) { w.t = 0.05; return; }
-        w.t = cd(run, 0.17);
+        w.t = cd(run, sp < 40 ? 0.6 : 0.17);
         if (run.countObjs('mine') < 45) spawnMine(run, P.x, P.y, dmgOf(run, 70), areaOf(run, 90), 0.25, true);
         return;
       }
@@ -373,9 +372,9 @@ export const WEAPONS = {
 
   shockwave: {
     name: 'Shockwave', color: '#3dc8ff', desc: 'Periodically blasts a ring of force outward, knocking enemies back.',
-    levels: ['+35% damage', 'Bigger ring, faster recharge', '+35% damage', 'Bigger ring, double pulse'],
+    levels: ['+35% damage', 'Bigger ring, faster recharge', '+25% damage', 'Bigger ring, double pulse'],
     evo: { passive: 'nanobots', name: 'QUAKE HEART', desc: 'Enormous quakes that heal you for every enemy struck.' },
-    stats: (l) => ({ dmg: lv([22, 30, 30, 40, 52], l), rad: lv([170, 170, 210, 210, 250], l), cd: lv([2.6, 2.6, 2.3, 2.3, 2.0], l), pulses: lv([1, 1, 1, 1, 2], l) }),
+    stats: (l) => ({ dmg: lv([22, 30, 30, 38, 46], l), rad: lv([170, 170, 210, 210, 240], l), cd: lv([2.6, 2.6, 2.3, 2.3, 2.1], l), pulses: lv([1, 1, 1, 1, 2], l) }),
     update(run, w, dt) {
       w.t -= dt;
       if (w.t > 0) return;

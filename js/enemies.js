@@ -66,6 +66,7 @@ export const AI = {
     steer(e, mx, my, e.speed, dt, 3);
     e.angle = a;
     e.t -= dt;
+    if (d >= 700 && e.t < 0.4) e.t = 0.4; // out of range: hold just before the visible wind-up
     if (e.t <= 0 && d < 700) {
       e.t = run.mod === 'bullethell' ? 1.4 : rand(2.1, 2.7);
       const n = run.diff.id === 'nightmare' ? 3 : 1;
@@ -115,10 +116,10 @@ export const AI = {
     if (e.state === 0) {
       steer(e, P.x - e.x, P.y - e.y, e.speed, dt, 4);
       e.angle += dt * 4;
-      if (e.t <= 0) { e.state = 1; e.t = 0.5; const a = rand(0, TAU), r = rand(130, 190); e.bx = clamp(P.x + Math.cos(a) * r, 20, run.W - 20); e.by = clamp(P.y + Math.sin(a) * r, 20, run.H - 20); }
+      if (e.t <= 0) { e.state = 1; e.t = 0.6; const a = rand(0, TAU), r = rand(130, 190); e.bx = clamp(P.x + Math.cos(a) * r, 20, run.W - 20); e.by = clamp(P.y + Math.sin(a) * r, 20, run.H - 20); }
     } else {
       e.vx *= 0.8; e.vy *= 0.8;
-      e.fade = e.t / 0.5;
+      e.fade = e.t / 0.6;
       if (e.t <= 0) {
         run.fx.particles.burst(e.x, e.y, e.color, 10, 200, 0.3, 3);
         e.x = e.bx; e.y = e.by; e.state = 0; e.t = rand(3, 4.2); e.fade = 1; e.spawnT = 0.25;
