@@ -187,7 +187,7 @@ export function drawHUD(run, ctx, cw, ch, dpr, fps) {
     txt(ctx, `${Math.ceil(pct * 100)}%`, bx + bw, by, 12 * u, '#ffffff', 'right');
     if (b.resist > 0) txt(ctx, 'OVERLOAD SHIELD · DAMAGE RESISTED', cx, by, 10 * u, Math.floor(run.realTime * 6) % 2 ? '#ffffff' : '#8fd8ff', 'center', 800);
     bar(ctx, bx, by + 10 * u, bw, 10 * u, pct, b.invuln || b.invulnT > 0 ? '#888' : b.color, 'rgba(255,255,255,0.1)');
-    if (b.atk3) for (const f of [0.66, 0.33]) { ctx.fillStyle = '#04040d'; ctx.fillRect(bx + bw * f - 1.5 * u, by + 10 * u, 3 * u, 10 * u); }
+    if (b.atk3) for (const f of (b.bossId === 'omega' ? [0.75, 0.5, 0.25] : [0.66, 0.33])) { ctx.fillStyle = '#04040d'; ctx.fillRect(bx + bw * f - 1.5 * u, by + 10 * u, 3 * u, 10 * u); }
     by += 36 * u;
   }
 

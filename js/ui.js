@@ -35,7 +35,7 @@ const shipImg = (s, size = 96) => spriteURL('ship_' + s.id, s.color, 22, size);
 const wIcon = (id, evo) => iconURL('w', id, evo ? '#ffe23d' : WEAPONS[id].color);
 const pIcon = (id) => iconURL('p', id, PASSIVES[id].color);
 const enemyImg = (id) => spriteURL(ENEMIES[id].shape, ENEMIES[id].color, 18, 72, 0);
-const BOSS_SHAPE = { overseer: 'orb', hydra: 'diamond', crystal: 'diamond', singularity: 'ring', architect: 'square', juggernaut: 'hex', carrier: 'bigsquare', weaver: 'star', sentinels: 'oct' };
+const BOSS_SHAPE = { overseer: 'orb', hydra: 'diamond', crystal: 'diamond', singularity: 'ring', architect: 'square', omega: 'star', juggernaut: 'hex', carrier: 'bigsquare', weaver: 'star', sentinels: 'oct' };
 const bossImg = (id) => spriteURL(BOSS_SHAPE[id], BOSSES[id].color, 22, 72, 0);
 
 function set(html) {

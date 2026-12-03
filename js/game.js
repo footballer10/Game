@@ -360,7 +360,7 @@ export class Run {
     let amt = amount * (crit ? st.critDmg : 1) * (e.dazed ? 1.5 : 1);
     if (e.boss) {
       // leaky-bucket damage cap so huge builds cannot delete bosses instantly
-      const cap = e.maxHp * (e.final ? 0.04 : 0.07);
+      const cap = e.maxHp * (e.bossId === 'omega' ? 0.032 : e.final ? 0.04 : 0.07);
       if (e.bucket > cap * 1.5) { amt *= 0.25; e.resist = 0.15; }
       e.bucket = (e.bucket || 0) + amt;
     }
@@ -799,7 +799,7 @@ export class Run {
     }
     if (this.mode === 'endless' && this.time >= this.endless.next) {
       const i = this.endless.idx;
-      const finals = ['overseer', 'hydra', 'crystal', 'singularity', 'architect'];
+      const finals = ['overseer', 'hydra', 'crystal', 'singularity', 'architect', 'omega'];
       const minis = ['juggernaut', 'carrier', 'weaver', 'sentinels'];
       const final = i % 2 === 1;
       const id = final ? finals[Math.floor(i / 2) % finals.length] : minis[Math.floor(i / 2) % minis.length];

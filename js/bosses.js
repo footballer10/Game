@@ -231,6 +231,52 @@ const ATK = {
     }
     return t > 1.4;
   },
+  crossLaser(run, b, dt, t) {
+    const m = b.mem;
+    if (!m.made) {
+      m.made = true;
+      const n = b.p3 ? 6 : 4;
+      const base = toP(run, b) + Math.PI / n;
+      const dir = (b.dir = -(b.dir || 1));
+      for (let i = 0; i < n; i++) run.addLaser({ owner: b, a: base + (i / n) * TAU, rot: dir * (b.p3 ? 0.7 : 0.55), len: 1600, w: 24, warn: 1.1, dur: 3.2, dmg: 24, color: i % 2 ? '#00f0ff' : b.color });
+      Audio.play('telegraph');
+    }
+    return t > 4.4;
+  },
+  rain(run, b, dt, t) {
+    const m = b.mem;
+    m.n = m.n || 0;
+    const waves = b.p3 ? 4 : 3;
+    if (t >= m.n * 0.75 && m.n < waves) {
+      const P = run.player;
+      const gap = P.x + rand(-220, 220);
+      const y0 = Math.max(10, P.y - 620);
+      for (let x = P.x - 900; x <= P.x + 900; x += 74) {
+        if (Math.abs(x - gap) < 95) continue;
+        if (x < 0 || x > run.W) continue;
+        run.enemyShot(x, y0 + rand(-20, 20), Math.PI / 2, 250, { color: m.n % 2 ? '#00f0ff' : '#ff2bd6', r: 8, life: 7, len: 1 });
+      }
+      m.n++;
+      Audio.play('enemyshot');
+    }
+    return t > waves * 0.75 + 0.8;
+  },
+  twinSpiral(run, b, dt, t) {
+    const m = b.mem;
+    m.acc = (m.acc || 0) + dt;
+    m.rot = m.rot || 0;
+    while (m.acc > 0.11) {
+      m.acc -= 0.11;
+      m.rot += 0.19;
+      const arms = b.p3 ? 4 : 3;
+      for (let i = 0; i < arms; i++) {
+        run.enemyShot(b.x, b.y, m.rot + (i / arms) * TAU, 190, { color: '#ff2bd6', r: 8 });
+        run.enemyShot(b.x, b.y, -m.rot + (i / arms) * TAU + 0.3, 190, { color: '#00f0ff', r: 8 });
+      }
+      Audio.play('enemyshot');
+    }
+    return t > 3.4;
+  },
 };
 
 // ---------- Boss definitions ----------
@@ -440,6 +486,55 @@ export const BOSS_AI = {
       view.sprite(glowSprite('square', '#ffffff', b.r * 0.55, { lw: 3, fill: 0.3 }), b.x, b.y, a * 2);
       if (b.p2) view.sprite(glowSprite('hex', b.color2, b.r * 1.7, { lw: 2, fill: 0 }), b.x, b.y, -a * 0.6);
       if (b.p3) view.sprite(glowSprite('star', '#ff2b55', b.r * 2.0, { lw: 2, fill: 0 }), b.x, b.y, a * 0.4);
+    },
+  },
+
+  omega: {
+    r: 70,
+    init(run, b) {
+      b.atk1 = ['crossLaser', 'aimed', 'twinSpiral', 'summon', 'rain', 'burst'];
+      b.atk2 = ['rain', 'crossLaser', 'shards', 'twinSpiral', 'spikes', 'summon'];
+      b.atk3 = ['crossLaser', 'orbitRing', 'rain', 'twinSpiral', 'pulse', 'holes', 'walls'];
+      b.color2 = '#00f0ff';
+      b.summons = ['blinker', 'shooter', 'dasher', 'bomber'];
+    },
+    update(run, b, dt) {
+      const frac = b.hp / b.maxHp;
+      if (!b.p2 && frac < 0.75) { b.p2 = true; run.bossPhase(b, 'PHASE 2'); }
+      if (!b.p3 && frac < 0.5) { b.p3 = true; run.bossPhase(b, 'PHASE 3'); }
+      if (!b.p4 && frac < 0.25) {
+        b.p4 = true; run.bossPhase(b, 'OMEGA PROTOCOL');
+        b.atk3 = ['twinSpiral', 'crossLaser', 'rain', 'nova', 'spikes', 'crossLaser', 'summon'];
+        b.ai = 0;
+      }
+      hover(run, b, dt, b.p4 ? 300 : 380, b.p4 ? 150 : b.p2 ? 120 : 95);
+      genericUpdate(run, b, dt);
+      if (b.p4) {
+        // the core leaks a slow halo of bullets and drags you in
+        b.leak = (b.leak || 0) + dt;
+        if (b.leak > 1.6) { b.leak = 0; ring(run, b.x, b.y, 14, 150, rand(0, 1), { color: '#ffe23d', r: 7 }); }
+      }
+      if (b.p4 || b.pullBoost) {
+        const P = run.player, pull = (b.p4 ? 40 : 0) + (b.pullBoost || 0);
+        const dx = b.x - P.x, dy = b.y - P.y, d = Math.hypot(dx, dy) || 1;
+        P.ex += (dx / d) * pull; P.ey += (dy / d) * pull;
+      }
+      b.angle = (b.angle || 0) + dt * (b.p4 ? 2 : b.p3 ? 1.4 : b.p2 ? 1 : 0.7);
+    },
+    draw(run, b, view) {
+      const a = b.angle || 0;
+      const pal = ['#ff2bd6', '#00f0ff', '#ffe23d', '#3dff9e'];
+      const ph = b.p4 ? 3 : b.p3 ? 2 : b.p2 ? 1 : 0;
+      const ring1 = pal[ph], ring2 = pal[(ph + 1) % 4];
+      view.sprite(glowSprite('star', ring1, b.r * 1.6, { lw: 3, fill: 0 }), b.x, b.y, a * 0.5);
+      view.sprite(glowSprite('hex', ring2, b.r * 1.15, { lw: 3, fill: 0.08 }), b.x, b.y, -a * 0.8);
+      view.sprite(glowSprite('orb', b.flash > 0 ? '#ffffff' : b.color, b.r * 0.8, { lw: 4, fill: 0.3 }), b.x, b.y, 0);
+      view.sprite(glowSprite('diamond', '#ffffff', b.r * 0.35, { lw: 3, fill: 0.5 }), b.x, b.y, a * 2);
+      const n = 4 + ph * 2;
+      for (let i = 0; i < n; i++) {
+        const oa = a * 1.5 + (i / n) * TAU;
+        view.sprite(dotSprite(pal[i % 4], 9), b.x + Math.cos(oa) * b.r * 1.9, b.y + Math.sin(oa) * b.r * 1.9, 0);
+      }
     },
   },
 

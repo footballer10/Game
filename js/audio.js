@@ -133,6 +133,7 @@ const PROG = {
   cryo: { root: 47, bpm: 112, chords: [[0, 'm'], [3, 'M'], [10, 'M'], [8, 'M']] },
   void: { root: 42, bpm: 116, chords: [[0, 'm'], [1, 'M'], [8, 'M'], [7, 'm']] },
   mainframe: { root: 43, bpm: 128, chords: [[0, 'm'], [10, 'M'], [8, 'M'], [10, 'M']] },
+  core: { root: 41, bpm: 134, chords: [[0, 'm'], [8, 'M'], [10, 'M'], [7, 'M']] },
   boss: { root: 40, bpm: 140, chords: [[0, 'm'], [0, 'm'], [1, 'M'], [10, 'M']] },
 };
 

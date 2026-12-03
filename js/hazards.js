@@ -17,6 +17,15 @@ export class Hazards {
     }
     if (run.mode === 'bossrush') this.next = 1e9;
   }
+  fissures(n) {
+    const run = this.run, P = run.player;
+    for (let i = 0; i < n; i++) {
+      const a = rand(0, TAU);
+      const cx = P.x + rand(-250, 250), cy = P.y + rand(-200, 200);
+      const L = rand(500, 800);
+      run.addWarnLine(cx - Math.cos(a) * L / 2, cy - Math.sin(a) * L / 2, cx + Math.cos(a) * L / 2, cy + Math.sin(a) * L / 2, 46, 1.35, 22, '#ff6a1f', true);
+    }
+  }
   active() { return this.run.time >= 45 || this.run.mode === 'endless' && this.run.time >= 30; }
   update(dt) {
     const run = this.run;
@@ -25,14 +34,12 @@ export class Hazards {
     if (this.type !== 'none' && time >= this.next && run.mode !== 'bossrush') {
       if (this.type === 'fissures') {
         this.next = time + Math.max(4.5, 7.5 - time / 80);
-        const P = run.player;
-        const n = time > 150 ? 3 : 2;
-        for (let i = 0; i < n; i++) {
-          const a = rand(0, TAU);
-          const cx = P.x + rand(-250, 250), cy = P.y + rand(-200, 200);
-          const L = rand(500, 800);
-          run.addWarnLine(cx - Math.cos(a) * L / 2, cy - Math.sin(a) * L / 2, cx + Math.cos(a) * L / 2, cy + Math.sin(a) * L / 2, 46, 1.35, 22, '#ff6a1f', true);
-        }
+        this.fissures(time > 150 ? 3 : 2);
+      } else if (this.type === 'chaos') {
+        this.chaosN = (this.chaosN || 0) + 1;
+        if (this.chaosN % 3 === 0) { this.spawnWall(1); this.next = time + 9; }
+        else { this.fissures(2); this.next = time + Math.max(5, 8.5 - time / 80); }
+        if (time > 120 && !this.holes.length) this.addHole(rand(400, run.W - 400), rand(400, run.H - 400), 1e9, 0.8, true);
       } else if (this.type === 'blackholes') {
         this.next = time + 1e9;
         for (let i = 0; i < 2; i++) this.addHole(rand(300, run.W - 300), rand(300, run.H - 300), 1e9, 1, true);

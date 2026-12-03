@@ -38,6 +38,12 @@ export const ARENAS = [
     w: 2600, h: 1700, music: 'mainframe', boss: 'architect', minis: ['sentinels', 'weaver'],
     enemies: ['drone', 'swarmer', 'dasher', 'tank', 'splitter', 'shooter', 'bomber', 'shielder', 'blinker', 'orbiter', 'sniper', 'spawner'],
   },
+  {
+    id: 'core', name: 'THE CORE', desc: 'The source of the signal. Every hazard and every enemy, for one last fight.',
+    c1: '#ff2bd6', c2: '#00f0ff', bg: '#07020a', grid: '#4a1050', hazard: 'chaos', hazardName: 'Fissures, laser walls, a black hole',
+    w: 2600, h: 1700, music: 'core', boss: 'omega', minis: ['juggernaut', 'sentinels'],
+    enemies: ['drone', 'swarmer', 'blinker', 'dasher', 'shooter', 'splitter', 'orbiter', 'bomber', 'sniper', 'shielder', 'tank', 'spawner'],
+  },
 ];
 export const arenaById = (id) => ARENAS.find((a) => a.id === id) || ARENAS[0];
 
@@ -62,6 +68,7 @@ export const BOSSES = {
   crystal: { name: 'CRYSTAL MATRIX', title: 'Frozen Intelligence', color: '#9ff0ff', hp: 33000, final: true, desc: 'Shatters into shards, then reforms. Crystal spikes erupt beneath you.' },
   singularity: { name: 'SINGULARITY', title: 'The Hungry Dark', color: '#c04bff', hp: 35000, final: true, desc: 'Bends gravity itself. Rings of bullets orbit its core.' },
   architect: { name: 'THE ARCHITECT', title: 'Creator of the Grid', color: '#39ff88', hp: 42000, final: true, desc: 'Three phases. Remixes the attacks of every other boss.' },
+  omega: { name: 'OMEGA', title: 'The Core Awakens', color: '#ff2bd6', hp: 46000, final: true, desc: 'Four phases. Cross lasers, bullet rain and twin spirals. The true final boss.' },
   juggernaut: { name: 'JUGGERNAUT', title: 'Mini-boss', color: '#ffae00', hp: 2700, final: false, desc: 'Charges in straight lines. Dodge it, then punish while it is dazed.' },
   carrier: { name: 'CARRIER', title: 'Mini-boss', color: '#ff3df2', hp: 3000, final: false, desc: 'A drone mothership that also fires slow homing orbs.' },
   weaver: { name: 'WEAVER', title: 'Mini-boss', color: '#c8ff3d', hp: 2900, final: false, desc: 'Spins webs of laser between its nodes.' },
@@ -156,6 +163,7 @@ export const ACHIEVEMENTS = [
   { id: 'beat_cryo', name: 'Cold Blooded', desc: 'Beat the Cryo Vault.', reward: 150, check: (s) => beat(s, 'cryo') },
   { id: 'beat_void', name: 'Void Walker', desc: 'Beat the Void Nebula. Unlocks GRAVITON.', reward: 200, check: (s) => beat(s, 'void') },
   { id: 'beat_mainframe', name: 'System Override', desc: 'Beat The Mainframe.', reward: 300, check: (s) => beat(s, 'mainframe') },
+  { id: 'beat_core', name: 'Core Breaker', desc: 'Beat THE CORE and destroy OMEGA.', reward: 500, check: (s) => beat(s, 'core') },
   { id: 'win_hard', name: 'Hardened', desc: 'Win a run on Hard.', reward: 200, check: (s) => Object.values(s.beaten).some((b) => b.hard) },
   { id: 'win_nightmare', name: 'Nightmare Fuel', desc: 'Win a run on Nightmare. Unlocks GLITCH.', reward: 500, check: (s) => Object.values(s.beaten).some((b) => b.nightmare) },
   { id: 'all_nightmare', name: 'Living Nightmare', desc: 'Beat every arena on Nightmare.', reward: 2000, check: (s) => ['grid', 'rift', 'cryo', 'void', 'mainframe'].every((a) => beat(s, a, 'nightmare')) },
