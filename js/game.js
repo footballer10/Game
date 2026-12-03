@@ -708,10 +708,15 @@ export class Run {
   openChest(big) {
     const P = this.player;
     const n = big ? 3 : (Math.random() < 0.15 * (1 + P.st.luck) ? 3 : 1);
-    const items = [];
+    const items = [], used = new Set();
+    // each item in one chest is a different upgrade (evolutions first, then weapon/passive levels, then modules)
+    const rank = (o) => (o.type === 'evo' ? 0 : o.type === 'mod' ? 2 : o.type === 'heal' || o.type === 'shards' ? 3 : 1);
     for (let i = 0; i < n; i++) {
-      const offers = buildOffers(this, 3, this.offerRng, PASSIVES, { ownedOnly: true });
-      const pick1 = offers.find((o) => o.type === 'evo') || offers.find((o) => o.type !== 'heal' && o.type !== 'shards' && o.type !== 'mod') || offers.find((o) => o.type === 'mod') || offers[0];
+      const offers = buildOffers(this, 8, this.offerRng, PASSIVES, { ownedOnly: true })
+        .filter((o) => !used.has(o.type + ':' + o.id)).sort((x, y) => rank(x) - rank(y));
+      const pick1 = offers[0];
+      if (!pick1) break;
+      used.add(pick1.type + ':' + pick1.id);
       this.applyOffer(pick1);
       items.push(pick1);
     }
