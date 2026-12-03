@@ -1,0 +1,255 @@
+// Entry point: game loop, app state, menu backdrop, end-of-run processing.
+import { Save } from './save.js';
+import { Input } from './input.js';
+import { Audio } from './audio.js';
+import { Run } from './game.js';
+import { drawHUD } from './hud.js';
+import { UI } from './ui.js';
+import { WarpGrid, View, Particles, glowSprite } from './fx.js';
+import { ACHIEVEMENTS, SHIPS, ENEMIES, BOSSES, PASSIVES, MODIFIERS, arenaById } from './data.js';
+import { WEAPONS } from './weapons.js';
+import { boardKey } from './leaderboard.js';
+import { TAU, rand, pick } from './util.js';
+
+Save.load();
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d', { alpha: false });
+let dpr = 1, cw = 0, ch = 0;
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  cw = Math.floor(window.innerWidth * dpr); ch = Math.floor(window.innerHeight * dpr);
+  canvas.width = cw; canvas.height = ch;
+}
+window.addEventListener('resize', resize);
+resize();
+Input.init(canvas);
+
+// ---------- Menu backdrop ("attract mode") ----------
+class Attract {
+  constructor() { this.reset(); }
+  reset() {
+    this.W = 2400; this.H = 1500;
+    this.grid = new WarpGrid(this.W, this.H, 64);
+    this.parts = new Particles();
+    this.view = null;
+    this.t = 0;
+    this.shapes = [];
+    const types = Object.keys(ENEMIES);
+    for (let i = 0; i < 40; i++) {
+      const d = ENEMIES[pick(types)];
+      this.shapes.push({ x: rand(0, this.W), y: rand(0, this.H), vx: rand(-40, 40), vy: rand(-40, 40), a: rand(0, TAU), va: rand(-1, 1), d });
+    }
+    this.boom = 1;
+  }
+  frame(dt) {
+    this.t += dt;
+    this.boom -= dt;
+    if (this.boom <= 0) {
+      this.boom = rand(0.6, 1.6);
+      const x = rand(300, this.W - 300), y = rand(200, this.H - 200);
+      this.grid.impulse(x, y, rand(600, 1400), rand(200, 400));
+      this.parts.burst(x, y, pick(['#00f0ff', '#ff2bd6', '#ffe23d', '#3dff9e']), 24, 400, 0.8, 4);
+    }
+    for (const s of this.shapes) {
+      s.x += s.vx * dt; s.y += s.vy * dt; s.a += s.va * dt;
+      if (s.x < 0 || s.x > this.W) s.vx *= -1;
+      if (s.y < 0 || s.y > this.H) s.vy *= -1;
+    }
+    this.grid.update(dt);
+    this.parts.update(dt);
+    if (!this.view) this.view = new View(ctx);
+    const z = Math.max(cw / (this.W - 200), ch / (this.H - 200));
+    const cx = this.W / 2 + Math.sin(this.t * 0.07) * 80, cy = this.H / 2 + Math.cos(this.t * 0.05) * 50;
+    this.view.ctx = ctx;
+    this.view.set(cx, cy, z, cw, ch);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = '#04040d'; ctx.fillRect(0, 0, cw, ch);
+    ctx.globalCompositeOperation = 'lighter';
+    this.grid.draw(this.view, '#14306a', '#ff2bd6', 0);
+    ctx.globalAlpha = 0.55;
+    for (const s of this.shapes) this.view.sprite(glowSprite(s.d.shape, s.d.color, s.d.r), s.x, s.y, s.a);
+    ctx.globalAlpha = 1;
+    this.parts.draw(this.view);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const g = ctx.createRadialGradient(cw / 2, ch / 2, Math.min(cw, ch) * 0.2, cw / 2, ch / 2, Math.max(cw, ch) * 0.75);
+    g.addColorStop(0, 'rgba(4,4,13,0)'); g.addColorStop(1, 'rgba(4,4,13,0.85)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, cw, ch);
+  }
+}
+const attract = new Attract();
+
+// ---------- App ----------
+const App = {
+  run: null,
+  lastOpts: null,
+  startRun(opts) {
+    Audio.resume();
+    UI.clear();
+    this.lastOpts = opts;
+    const run = new Run(opts, {
+      onLevelUp: (offers) => UI.levelUp(offers),
+      onChest: (items) => UI.chest(items),
+      onEnd: (summary) => this.onEnd(summary),
+    });
+    if (opts.mod) run.modName = (MODIFIERS.find((m) => m.id === opts.mod) || {}).name;
+    run.tutorial = !Save.data.seenTutorial;
+    this.run = run;
+    document.body.classList.add('in-run');
+  },
+  retry() { if (this.lastOpts) this.startRun(this.lastOpts); },
+  pause() {
+    const r = this.run;
+    if (!r || r.state !== 'play') return;
+    r.state = 'paused';
+    Audio.muffle(true);
+    document.body.classList.remove('in-run');
+    UI.pause();
+  },
+  resume() {
+    const r = this.run;
+    if (!r || r.state !== 'paused') return;
+    UI.clear();
+    r.state = 'play';
+    r.player.invuln = Math.max(r.player.invuln, 0.4);
+    Audio.muffle(false);
+    Audio.applySettings();
+    document.body.classList.add('in-run');
+  },
+  abandon() {
+    const r = this.run;
+    if (!r) return;
+    UI.clear();
+    r.reason = 'abandoned';
+    r.finish();
+  },
+  toMenu() {
+    this.run = null;
+    document.body.classList.remove('in-run');
+    Audio.muffle(false);
+    Audio.music('menu');
+  },
+  checkAchievements(r) {
+    const s = Save.data;
+    const fresh = [];
+    for (const a of ACHIEVEMENTS) {
+      if (s.achievements[a.id]) continue;
+      let ok = false;
+      try { ok = a.check(s, r); } catch (e) { ok = false; }
+      if (ok) {
+        s.achievements[a.id] = Date.now();
+        s.shards += a.reward; s.totalShards += a.reward;
+        fresh.push(a);
+      }
+    }
+    const ships = [];
+    for (const sh of SHIPS) {
+      if (sh.unlock.type === 'ach' && !s.ships[sh.id] && s.achievements[sh.unlock.id]) { s.ships[sh.id] = true; ships.push(sh); }
+    }
+    // a second pass catches awards that depend on the first (e.g. Collector)
+    if (fresh.length) for (const a of ACHIEVEMENTS) {
+      if (s.achievements[a.id]) continue;
+      try { if (a.check(s, r)) { s.achievements[a.id] = Date.now(); s.shards += a.reward; s.totalShards += a.reward; fresh.push(a); } } catch { /* ignore */ }
+    }
+    Save.save();
+    if (!r) {
+      for (const a of fresh) UI.toast('AWARD EARNED', `${a.name} (+◆${a.reward})`);
+      for (const sh of ships) UI.toast('SHIP UNLOCKED', sh.name);
+    }
+    return { fresh, ships };
+  },
+  onEnd(r) {
+    const s = Save.data, st = s.stats;
+    document.body.classList.remove('in-run');
+    st.runs++;
+    st.kills += r.kills;
+    st.timePlayed += r.time;
+    st.bossKills += r.bossesKilled;
+    st.eliteKills += r.eliteKills;
+    st.damageDealt += r.damage;
+    st.shipRuns[r.ship] = (st.shipRuns[r.ship] || 0) + 1;
+    st.bestCombo = Math.max(st.bestCombo, r.maxCombo);
+    if (r.won) {
+      st.wins++;
+      st.shipWins[r.ship] = (st.shipWins[r.ship] || 0) + 1;
+      if (r.mode === 'main' || r.mode === 'daily') {
+        (s.beaten[r.arena] || (s.beaten[r.arena] = {}))[r.difficulty] = true;
+      }
+      if (r.mode === 'bossrush') st.bossRushDone = true;
+    }
+    if (r.mode === 'endless') st.endlessBest = Math.max(st.endlessBest || 0, r.time);
+    if (r.mode === 'daily') s.dailyDone[r.daily] = Math.max(s.dailyDone[r.daily] || 0, r.score);
+    const key = boardKey(r.mode, r.arena, r.difficulty, r.daily);
+    r.prevBest = s.best[key] || 0;
+    r.newBest = r.score > r.prevBest;
+    if (r.newBest) s.best[key] = r.score;
+    s.shards += r.shards; s.totalShards += r.shards;
+    s.history.unshift({ at: Date.now(), mode: r.mode, arena: r.arena, ship: r.ship, difficulty: r.difficulty, won: r.won, time: r.time, score: r.score, kills: r.kills });
+    s.history.length = Math.min(s.history.length, 30);
+    s.seenTutorial = true;
+    // discovered codex names
+    r.discoveredNames = r.discovered.map((k) => {
+      const [kind, id] = k.split(':');
+      if (kind === 'weapons') return WEAPONS[id] && WEAPONS[id].name;
+      if (kind === 'evolutions') return WEAPONS[id] && WEAPONS[id].evo.name;
+      if (kind === 'passives') return PASSIVES[id] && PASSIVES[id].name;
+      if (kind === 'enemies') return ENEMIES[id] && ENEMIES[id].name;
+      if (kind === 'bosses') return BOSSES[id] && BOSSES[id].name;
+      return null;
+    }).filter(Boolean);
+    const { fresh, ships } = this.checkAchievements(r);
+    Save.save();
+    if (r.won) Audio.music('menu'); else setTimeout(() => { if (!this.run || this.run.state === 'ended') Audio.music('menu'); }, 1200);
+    if (!r.won && r.reason !== 'abandoned') Audio.play('defeat');
+    UI.results(r, fresh, ships);
+  },
+};
+UI.init(App);
+window.__app = App; // handy for debugging
+
+// Auto-pause when the tab loses focus
+document.addEventListener('visibilitychange', () => { if (document.hidden) App.pause(); });
+window.addEventListener('blur', () => App.pause());
+
+// Resume audio on first interaction
+const unlockAudio = () => { Audio.resume(); Audio.applySettings(); };
+window.addEventListener('pointerdown', unlockAudio);
+window.addEventListener('keydown', unlockAudio);
+
+// ---------- Main loop ----------
+let last = performance.now();
+let fps = 60, fpsAcc = 0, fpsN = 0;
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  fpsAcc += dt; fpsN++;
+  if (fpsAcc >= 0.5) { fps = Math.round(fpsN / fpsAcc); fpsAcc = 0; fpsN = 0; }
+  Input.pollPad();
+  if (Input.hit('KeyM')) { Save.data.settings.muted = !Save.data.settings.muted; Audio.applySettings(); Save.save(); UI.toast('AUDIO', Save.data.settings.muted ? 'Muted' : 'Unmuted'); }
+  const run = App.run;
+  if (run) {
+    if ((Input.hit('Escape') || Input.hit('KeyP') || Input.pad.pause) && run.state === 'play') App.pause();
+    else if (Input.pad.pause && run.state === 'paused') App.resume();
+    run.update(dt);
+    run.render(ctx, cw, ch, dpr);
+    if (run.state !== 'ended') drawHUD(run, ctx, cw, ch, dpr, fps);
+  } else {
+    attract.frame(dt);
+  }
+  UI.padNav();
+  Input.endFrame();
+  requestAnimationFrame(frame);
+}
+
+// Boot
+function boot() {
+  const b = document.getElementById('boot');
+  b.classList.add('hide');
+  setTimeout(() => b.remove(), 600);
+  UI.title();
+  requestAnimationFrame(frame);
+}
+if (document.fonts && document.fonts.ready) {
+  Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1500))]).then(boot);
+} else boot();

@@ -1,0 +1,717 @@
+// DOM-based menus and overlays.
+import { ARENAS, SHIPS, DIFFICULTIES, DIFF_ORDER, PASSIVES, ENEMIES, BOSSES, LAB, labCost, ACHIEVEMENTS, MODIFIERS, TIPS, shipById, arenaById } from './data.js';
+import { WEAPONS, WEAPON_IDS } from './weapons.js';
+import { Save } from './save.js';
+import { Audio } from './audio.js';
+import { Input } from './input.js';
+import { Leaderboard, boardKey } from './leaderboard.js';
+import { glowSprite, iconURL } from './fx.js';
+import { fmtTime, fmtTimeMs, fmtNum, escapeHtml, todayKey, pick } from './util.js';
+
+const root = () => document.getElementById('ui');
+let App = null;
+let keyHandler = null;
+let cardFocus = -1;
+
+// ---------- image helpers ----------
+const imgCache = new Map();
+function spriteURL(shape, color, r, size = 96, rot = -Math.PI / 2, opts) {
+  const key = `${shape}|${color}|${r}|${size}|${rot}`;
+  if (imgCache.has(key)) return imgCache.get(key);
+  const spr = glowSprite(shape, color, r, opts);
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d');
+  g.translate(size / 2, size / 2); g.rotate(rot);
+  const s = Math.min(1, size / spr.width);
+  g.scale(s, s);
+  g.drawImage(spr, -spr.width / 2, -spr.height / 2);
+  const url = c.toDataURL();
+  imgCache.set(key, url);
+  return url;
+}
+const shipImg = (s, size = 96) => spriteURL('ship_' + s.id, s.color, 22, size);
+const wIcon = (id, evo) => iconURL('w', id, evo ? '#ffe23d' : WEAPONS[id].color);
+const pIcon = (id) => iconURL('p', id, PASSIVES[id].color);
+const enemyImg = (id) => spriteURL(ENEMIES[id].shape, ENEMIES[id].color, 18, 72, 0);
+const BOSS_SHAPE = { overseer: 'orb', hydra: 'diamond', crystal: 'diamond', singularity: 'ring', architect: 'square', juggernaut: 'hex', carrier: 'bigsquare', weaver: 'star', sentinels: 'oct' };
+const bossImg = (id) => spriteURL(BOSS_SHAPE[id], BOSSES[id].color, 22, 72, 0);
+
+function set(html) {
+  root().innerHTML = html;
+  cardFocus = -1;
+  // hover sounds
+  root().querySelectorAll('.btn, .card, .ship-card, .arena-card, .tab, .diff-btn').forEach((el) => el.addEventListener('mouseenter', () => Audio.play('hover')));
+}
+function on(sel, ev, fn) { root().querySelectorAll(sel).forEach((el) => el.addEventListener(ev, (e) => fn(e, el))); }
+function click(sel, fn) { on(sel, 'click', (e, el) => { Audio.resume(); fn(e, el); }); }
+function setKeys(fn) { keyHandler = fn; }
+window.addEventListener('keydown', (e) => {
+  if (e.target && e.target.tagName === 'INPUT') { if (e.key === 'Enter' && keyHandler) keyHandler(e); return; }
+  if (keyHandler && keyHandler(e)) e.preventDefault();
+});
+const topbar = (title, back = true) => `<div class="topbar">${back ? '<button class="btn small back" data-back>◄ BACK</button>' : '<span></span>'}<h2>${title}</h2><span class="shards">${fmtNum(Save.data.shards)}</span></div>`;
+function backTo(fn) { click('[data-back]', () => { Audio.play('back'); fn(); }); setKeys((e) => { if (e.key === 'Escape') { Audio.play('back'); fn(); return true; } }); }
+
+// ---------- unlock helpers ----------
+export const Unlocks = {
+  arena(i) { return i === 0 || !!Save.data.beaten[ARENAS[i - 1].id]; },
+  diff(d) {
+    const b = Save.data.beaten;
+    if (d === 'normal') return true;
+    if (d === 'hard') return Object.values(b).some((x) => x.normal || x.hard || x.nightmare);
+    return Object.values(b).some((x) => x.hard || x.nightmare);
+  },
+  mode(m) {
+    if (m === 'endless') return Save.data.stats.wins >= 1;
+    if (m === 'bossrush') return Object.keys(Save.data.beaten).length >= 2;
+    return true;
+  },
+  ship(s) { return !!Save.data.ships[s.id]; },
+};
+const modeLockMsg = { endless: 'Win any run to unlock Endless.', bossrush: 'Beat 2 arenas to unlock Boss Rush.' };
+const diffLockMsg = { hard: 'Win a run on Normal to unlock.', nightmare: 'Win a run on Hard to unlock.' };
+
+export function dailyConfig() {
+  const date = todayKey();
+  let h = 2166136261;
+  const str = 'neon-daily-' + date;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  let s = h >>> 0;
+  const rnd = () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const arena = ARENAS[Math.floor(rnd() * ARENAS.length)].id;
+  const ship = SHIPS[Math.floor(rnd() * SHIPS.length)].id;
+  const difficulty = rnd() < 0.3 ? 'hard' : 'normal';
+  const mod = MODIFIERS[Math.floor(rnd() * MODIFIERS.length)].id;
+  const seed = Math.floor(rnd() * 2 ** 31);
+  return { date, arena, ship, difficulty, mod, seed };
+}
+
+// =====================================================================
+export const UI = {
+  init(app) { App = app; },
+  clear() { set(''); setKeys(null); },
+  toast(title, text) {
+    const t = document.createElement('div');
+    t.className = 'toast';
+    t.innerHTML = `<b>${escapeHtml(title)}</b><span>${escapeHtml(text)}</span>`;
+    document.getElementById('toasts').appendChild(t);
+    setTimeout(() => t.remove(), 4200);
+  },
+
+  // ---------------- Title ----------------
+  title() {
+    Audio.music('menu');
+    const s = Save.data;
+    const newAch = false;
+    set(`<div class="screen">
+      <div class="title-shards shards">${fmtNum(s.shards)}</div>
+      <div class="title-wrap">
+        <div class="logo"><div class="l1"><span class="glitch">NEON</span></div><div class="l2">ONSLAUGHT</div></div>
+        <div class="tagline">Survive 5 minutes. Destroy the core.</div>
+        <div class="menu">
+          <button class="btn primary" data-go="setup">▶ PLAY</button>
+          <button class="btn gold" data-go="daily">★ DAILY CHALLENGE ${s.dailyDone[todayKey()] === undefined ? '<span class="badge-new">NEW</span>' : ''}</button>
+          <div class="row"><button class="btn" data-go="hangar">HANGAR</button><button class="btn" data-go="lab">LAB</button></div>
+          <div class="row"><button class="btn" data-go="leaderboards">SCORES</button><button class="btn" data-go="achievements">AWARDS</button></div>
+          <div class="row"><button class="btn" data-go="codex">CODEX</button><button class="btn" data-go="stats">STATS</button></div>
+          <button class="btn" data-go="settings">SETTINGS</button>
+        </div>
+      </div>
+      <div class="title-foot">
+        <span><span class="kbd">WASD</span>/<span class="kbd">ARROWS</span> move · <span class="kbd">MOUSE</span> aim · <span class="kbd">HOLD LMB</span> focus · <span class="kbd">SPACE</span> dash · <span class="kbd">RMB</span>/<span class="kbd">E</span> ultimate · <span class="kbd">ESC</span> pause</span>
+        <span>Tip: ${escapeHtml(pick(TIPS))}</span>
+      </div>
+    </div>`);
+    click('[data-go]', (e, el) => { Audio.play('select'); UI[el.dataset.go](); });
+    setKeys((e) => { if (e.key === 'Enter') { Audio.resume(); UI.setup(); return true; } });
+  },
+
+  // ---------------- Run setup ----------------
+  setup(mode) {
+    const s = Save.data;
+    const sel = UI._sel || (UI._sel = { mode: 'main', arena: s.lastArena, ship: s.lastShip, diff: s.lastDifficulty });
+    if (mode) sel.mode = mode;
+    if (!Unlocks.mode(sel.mode)) sel.mode = 'main';
+    const ai = ARENAS.findIndex((a) => a.id === sel.arena);
+    if (ai < 0 || !Unlocks.arena(ai)) sel.arena = 'grid';
+    if (!Unlocks.ship(shipById(sel.ship))) sel.ship = 'vanguard';
+    if (!Unlocks.diff(sel.diff)) sel.diff = 'normal';
+    const render = () => {
+      const ship = shipById(sel.ship);
+      const unlocked = Unlocks.ship(ship);
+      const arena = arenaById(sel.arena);
+      const wid = ship.weapon;
+      const modes = [['main', 'MAIN RUN'], ['endless', 'ENDLESS'], ['bossrush', 'BOSS RUSH']];
+      set(`<div class="screen dim">
+        ${topbar('LAUNCH BAY')}
+        <div class="setup">
+          <div class="col">
+            <div class="panel"><h3>MODE</h3>
+              <div class="tabs">${modes.map(([m, n]) => `<button class="tab ${sel.mode === m ? 'active' : ''}" data-mode="${m}" ${Unlocks.mode(m) ? '' : 'disabled'} title="${modeLockMsg[m] || ''}">${n}${Unlocks.mode(m) ? '' : ' 🔒'}</button>`).join('')}</div>
+              <div class="hint mt">${sel.mode === 'main' ? 'Survive 5:00. Two mini-bosses, then the final boss at 4:00.' : sel.mode === 'endless' ? 'No timer. A boss every 2 minutes. How long can you last?' : 'All five final bosses back to back. Fastest time wins. You start with 12 upgrades, and get 4 more after each boss.'}</div>
+            </div>
+            <div class="panel col" style="flex:1;overflow-y:auto"><h3>ARENA</h3>
+              ${ARENAS.map((a, i) => {
+                const ok = Unlocks.arena(i);
+                const b = s.beaten[a.id] || {};
+                return `<div class="arena-card ${sel.arena === a.id ? 'sel' : ''} ${ok ? '' : 'locked'}" data-arena="${a.id}" style="--ac1:${a.c1}">
+                  <div class="medals">${DIFF_ORDER.map((d) => `<i class="medal ${d} ${b[d] ? 'on' : ''}" title="${d}"></i>`).join('')}</div>
+                  <div class="an">${ok ? a.name : '??? ' + a.name.replace(/./g, (c) => (c === ' ' ? ' ' : '·')).slice(0, 8)}</div>
+                  <div class="ad">${ok ? escapeHtml(a.desc) : 'Beat ' + ARENAS[i - 1].name + ' to unlock.'}</div>
+                  ${ok ? `<div class="ad" style="margin-top:4px">Hazard: ${a.hazardName} · Boss: ${BOSSES[a.boss].name}</div>` : ''}
+                </div>`;
+              }).join('')}
+            </div>
+          </div>
+          <div class="panel col" style="min-height:0"><h3>SELECT SHIP</h3>
+            <div class="ship-grid">${SHIPS.map((sh) => {
+              const ok = Unlocks.ship(sh);
+              return `<div class="ship-card ${sel.ship === sh.id ? 'sel' : ''} ${ok ? '' : 'locked'}" data-ship="${sh.id}" style="--sc:${sh.color}">
+                ${ok ? '' : '<span class="lock">🔒</span>'}<img src="${shipImg(sh)}" alt=""><div class="sn" style="color:${ok ? sh.color : ''}">${sh.name}</div></div>`;
+            }).join('')}</div>
+            <div class="hint mt">Unlock more ships in the HANGAR with Shards, or by earning awards.</div>
+          </div>
+          <div class="panel col detail" style="--sc:${ship.color}">
+            <div class="flex"><img src="${shipImg(ship, 72)}" style="width:72px;height:72px"><div><div class="dn" style="color:${ship.color};text-shadow:0 0 14px ${ship.color}">${ship.name}</div><div class="hint">${escapeHtml(ship.perk)}</div></div></div>
+            <div class="dd">${escapeHtml(ship.desc)}</div>
+            <div class="statrow"><span>HULL</span><div class="statbar"><i style="width:${ship.stats.hp / 1.65}%"></i></div><b>${ship.stats.hp}</b></div>
+            <div class="statrow"><span>SPEED</span><div class="statbar"><i style="width:${ship.stats.speed / 3.3}%"></i></div><b>${ship.stats.speed}</b></div>
+            <div class="kv">${wid === 'random' ? '<div style="width:34px;height:34px;display:grid;place-items:center;font-size:24px">?</div>' : `<img src="${wIcon(wid)}">`}<div><b>${wid === 'random' ? 'RANDOM WEAPON' : WEAPONS[wid].name.toUpperCase()}</b><span>${wid === 'random' ? 'A different starting weapon every run.' : escapeHtml(WEAPONS[wid].desc)}</span></div></div>
+            <div class="kv"><div style="width:34px;height:34px;display:grid;place-items:center;font-size:22px;color:var(--gold)">✦</div><div><b style="color:var(--gold)">ULT: ${ship.ult.name}</b><span>${escapeHtml(ship.ult.desc)}</span></div></div>
+            <h3 class="mt">DIFFICULTY</h3>
+            <div class="diff-row">${DIFF_ORDER.map((d) => `<button class="diff-btn ${sel.diff === d ? 'sel' : ''}" style="--dc:${DIFFICULTIES[d].color}" data-diff="${d}" ${Unlocks.diff(d) ? '' : 'disabled'}>${DIFFICULTIES[d].name}${Unlocks.diff(d) ? '' : ' 🔒'}</button>`).join('')}</div>
+            <div class="diff-desc">${escapeHtml(DIFFICULTIES[sel.diff].desc)} ${DIFF_ORDER.filter((d) => !Unlocks.diff(d)).map((d) => `<div class="lockmsg">${DIFFICULTIES[d].name}: ${diffLockMsg[d]}</div>`).join('')}</div>
+            <div class="launch">
+              ${unlocked ? `<button class="btn primary" data-launch>LAUNCH ►</button><div class="hint mt" style="text-align:center">Best: ${fmtNum(s.best[boardKey(sel.mode, sel.arena, sel.diff)] || 0)} · <span class="kbd">ENTER</span> to launch</div>` : `<div class="lockmsg">Locked. ${ship.unlock.type === 'shards' ? `Unlock in the Hangar for ◆ ${ship.unlock.cost}.` : 'Unlock by earning: ' + escapeHtml((ACHIEVEMENTS.find((a) => a.id === ship.unlock.id) || {}).name || '')}</div><button class="btn gold mt" data-go-hangar>GO TO HANGAR</button>`}
+            </div>
+          </div>
+        </div>
+      </div>`);
+      backTo(() => UI.title());
+      click('[data-mode]', (e, el) => { if (el.disabled) return; sel.mode = el.dataset.mode; Audio.play('select'); render(); });
+      click('[data-arena]', (e, el) => { const i = ARENAS.findIndex((a) => a.id === el.dataset.arena); if (!Unlocks.arena(i)) return; sel.arena = el.dataset.arena; Audio.play('select'); render(); });
+      click('[data-ship]', (e, el) => { sel.ship = el.dataset.ship; Audio.play('select'); render(); });
+      click('[data-diff]', (e, el) => { sel.diff = el.dataset.diff; Audio.play('select'); render(); });
+      click('[data-go-hangar]', () => UI.hangar(sel.ship));
+      const launch = () => {
+        if (!Unlocks.ship(shipById(sel.ship))) return;
+        s.lastShip = sel.ship; s.lastArena = sel.arena; s.lastDifficulty = sel.diff; Save.save();
+        App.startRun({ mode: sel.mode, arena: sel.arena, ship: sel.ship, difficulty: sel.diff });
+      };
+      click('[data-launch]', launch);
+      setKeys((e) => { if (e.key === 'Escape') { Audio.play('back'); UI.title(); return true; } if (e.key === 'Enter') { launch(); return true; } });
+    };
+    render();
+  },
+
+  // ---------------- Daily ----------------
+  daily() {
+    const d = dailyConfig();
+    const ship = shipById(d.ship), arena = arenaById(d.arena), mod = MODIFIERS.find((m) => m.id === d.mod);
+    const best = Save.data.dailyDone[d.date];
+    set(`<div class="screen dim">
+      ${topbar('DAILY CHALLENGE')}
+      <div class="daily">
+        <div class="panel">
+          <h3>${d.date} · SAME RUN FOR EVERYONE</h3>
+          <div class="mod">${mod.name}</div>
+          <div class="muted" style="font-size:17px;margin:4px 0 16px">${escapeHtml(mod.desc)}</div>
+          <div class="kv"><img src="${shipImg(ship, 64)}" style="width:52px;height:52px"><div><b style="color:${ship.color}">SHIP: ${ship.name}</b><span>${escapeHtml(ship.perk)} You can fly it even if it is locked.</span></div></div>
+          <div class="kv"><div style="width:52px;height:52px;border:2px solid ${arena.c1};box-shadow:0 0 10px ${arena.c1}"></div><div><b style="color:${arena.c1}">ARENA: ${arena.name}</b><span>${escapeHtml(arena.desc)}</span></div></div>
+          <div class="kv"><div style="width:52px;height:52px;display:grid;place-items:center;font-family:var(--head);font-size:22px;font-weight:900;border:2px solid ${DIFFICULTIES[d.difficulty].color};border-radius:50%;color:${DIFFICULTIES[d.difficulty].color};box-shadow:0 0 10px ${DIFFICULTIES[d.difficulty].color}">${d.difficulty === 'nightmare' ? 'III' : d.difficulty === 'hard' ? 'II' : 'I'}</div><div><b style="color:${DIFFICULTIES[d.difficulty].color}">${DIFFICULTIES[d.difficulty].name}</b><span>Daily runs earn ×1.5 Shards. Upgrade offers are the same for every player.</span></div></div>
+          <div class="mt">${best !== undefined ? `Your best today: <b class="gold">${fmtNum(best)}</b>` : '<span class="gold">You have not played today\'s challenge yet.</span>'}</div>
+          <button class="btn primary mt" data-play style="width:100%">PLAY DAILY ►</button>
+        </div>
+        <div class="panel" style="min-height:400px"><h3>TODAY'S LEADERBOARD <span class="lb-status" id="lbs"></span></h3><div id="lbt"><div class="empty">Loading…</div></div></div>
+      </div>
+    </div>`);
+    backTo(() => UI.title());
+    click('[data-play]', () => App.startRun({ mode: 'daily', arena: d.arena, ship: d.ship, difficulty: d.difficulty, mod: d.mod, seed: d.seed, daily: d.date }));
+    UI.loadBoard(boardKey('daily', null, null, d.date), document.getElementById('lbt'), document.getElementById('lbs'), 15);
+  },
+
+  async loadBoard(key, el, statusEl, limit = 50, highlightId) {
+    const res = await Leaderboard.fetch(key, limit);
+    if (!el.isConnected) return;
+    if (statusEl) {
+      statusEl.className = 'lb-status ' + (res.online ? 'on' : 'off');
+      statusEl.textContent = res.online ? 'ONLINE' : Leaderboard.online ? 'OFFLINE (could not reach server)' : 'THIS DEVICE ONLY';
+    }
+    if (!res.entries.length) { el.innerHTML = '<div class="empty">No scores yet. Be the first!</div>'; return; }
+    const isRush = key.startsWith('bossrush');
+    const myName = (Save.data.name || '').toLowerCase();
+    el.innerHTML = `<table class="lb"><tr><th>#</th><th>PILOT</th><th>SHIP</th><th>${isRush ? 'TIME' : 'LEVEL'}</th><th style="text-align:right">${isRush ? 'SCORE' : 'SCORE'}</th></tr>
+      ${res.entries.slice(0, limit).map((e, i) => {
+        const sh = SHIPS.find((s) => s.id === e.ship);
+        const me = (highlightId && e.id === highlightId) || (e.mine) || (myName && String(e.name).toLowerCase() === myName);
+        return `<tr class="${me ? 'me' : ''}"><td class="rank">${i + 1}</td><td class="nm">${escapeHtml(e.name)}${e.won ? ' <span class="gold" title="Victory">★</span>' : ''}</td><td style="color:${sh ? sh.color : '#fff'}">${sh ? sh.name : '?'}</td><td>${isRush ? fmtTimeMs(e.time || 0) : 'LV ' + (e.level || '?')}</td><td class="sc">${fmtNum(e.score)}</td></tr>`;
+      }).join('')}</table>`;
+  },
+
+  // ---------------- Hangar ----------------
+  hangar(focusId) {
+    let cur = focusId || Save.data.lastShip;
+    const render = () => {
+      const s = Save.data;
+      const ship = shipById(cur);
+      const ok = Unlocks.ship(ship);
+      const u = ship.unlock;
+      const ach = u.type === 'ach' ? ACHIEVEMENTS.find((a) => a.id === u.id) : null;
+      set(`<div class="screen dim">
+        ${topbar('HANGAR')}
+        <div class="setup" style="grid-template-columns: 1fr 380px">
+          <div class="panel col" style="min-height:0"><h3>SHIPS · ${SHIPS.filter((x) => Unlocks.ship(x)).length} / ${SHIPS.length} UNLOCKED</h3>
+            <div class="ship-grid">${SHIPS.map((sh) => {
+              const o = Unlocks.ship(sh);
+              return `<div class="ship-card ${cur === sh.id ? 'sel' : ''} ${o ? '' : 'locked'}" data-ship="${sh.id}" style="--sc:${sh.color}">
+                ${o ? '' : `<span class="lock">${sh.unlock.type === 'shards' ? '◆' + sh.unlock.cost : '🔒'}</span>`}<img src="${shipImg(sh)}"><div class="sn" style="color:${o ? sh.color : ''}">${sh.name}</div>
+                <div class="hint">${s.stats.shipWins[sh.id] ? s.stats.shipWins[sh.id] + ' wins' : (s.stats.shipRuns[sh.id] || 0) + ' runs'}</div></div>`;
+            }).join('')}</div>
+          </div>
+          <div class="panel col detail" style="--sc:${ship.color}">
+            <img src="${shipImg(ship, 160)}" style="width:160px;height:160px;margin:0 auto">
+            <div class="dn" style="color:${ship.color};text-shadow:0 0 14px ${ship.color};text-align:center">${ship.name}</div>
+            <div class="dd" style="text-align:center">${escapeHtml(ship.desc)}</div>
+            <div class="statrow"><span>HULL</span><div class="statbar"><i style="width:${ship.stats.hp / 1.65}%"></i></div><b>${ship.stats.hp}</b></div>
+            <div class="statrow"><span>SPEED</span><div class="statbar"><i style="width:${ship.stats.speed / 3.3}%"></i></div><b>${ship.stats.speed}</b></div>
+            <div class="hint">${escapeHtml(ship.perk)}</div>
+            <div class="kv">${ship.weapon === 'random' ? '<b style="width:34px;text-align:center;font-size:22px">?</b>' : `<img src="${wIcon(ship.weapon)}">`}<div><b>${ship.weapon === 'random' ? 'RANDOM' : WEAPONS[ship.weapon].name.toUpperCase()}</b><span>${ship.weapon === 'random' ? 'Random each run.' : escapeHtml(WEAPONS[ship.weapon].desc)}</span></div></div>
+            <div class="kv"><b style="width:34px;text-align:center;font-size:22px;color:var(--gold)">✦</b><div><b style="color:var(--gold)">${ship.ult.name}</b><span>${escapeHtml(ship.ult.desc)}</span></div></div>
+            <div class="launch">
+              ${ok ? `<button class="btn primary" data-fly>FLY THIS SHIP ►</button>`
+                : u.type === 'shards' ? `<button class="btn gold" data-buy ${s.shards >= u.cost ? '' : 'disabled'} style="width:100%">UNLOCK FOR ◆ ${u.cost}</button>${s.shards < u.cost ? `<div class="lockmsg">You need ${u.cost - s.shards} more Shards.</div>` : ''}`
+                : `<div class="lockmsg">Earn the award <b>${escapeHtml(ach.name)}</b>: ${escapeHtml(ach.desc)}</div>`}
+            </div>
+          </div>
+        </div>
+      </div>`);
+      backTo(() => UI.title());
+      click('[data-ship]', (e, el) => { cur = el.dataset.ship; Audio.play('select'); render(); });
+      click('[data-buy]', () => {
+        if (s.shards < u.cost) return;
+        s.shards -= u.cost; s.ships[ship.id] = true; Save.save();
+        Audio.play('evolve');
+        UI.toast('SHIP UNLOCKED', ship.name);
+        App.checkAchievements(null);
+        render();
+      });
+      click('[data-fly]', () => { (UI._sel || (UI._sel = { mode: 'main', arena: s.lastArena, ship: cur, diff: s.lastDifficulty })).ship = cur; UI.setup(); });
+    };
+    render();
+  },
+
+  // ---------------- Lab ----------------
+  lab() {
+    const render = () => {
+      const s = Save.data;
+      set(`<div class="screen dim">
+        ${topbar('RESEARCH LAB')}
+        <div class="hint" style="margin-bottom:14px">Permanent upgrades that apply to every ship in every run.</div>
+        <div class="lab-grid">${LAB.map((u) => {
+          const lv = s.lab[u.id] || 0;
+          const max = lv >= u.max;
+          const cost = labCost(u, lv);
+          return `<div class="lab ${max ? 'max' : ''}">
+            <div class="flex"><div class="ln">${u.name.toUpperCase()}</div><span class="sp"></span><span class="hint">${lv}/${u.max}</span></div>
+            <div class="ld">${escapeHtml(u.desc)}${u.max > 1 ? ' per tier' : ''}</div>
+            <div class="tiers">${Array.from({ length: u.max }, (_, i) => `<i class="${i < lv ? 'on' : ''}"></i>`).join('')}</div>
+            ${max ? '<button class="btn small" disabled>MAXED</button>' : `<button class="btn small gold" data-buy="${u.id}" ${s.shards >= cost ? '' : 'disabled'}>UPGRADE · ◆ ${fmtNum(cost)}</button>`}
+          </div>`;
+        }).join('')}</div>
+        <div class="mt"><button class="btn small danger" data-refund>REFUND ALL (free)</button></div>
+      </div>`);
+      backTo(() => UI.title());
+      click('[data-buy]', (e, el) => {
+        const u = LAB.find((x) => x.id === el.dataset.buy);
+        const lv = s.lab[u.id] || 0;
+        const cost = labCost(u, lv);
+        if (s.shards < cost || lv >= u.max) return;
+        s.shards -= cost; s.lab[u.id] = lv + 1; s.stats.labBought++;
+        Save.save(); Audio.play('levelup');
+        App.checkAchievements(null);
+        render();
+      });
+      click('[data-refund]', () => {
+        if (!confirm('Refund every Lab upgrade? You get all Shards back.')) return;
+        let total = 0;
+        for (const u of LAB) { const lv = s.lab[u.id] || 0; for (let i = 0; i < lv; i++) total += labCost(u, i); }
+        s.lab = {}; s.shards += total; Save.save(); Audio.play('coin'); render();
+      });
+    };
+    render();
+  },
+
+  // ---------------- Leaderboards ----------------
+  leaderboards(initial) {
+    const st = UI._lb || (UI._lb = { mode: 'main', arena: Save.data.lastArena || 'grid', diff: 'normal', day: 0 });
+    if (initial) Object.assign(st, initial);
+    const render = () => {
+      const day = new Date(Date.now() - st.day * 86400000);
+      const date = `${day.getUTCFullYear()}-${String(day.getUTCMonth() + 1).padStart(2, '0')}-${String(day.getUTCDate()).padStart(2, '0')}`;
+      const key = boardKey(st.mode, st.arena, st.diff, date);
+      set(`<div class="screen dim">
+        ${topbar('LEADERBOARDS')}
+        <div class="wide panel">
+          <div class="flex">
+            <div class="tabs">${[['main', 'MAIN'], ['daily', 'DAILY'], ['endless', 'ENDLESS'], ['bossrush', 'BOSS RUSH']].map(([m, n]) => `<button class="tab ${st.mode === m ? 'active' : ''}" data-m="${m}">${n}</button>`).join('')}</div>
+            <span class="sp"></span><span class="lb-status" id="lbs"></span>
+          </div>
+          <div class="flex mt">
+            ${st.mode === 'main' ? `<div class="tabs">${ARENAS.map((a) => `<button class="tab ${st.arena === a.id ? 'active' : ''}" data-a="${a.id}" style="${st.arena === a.id ? `border-color:${a.c1}` : ''}">${a.name}</button>`).join('')}</div>` : ''}
+            ${st.mode === 'daily' ? `<div class="tabs"><button class="tab ${st.day === 0 ? 'active' : ''}" data-day="0">TODAY</button><button class="tab ${st.day === 1 ? 'active' : ''}" data-day="1">YESTERDAY</button></div><span class="hint">${date}</span>` : ''}
+            ${st.mode !== 'daily' ? `<span class="sp"></span><div class="tabs">${DIFF_ORDER.map((d) => `<button class="tab ${st.diff === d ? 'active' : ''}" data-d="${d}">${DIFFICULTIES[d].name}</button>`).join('')}</div>` : ''}
+          </div>
+          <div id="lbt" class="mt"><div class="empty">Loading…</div></div>
+        </div>
+      </div>`);
+      backTo(() => UI.title());
+      click('[data-m]', (e, el) => { st.mode = el.dataset.m; render(); });
+      click('[data-a]', (e, el) => { st.arena = el.dataset.a; render(); });
+      click('[data-d]', (e, el) => { st.diff = el.dataset.d; render(); });
+      click('[data-day]', (e, el) => { st.day = +el.dataset.day; render(); });
+      UI.loadBoard(key, document.getElementById('lbt'), document.getElementById('lbs'));
+    };
+    render();
+  },
+
+  // ---------------- Achievements ----------------
+  achievements() {
+    const s = Save.data;
+    const done = ACHIEVEMENTS.filter((a) => s.achievements[a.id]).length;
+    set(`<div class="screen dim">
+      ${topbar(`AWARDS · ${done}/${ACHIEVEMENTS.length}`)}
+      <div class="ach-grid">${ACHIEVEMENTS.map((a) => {
+        const d = !!s.achievements[a.id];
+        return `<div class="ach ${d ? 'done' : ''}"><div class="ai"><span>${d ? '★' : '·'}</span></div><div><div class="an">${a.name.toUpperCase()}</div><div class="ad">${escapeHtml(a.desc)}</div></div><div class="ar">${d ? 'EARNED' : '◆ ' + a.reward}</div></div>`;
+      }).join('')}</div>
+    </div>`);
+    backTo(() => UI.title());
+  },
+
+  // ---------------- Codex ----------------
+  codex(tab = 'weapons') {
+    const s = Save.data, c = s.codex;
+    const tabs = [['weapons', 'WEAPONS'], ['passives', 'PASSIVES'], ['enemies', 'ENEMIES'], ['bosses', 'BOSSES']];
+    let body = '';
+    if (tab === 'weapons') {
+      body = WEAPON_IDS.map((id) => {
+        const W = WEAPONS[id], known = c.weapons[id], evo = c.evolutions[id];
+        return `<div class="cx ${known ? '' : 'unknown'}"><img src="${wIcon(id, false)}"><div><div class="cn" style="color:${W.color}">${known ? W.name.toUpperCase() : '???'}</div><div class="cd">${known ? escapeHtml(W.desc) : 'Not yet discovered.'}</div>
+          <div class="evo">${evo ? `<b>EVOLUTION: ${W.evo.name}</b><br><span class="muted">${escapeHtml(W.evo.desc)}</span>` : `<b>EVOLUTION: ???</b>`}<br><span class="muted">Recipe: Max level + ${known ? PASSIVES[W.evo.passive].name : '???'}</span></div></div></div>`;
+      }).join('');
+    } else if (tab === 'passives') {
+      body = Object.keys(PASSIVES).map((id) => {
+        const p = PASSIVES[id], known = c.passives[id];
+        const evos = WEAPON_IDS.filter((w) => WEAPONS[w].evo.passive === id).map((w) => WEAPONS[w].name);
+        return `<div class="cx ${known ? '' : 'unknown'}"><img src="${pIcon(id)}"><div><div class="cn" style="color:${p.color}">${known ? p.name.toUpperCase() : '???'}</div><div class="cd">${known ? escapeHtml(p.desc) + ' Max level ' + p.max + '.' : 'Not yet discovered.'}</div>${known ? `<div class="evo muted">Evolves: ${evos.join(', ')}</div>` : ''}</div></div>`;
+      }).join('');
+    } else if (tab === 'enemies') {
+      body = Object.keys(ENEMIES).map((id) => {
+        const e = ENEMIES[id], known = c.enemies[id];
+        return `<div class="cx ${known ? '' : 'unknown'}"><img src="${enemyImg(id)}"><div><div class="cn" style="color:${e.color}">${known ? e.name.toUpperCase() : '???'}</div><div class="cd">${known ? escapeHtml(e.desc) : 'Not yet encountered.'}</div>${known ? `<div class="evo muted">HP ${e.hp} · Speed ${e.speed} · ${e.score} pts</div>` : ''}</div></div>`;
+      }).join('');
+    } else {
+      body = Object.keys(BOSSES).map((id) => {
+        const b = BOSSES[id], known = c.bosses[id];
+        const arena = ARENAS.find((a) => a.boss === id || a.minis.includes(id));
+        return `<div class="cx ${known ? '' : 'unknown'}"><img src="${bossImg(id)}"><div><div class="cn" style="color:${b.color}">${known ? b.name : '???'}</div><div class="cd">${known ? `<i>${b.title}</i> — ${escapeHtml(b.desc)}` : 'Not yet encountered.'}</div>${known && arena ? `<div class="evo muted">${b.final ? 'Final boss of' : 'Appears in'} ${arena.name}</div>` : ''}</div></div>`;
+      }).join('');
+    }
+    set(`<div class="screen dim">
+      ${topbar('CODEX')}
+      <div class="tabs wide" style="margin-bottom:14px">${tabs.map(([t, n]) => `<button class="tab ${tab === t ? 'active' : ''}" data-t="${t}">${n}</button>`).join('')}
+        <span class="hint" style="margin-left:auto">Evolutions discovered: ${Object.keys(c.evolutions).length}/12</span></div>
+      <div class="codex-grid">${body}</div>
+    </div>`);
+    backTo(() => UI.title());
+    click('[data-t]', (e, el) => UI.codex(el.dataset.t));
+  },
+
+  // ---------------- Stats ----------------
+  stats() {
+    const s = Save.data, t = s.stats;
+    const fav = Object.entries(t.shipRuns).sort((a, b) => b[1] - a[1])[0];
+    const box = (v, k) => `<div class="statbox"><div class="v">${v}</div><div class="k">${k}</div></div>`;
+    set(`<div class="screen dim">
+      ${topbar('PILOT RECORD')}
+      <div class="wide panel">
+        <div class="statgrid" style="grid-template-columns:repeat(4,1fr)">
+          ${box(fmtNum(t.runs), 'Runs')}${box(fmtNum(t.wins), 'Victories')}${box(fmtNum(t.kills), 'Enemies destroyed')}${box(fmtNum(t.bossKills), 'Bosses defeated')}
+          ${box(fmtTime(t.timePlayed), 'Time played')}${box(fmtNum(t.eliteKills), 'Elites destroyed')}${box(fmtNum(t.evolutions), 'Evolutions')}${box(fmtNum(s.totalShards), 'Shards earned')}
+          ${box(fmtNum(t.dashes), 'Dashes')}${box(fmtNum(t.ults), 'Ultimates')}${box(fmtNum(t.bestCombo), 'Best combo')}${box(fav ? shipById(fav[0]).name : '—', 'Favorite ship')}
+          ${box(fmtTime(t.endlessBest || 0), 'Endless best')}${box(fmtNum(t.damageDealt), 'Damage dealt')}${box(Object.keys(s.achievements).length + '/' + ACHIEVEMENTS.length, 'Awards')}${box(Object.keys(s.dailyDone).length, 'Dailies played')}
+        </div>
+      </div>
+      <div class="wide panel mt"><h3>RECENT RUNS</h3>
+        ${s.history.length ? `<table class="lb"><tr><th>DATE</th><th>MODE</th><th>ARENA</th><th>SHIP</th><th>RESULT</th><th>TIME</th><th style="text-align:right">SCORE</th></tr>
+        ${s.history.slice(0, 15).map((h) => `<tr><td class="muted">${new Date(h.at).toLocaleDateString()}</td><td>${h.mode.toUpperCase()}</td><td style="color:${arenaById(h.arena).c1}">${arenaById(h.arena).name}</td><td style="color:${shipById(h.ship).color}">${shipById(h.ship).name}</td><td class="${h.won ? 'gold' : 'muted'}">${h.won ? 'VICTORY' : 'DESTROYED'}</td><td>${fmtTime(h.time)}</td><td class="sc">${fmtNum(h.score)}</td></tr>`).join('')}</table>` : '<div class="empty">No runs yet. Go fly!</div>'}
+      </div>
+    </div>`);
+    backTo(() => UI.title());
+  },
+
+  // ---------------- Settings ----------------
+  settings(back) {
+    const s = Save.data.settings;
+    const goBack = back || (() => UI.title());
+    const tog = (k, label) => `<div class="set"><span>${label}</span><div class="toggle ${s[k] ? 'on' : ''}" data-tog="${k}"></div></div>`;
+    const rng = (k, label, min, max, step) => `<div class="set"><span>${label}</span><input type="range" min="${min}" max="${max}" step="${step}" value="${s[k]}" data-rng="${k}"></div>`;
+    set(`<div class="screen ${back ? 'overlay' : 'dim'}">
+      ${topbar('SETTINGS')}
+      <div class="settings">
+        ${rng('music', 'Music volume', 0, 1, 0.05)}
+        ${rng('sfx', 'Sound effects volume', 0, 1, 0.05)}
+        ${tog('muted', 'Mute everything (M)')}
+        ${rng('shake', 'Screen shake', 0, 1.5, 0.1)}
+        ${rng('particles', 'Particle amount', 0.2, 1, 0.1)}
+        ${tog('dmgNumbers', 'Damage numbers')}
+        ${tog('flashes', 'Screen flashes')}
+        ${tog('showFps', 'Show FPS counter')}
+        <div class="set"><span>Pilot name (leaderboards)</span><input type="text" maxlength="12" value="${escapeHtml(Save.data.name)}" data-name></div>
+        ${back ? '' : `<div class="set" style="flex-direction:column;align-items:stretch"><span>Backup / transfer save</span>
+          <div class="flex"><button class="btn small" data-export>EXPORT</button><button class="btn small" data-import>IMPORT</button><button class="btn small danger" data-reset>RESET ALL PROGRESS</button></div>
+          <textarea data-io placeholder="Exported save code appears here. Paste a code here and press IMPORT to load it."></textarea></div>`}
+      </div>
+    </div>`);
+    backTo(goBack);
+    on('[data-rng]', 'input', (e, el) => { s[el.dataset.rng] = +el.value; Audio.applySettings(); Save.save(); });
+    on('[data-rng]', 'change', (e, el) => { if (el.dataset.rng === 'sfx') Audio.play('select'); });
+    click('[data-tog]', (e, el) => { const k = el.dataset.tog; s[k] = !s[k]; el.classList.toggle('on', s[k]); Audio.applySettings(); Save.save(); Audio.play('select'); });
+    on('[data-name]', 'input', (e, el) => { Save.data.name = el.value.slice(0, 12); Save.save(); });
+    click('[data-export]', () => { const ta = root().querySelector('[data-io]'); ta.value = Save.export(); ta.select(); });
+    click('[data-import]', () => {
+      const ta = root().querySelector('[data-io]');
+      try { Save.import(ta.value); UI.toast('SAVE LOADED', 'Progress imported.'); UI.settings(back); } catch { UI.toast('IMPORT FAILED', 'That code is not valid.'); }
+    });
+    click('[data-reset]', () => { if (confirm('Erase ALL progress? This cannot be undone.')) { Save.reset(); UI.toast('RESET', 'All progress erased.'); UI.title(); } });
+  },
+
+  // ---------------- Level up ----------------
+  offerCard(o, i, run) {
+    const P = run.player;
+    let color, type, name, desc, img, lvl = '', pips = '', evoHint = '';
+    if (o.type === 'weapon') {
+      const W = WEAPONS[o.id];
+      const owned = P.weapons.find((w) => w.id === o.id);
+      const cur = owned ? owned.level : 0;
+      const to = Math.min(5, cur + o.levels);
+      color = W.color; img = wIcon(o.id); name = W.name.toUpperCase();
+      type = owned ? 'WEAPON UPGRADE' : 'NEW WEAPON';
+      desc = owned ? W.levels.slice(cur - 1, to - 1).join(' · ') : W.desc;
+      lvl = owned ? `LV ${cur} → ${to}` : 'LV 1';
+      pips = Array.from({ length: 5 }, (_, k) => `<i class="${k < cur ? 'on' : k < (owned ? to : 1) ? 'new' : ''}"></i>`).join('');
+      evoHint = `<div class="hint" style="margin-top:8px">Evolves with ${PASSIVES[W.evo.passive].name}${P.passives.some((p) => p.id === W.evo.passive) ? ' ✓' : ''}</div>`;
+    } else if (o.type === 'passive') {
+      const p = PASSIVES[o.id];
+      const owned = P.passives.find((x) => x.id === o.id);
+      const cur = owned ? owned.level : 0;
+      const to = Math.min(p.max, cur + o.levels);
+      color = p.color; img = pIcon(o.id); name = p.name.toUpperCase();
+      type = owned ? 'PASSIVE UPGRADE' : 'NEW PASSIVE';
+      desc = p.desc; lvl = owned ? `LV ${cur} → ${to}` : 'LV 1';
+      pips = Array.from({ length: p.max }, (_, k) => `<i class="${k < cur ? 'on' : k < to ? 'new' : ''}"></i>`).join('');
+      const evos = WEAPON_IDS.filter((w) => WEAPONS[w].evo.passive === o.id && P.weapons.some((x) => x.id === w && !x.evo));
+      if (evos.length) evoHint = `<div class="hint" style="margin-top:8px;color:var(--gold)">Evolves your ${evos.map((w) => WEAPONS[w].name).join(', ')}</div>`;
+    } else if (o.type === 'evo') {
+      const W = WEAPONS[o.id];
+      color = '#ffe23d'; img = wIcon(o.id, true); name = W.evo.name; type = 'EVOLUTION'; desc = W.evo.desc; lvl = `${W.name} + ${PASSIVES[W.evo.passive].name}`;
+    } else if (o.type === 'heal') {
+      color = '#3dff9e'; img = iconURL('m', 'heal', '#3dff9e'); name = 'NANO REPAIR'; type = 'SUPPLY'; desc = 'Restore 30% of your hull.';
+    } else {
+      color = '#ffd23b'; img = iconURL('m', 'shards', '#ffd23b'); name = 'SHARD CACHE'; type = 'SUPPLY'; desc = '+15 Shards at the end of the run.';
+    }
+    const rarTag = o.rarity === 'rare' ? '<span class="rar rare">RARE +2</span>' : o.rarity === 'epic' ? '<span class="rar epic">EPIC +3</span>' : o.rarity === 'evo' ? '<span class="rar evo">EVOLVE</span>' : '';
+    return `<div class="card rarity-${o.rarity}" data-card="${i}" style="--cc:${color};animation-delay:${i * 0.06}s">
+      <span class="key">${i + 1}</span>${rarTag}
+      <img src="${img}"><div class="ct">${type}</div><div class="cn">${name}</div>${lvl ? `<div class="cl">${lvl}</div>` : ''}<div class="cd">${escapeHtml(desc)}</div>${evoHint}
+      ${pips ? `<div class="pips">${pips}</div>` : ''}</div>`;
+  },
+  levelUp(offers) {
+    const run = App.run;
+    const render = (offs) => {
+      set(`<div class="screen overlay">
+        <div class="lvl-title">LEVEL UP!</div>
+        <div class="lvl-sub">LEVEL ${run.player.level - run.levelQueue} · CHOOSE AN UPGRADE${run.levelQueue > 0 ? ` · ${run.levelQueue} MORE TO GO` : ''}</div>
+        <div class="cards">${offs.map((o, i) => UI.offerCard(o, i, run)).join('')}</div>
+        <div class="lvl-actions">
+          <button class="btn small" data-reroll ${run.rerolls > 0 ? '' : 'disabled'}>⟳ REROLL (${run.rerolls}) · R</button>
+          <button class="btn small" data-build>VIEW BUILD</button>
+        </div>
+      </div>`);
+      const choose = (i) => { if (!offs[i]) return; UI.clear(); run.chooseOffer(i); };
+      click('[data-card]', (e, el) => choose(+el.dataset.card));
+      click('[data-reroll]', () => { const r = run.reroll(); if (r) { Audio.play('select'); render(r); } });
+      click('[data-build]', () => UI.buildView(() => render(run.currentOffers)));
+      setKeys((e) => {
+        const n = parseInt(e.key, 10);
+        if (n >= 1 && n <= offs.length) { choose(n - 1); return true; }
+        if (e.key === 'r' || e.key === 'R') { const r = run.reroll(); if (r) { Audio.play('select'); render(r); } return true; }
+        return e.key === 'Escape' || e.code === 'Space';
+      });
+      UI._padCards = { count: offs.length, choose, reroll: () => { const r = run.reroll(); if (r) { Audio.play('select'); render(r); } } };
+    };
+    render(offers);
+  },
+  // gamepad navigation for cards
+  padNav() {
+    const pad = Input.pad;
+    if (!pad.connected) return;
+    const cards = root().querySelectorAll('.card');
+    if (cards.length && UI._padCards) {
+      if (pad.navLeft || pad.navUp) cardFocus = Math.max(0, cardFocus - 1);
+      if (pad.navRight || pad.navDown) cardFocus = Math.min(cards.length - 1, cardFocus + 1);
+      if (cardFocus < 0 && (pad.navLeft || pad.navRight)) cardFocus = 0;
+      cards.forEach((c, i) => c.classList.toggle('focus', i === cardFocus));
+      if (pad.confirm && cardFocus >= 0) UI._padCards.choose(cardFocus);
+      else if (pad.reroll && UI._padCards.reroll) UI._padCards.reroll();
+      return;
+    }
+    if (pad.confirm) { const b = root().querySelector('[data-primary]') || root().querySelector('.btn.primary'); if (b) b.click(); }
+  },
+  buildView(back) {
+    const run = App.run, P = run.player;
+    set(`<div class="screen overlay">
+      <h2 class="big-title" style="font-size:36px;color:var(--c1)">CURRENT BUILD</h2>
+      <div class="wide panel mt" style="max-width:900px">
+        <h3>WEAPONS</h3>
+        ${P.weapons.map((w) => {
+          const W = WEAPONS[w.id];
+          const hasP = P.passives.some((p) => p.id === W.evo.passive);
+          return `<div class="kv"><img src="${wIcon(w.id, w.evo)}"><div><b style="color:${w.evo ? 'var(--gold)' : W.color}">${w.evo ? W.evo.name : W.name.toUpperCase()} · LV ${w.level}</b>
+          <span>${w.evo ? escapeHtml(W.evo.desc) : `Evolution: reach LV 5 ${w.level >= 5 ? '✓' : ''} + hold ${PASSIVES[W.evo.passive].name} ${hasP ? '✓' : ''}`}</span></div></div>`;
+        }).join('')}
+        <h3 class="mt">PASSIVES</h3>
+        ${P.passives.length ? P.passives.map((p) => `<div class="kv"><img src="${pIcon(p.id)}"><div><b style="color:${PASSIVES[p.id].color}">${PASSIVES[p.id].name.toUpperCase()} · LV ${p.level}/${PASSIVES[p.id].max}</b><span>${escapeHtml(PASSIVES[p.id].desc)}</span></div></div>`).join('') : '<div class="muted">None yet.</div>'}
+        <h3 class="mt">STATS</h3>
+        <div class="statgrid">
+          ${[['Damage', '×' + P.st.dmg.toFixed(2)], ['Fire rate', '×' + P.st.fireRate.toFixed(2)], ['Speed', Math.round(P.st.speed)], ['Max HP', P.st.maxHp], ['Armor', P.st.armor], ['Crit', Math.round(P.st.crit * 100) + '%'], ['Area', '×' + P.st.area.toFixed(2)], ['Pickup', Math.round(P.st.pickup)], ['Regen', P.st.regen.toFixed(1) + '/s']].map(([k, v]) => `<div class="statbox"><div class="v">${v}</div><div class="k">${k}</div></div>`).join('')}
+        </div>
+      </div>
+      <div class="res-actions"><button class="btn primary" data-back data-primary>BACK</button></div>
+    </div>`);
+    click('[data-back]', back);
+    setKeys((e) => { if (e.key === 'Escape') { back(); return true; } });
+  },
+
+  // ---------------- Chest ----------------
+  chest(items) {
+    const run = App.run;
+    const card = (o) => {
+      let color, name, img, lvl = '';
+      if (o.type === 'weapon') { color = WEAPONS[o.id].color; name = WEAPONS[o.id].name; img = wIcon(o.id); const w = run.player.weapons.find((x) => x.id === o.id); lvl = `LV ${w ? w.level : 1}`; }
+      else if (o.type === 'passive') { color = PASSIVES[o.id].color; name = PASSIVES[o.id].name; img = pIcon(o.id); const p = run.player.passives.find((x) => x.id === o.id); lvl = `LV ${p ? p.level : 1}`; }
+      else if (o.type === 'evo') { color = '#ffe23d'; name = WEAPONS[o.id].evo.name; img = wIcon(o.id, true); lvl = 'EVOLVED!'; }
+      else if (o.type === 'heal') { color = '#3dff9e'; name = 'Nano Repair'; img = iconURL('m', 'heal', '#3dff9e'); lvl = '+30% HP'; }
+      else { color = '#ffd23b'; name = 'Shard Cache'; img = iconURL('m', 'shards', '#ffd23b'); lvl = '+15'; }
+      return { color, name, img, lvl };
+    };
+    set(`<div class="screen overlay">
+      <div class="lvl-title" style="color:var(--gold)">SUPPLY CACHE</div>
+      <div class="lvl-sub">${items.length > 1 ? 'JACKPOT! ' : ''}${items.length} UPGRADE${items.length > 1 ? 'S' : ''} INSTALLED</div>
+      <div class="chest-items">${items.map((o, i) => { const c = card(o); return `<div class="chest-item" style="--cc:${c.color};animation-delay:${0.2 + i * 0.35}s"><img src="${c.img}"><div class="cn" style="color:${c.color}">${c.name.toUpperCase()}</div><div class="cl">${c.lvl}</div></div>`; }).join('')}</div>
+      <button class="btn primary" data-ok data-primary>CONTINUE · SPACE</button>
+    </div>`);
+    const go = () => { UI.clear(); run.resumeAfterMenu(); };
+    setTimeout(() => { click('[data-ok]', go); setKeys((e) => { if (e.key === ' ' || e.key === 'Enter' || e.key === 'Escape') { go(); return true; } }); }, 300);
+    setKeys(() => true);
+  },
+
+  // ---------------- Pause ----------------
+  pause() {
+    const run = App.run, P = run.player;
+    set(`<div class="screen overlay">
+      <h2 class="big-title" style="color:var(--c1);text-shadow:0 0 20px var(--c1)">PAUSED</h2>
+      <div class="muted mt">${arenaById(run.arena.id).name} · ${DIFFICULTIES[run.diff.id].name} · ${fmtTime(run.time)} · LV ${P.level} · ${fmtNum(run.score)} pts</div>
+      <div class="build mt" style="justify-content:center">${P.weapons.map((w) => `<div class="it ${w.evo ? 'evo' : ''}"><img src="${wIcon(w.id, w.evo)}"><i>${w.level}</i></div>`).join('')}${P.passives.map((p) => `<div class="it"><img src="${pIcon(p.id)}"><i>${p.level}</i></div>`).join('')}</div>
+      <div class="menu mt" style="margin-top:28px">
+        <button class="btn primary" data-resume data-primary>RESUME</button>
+        <button class="btn" data-build>VIEW BUILD</button>
+        <button class="btn" data-settings>SETTINGS</button>
+        <button class="btn danger" data-quit>ABANDON RUN</button>
+      </div>
+      <div class="hint mt">Tip: ${escapeHtml(pick(TIPS))}</div>
+    </div>`);
+    click('[data-resume]', () => App.resume());
+    click('[data-build]', () => UI.buildView(() => UI.pause()));
+    click('[data-settings]', () => UI.settings(() => UI.pause()));
+    click('[data-quit]', () => { if (confirm('Abandon this run? You will still earn Shards for what you did.')) App.abandon(); });
+    setKeys((e) => { if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') { App.resume(); return true; } });
+  },
+
+  // ---------------- Results ----------------
+  results(r, newAchs, unlockedShips) {
+    const won = r.won;
+    const ship = shipById(r.ship), arena = arenaById(r.arena);
+    const key = boardKey(r.mode, r.arena, r.difficulty, r.daily);
+    const isRush = r.mode === 'bossrush';
+    const bd = r.breakdown || {};
+    const reasonText = r.reason === 'overload' ? 'CORE OVERLOAD' : won ? 'VICTORY' : 'DESTROYED';
+    const titleColor = won ? 'var(--gold)' : 'var(--red)';
+    const box = (v, k) => `<div class="statbox"><div class="v">${v}</div><div class="k">${k}</div></div>`;
+    set(`<div class="screen overlay" style="justify-content:flex-start">
+      <h2 class="big-title" style="color:${titleColor};text-shadow:0 0 24px ${titleColor};margin-top:10px">${reasonText}</h2>
+      <div class="muted">${r.mode === 'daily' ? 'DAILY CHALLENGE · ' : r.mode === 'endless' ? 'ENDLESS · ' : isRush ? 'BOSS RUSH · ' : ''}${arena.name} · ${DIFFICULTIES[r.difficulty].name} · <span style="color:${ship.color}">${ship.name}</span></div>
+      <div class="results">
+        <div class="panel">
+          <h3>FINAL SCORE</h3>
+          <div class="score-big">${fmtNum(r.score)}</div>
+          ${r.newBest ? '<div class="gold" style="font-family:var(--head);letter-spacing:2px">★ NEW PERSONAL BEST ★</div>' : `<div class="muted">Personal best: ${fmtNum(r.prevBest || 0)}</div>`}
+          <div class="mt">
+            ${isRush ? `<div class="bd"><span>Clear time</span><b>${won ? fmtTimeMs(r.time) : 'DNF'}</b></div>` : `
+            <div class="bd"><span>Kills × combo</span><b>${fmtNum(bd.kills || 0)}</b></div>
+            <div class="bd"><span>Bosses</span><b>${fmtNum(bd.bosses || 0)}</b></div>
+            ${bd.victory ? `<div class="bd"><span>Victory bonus</span><b>${fmtNum(bd.victory)}</b></div><div class="bd"><span>Hull integrity bonus</span><b>${fmtNum(bd.health)}</b></div>` : ''}
+            ${bd.time ? `<div class="bd"><span>Survival time</span><b>${fmtNum(bd.time)}</b></div>` : ''}`}
+            <div class="bd"><span>Shards earned</span><b class="gold">◆ ${fmtNum(r.shards)}</b></div>
+          </div>
+          <h3 class="mt">SUBMIT TO LEADERBOARD</h3>
+          <div class="submit-row"><input type="text" maxlength="12" placeholder="YOUR NAME" value="${escapeHtml(Save.data.name)}" data-name ${r.score > 0 ? '' : 'disabled'}><button class="btn gold" data-submit ${r.score > 0 ? '' : 'disabled'}>SUBMIT</button></div>
+          <div class="hint mt" data-sub-status>${r.score > 0 ? (Leaderboard.online ? 'Post your score to the online board.' : 'Online board not set up yet; scores save to this device.') : 'Complete Boss Rush to post a time.'}</div>
+        </div>
+        <div class="panel">
+          <h3>RUN STATS</h3>
+          <div class="statgrid">${box(fmtTime(r.time), 'Time')}${box(fmtNum(r.kills), 'Kills')}${box('LV ' + r.level, 'Level')}${box(fmtNum(r.maxCombo), 'Best combo')}${box(r.bossesKilled, 'Bosses')}${box(fmtNum(r.damage), 'Damage')}</div>
+          <h3 class="mt">BUILD</h3>
+          <div class="build">${r.weaponList.map((w) => `<div class="it ${w.evo ? 'evo' : ''}" title="${w.evo ? WEAPONS[w.id].evo.name : WEAPONS[w.id].name}"><img src="${wIcon(w.id, w.evo)}"><i>${w.level}</i></div>`).join('')}${r.passiveList.map((p) => `<div class="it" title="${PASSIVES[p.id].name}"><img src="${pIcon(p.id)}"><i>${p.level}</i></div>`).join('')}</div>
+          ${newAchs.length || unlockedShips.length ? '<h3 class="mt">UNLOCKED</h3>' : ''}
+          ${unlockedShips.map((s) => `<div class="ach-pop"><img src="${shipImg(s, 40)}" style="width:32px"><div><b>NEW SHIP: ${s.name}</b><div class="muted">${escapeHtml(s.desc)}</div></div></div>`).join('')}
+          ${newAchs.map((a, i) => `<div class="ach-pop" style="animation-delay:${0.3 + i * 0.15}s"><span class="gold">★</span><div><b>${a.name.toUpperCase()}</b> <span class="gold">+◆${a.reward}</span><div class="muted">${escapeHtml(a.desc)}</div></div></div>`).join('')}
+          ${r.discoveredNames && r.discoveredNames.length ? `<div class="hint mt">Codex: discovered ${r.discoveredNames.join(', ')}</div>` : ''}
+        </div>
+      </div>
+      <div class="res-actions">
+        <button class="btn primary" data-retry data-primary>${r.mode === 'daily' ? 'RETRY DAILY' : 'FLY AGAIN'} · ENTER</button>
+        <button class="btn" data-setup>CHANGE SHIP</button>
+        <button class="btn" data-lb>LEADERBOARD</button>
+        <button class="btn" data-menu>MAIN MENU</button>
+      </div>
+    </div>`);
+    let submitted = false;
+    const submit = async () => {
+      if (submitted || r.score <= 0) return;
+      const inp = root().querySelector('[data-name]');
+      const name = (inp.value || '').trim().slice(0, 12) || 'PILOT';
+      Save.data.name = name; Save.save();
+      submitted = true;
+      const st = root().querySelector('[data-sub-status]');
+      const btn = root().querySelector('[data-submit]');
+      btn.disabled = true; st.textContent = 'Submitting…';
+      const res = await Leaderboard.submit(key, { name, score: r.score, ship: r.ship, time: r.time, kills: r.kills, level: r.level, won: r.won });
+      if (!st.isConnected) return;
+      if (res.online && res.ok) { st.innerHTML = '<span style="color:var(--green)">Score posted online!</span>'; Audio.play('coin'); }
+      else if (res.online) { st.innerHTML = `<span class="gold">Could not reach the online board (${escapeHtml(res.error || 'error')}). Saved on this device.</span>`; }
+      else st.innerHTML = '<span style="color:var(--green)">Saved to this device\'s leaderboard.</span>';
+    };
+    click('[data-submit]', submit);
+    click('[data-retry]', () => App.retry());
+    click('[data-setup]', () => { App.toMenu(); UI.setup(r.mode === 'daily' ? 'main' : r.mode); });
+    click('[data-lb]', () => { App.toMenu(); UI.leaderboards({ mode: r.mode, arena: r.arena, diff: r.difficulty, day: 0 }); });
+    click('[data-menu]', () => { App.toMenu(); UI.title(); });
+    setKeys((e) => {
+      if (e.target && e.target.tagName === 'INPUT') { if (e.key === 'Enter') submit(); return true; }
+      if (e.key === 'Enter') { App.retry(); return true; }
+      if (e.key === 'Escape') { App.toMenu(); UI.title(); return true; }
+    });
+  },
+};

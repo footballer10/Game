@@ -1,0 +1,196 @@
+// Static game content definitions.
+
+export const DIFFICULTIES = {
+  normal: { id: 'normal', name: 'NORMAL', color: '#00f0ff', hp: 1, spawn: 1, dmg: 1, bullet: 1, elite: 1, score: 1, shards: 1, desc: 'The standard experience.' },
+  hard: { id: 'hard', name: 'HARD', color: '#ffae00', hp: 1.6, spawn: 1.22, dmg: 1.25, bullet: 1.18, elite: 1.6, score: 1.75, shards: 1.6, desc: '+60% enemy HP, denser waves, faster bullets. ×1.75 score.' },
+  nightmare: { id: 'nightmare', name: 'NIGHTMARE', color: '#ff2b55', hp: 2.4, spawn: 1.42, dmg: 1.5, bullet: 1.32, elite: 2.6, score: 3, shards: 2.4, desc: '+140% HP, elite-heavy swarms, bosses gain new attacks. ×3 score.' },
+};
+export const DIFF_ORDER = ['normal', 'hard', 'nightmare'];
+
+export const ARENAS = [
+  {
+    id: 'grid', name: 'NEON GRID', desc: 'Where every pilot starts. No hazards, just the swarm.',
+    c1: '#00f0ff', c2: '#ff2bd6', bg: '#04040d', grid: '#123a7a', hazard: 'none', hazardName: 'None',
+    w: 2400, h: 1600, music: 'grid', boss: 'overseer', minis: ['juggernaut', 'carrier'],
+    enemies: ['drone', 'swarmer', 'dasher', 'tank', 'splitter', 'shooter', 'bomber', 'orbiter'],
+  },
+  {
+    id: 'rift', name: 'CRIMSON RIFT', desc: 'The ground splits open. Watch for glowing fissures before they erupt.',
+    c1: '#ff4040', c2: '#ffae00', bg: '#0d0303', grid: '#5a1010', hazard: 'fissures', hazardName: 'Erupting fissures',
+    w: 2400, h: 1600, music: 'rift', boss: 'hydra', minis: ['juggernaut', 'weaver'],
+    enemies: ['drone', 'swarmer', 'dasher', 'tank', 'bomber', 'shooter', 'blinker', 'spawner'],
+  },
+  {
+    id: 'cryo', name: 'CRYO VAULT', desc: 'Frozen patches send you sliding and slow everything inside them.',
+    c1: '#7fe7ff', c2: '#e8fbff', bg: '#030a10', grid: '#1b4a66', hazard: 'ice', hazardName: 'Slippery frost zones',
+    w: 2500, h: 1650, music: 'cryo', boss: 'crystal', minis: ['weaver', 'sentinels'],
+    enemies: ['drone', 'swarmer', 'splitter', 'tank', 'shielder', 'sniper', 'orbiter', 'shooter'],
+  },
+  {
+    id: 'void', name: 'VOID NEBULA', desc: 'Drifting black holes drag in ships, enemies and bullets alike.',
+    c1: '#b44bff', c2: '#ff4bd8', bg: '#06020d', grid: '#3a1466', hazard: 'blackholes', hazardName: 'Drifting black holes',
+    w: 2600, h: 1700, music: 'void', boss: 'singularity', minis: ['carrier', 'sentinels'],
+    enemies: ['drone', 'swarmer', 'blinker', 'orbiter', 'shielder', 'sniper', 'spawner', 'bomber'],
+  },
+  {
+    id: 'mainframe', name: 'THE MAINFRAME', desc: 'The heart of the machine. Laser walls sweep the floor. Everything is here.',
+    c1: '#39ff88', c2: '#ffd23b', bg: '#020904', grid: '#0f4a24', hazard: 'lasers', hazardName: 'Sweeping laser walls',
+    w: 2600, h: 1700, music: 'mainframe', boss: 'architect', minis: ['sentinels', 'weaver'],
+    enemies: ['drone', 'swarmer', 'dasher', 'tank', 'splitter', 'shooter', 'bomber', 'shielder', 'blinker', 'orbiter', 'sniper', 'spawner'],
+  },
+];
+export const arenaById = (id) => ARENAS.find((a) => a.id === id) || ARENAS[0];
+
+export const ENEMIES = {
+  drone: { name: 'Drone', shape: 'tri', color: '#ff3df2', r: 14, hp: 12, speed: 118, dmg: 9, xp: 1, score: 10, desc: 'Basic hunter. Comes straight for you.' },
+  swarmer: { name: 'Swarmer', shape: 'dot', color: '#ffe23d', r: 8, hp: 5, speed: 180, dmg: 6, xp: 1, score: 5, desc: 'Tiny and fast. Never alone.' },
+  dasher: { name: 'Dasher', shape: 'diamond', color: '#ff7b1c', r: 15, hp: 22, speed: 85, dmg: 14, xp: 2, score: 20, desc: 'Locks on, flashes a warning line, then charges.' },
+  tank: { name: 'Tank', shape: 'hex', color: '#3dff9e', r: 28, hp: 110, speed: 62, dmg: 18, xp: 6, score: 60, desc: 'Slow armored hexagon. Soaks up damage.' },
+  splitter: { name: 'Splitter', shape: 'square', color: '#3d9bff', r: 20, hp: 34, speed: 100, dmg: 11, xp: 2, score: 20, desc: 'Breaks into smaller copies when destroyed.' },
+  shooter: { name: 'Shooter', shape: 'pent', color: '#ff3d5a', r: 16, hp: 28, speed: 95, dmg: 10, xp: 3, score: 30, desc: 'Keeps its distance and fires plasma shots.' },
+  bomber: { name: 'Bomber', shape: 'circle', color: '#ff9a3d', r: 15, hp: 18, speed: 150, dmg: 20, xp: 2, score: 20, desc: 'Rushes in and detonates. Kill it early.' },
+  shielder: { name: 'Shielder', shape: 'oct', color: '#3dfff2', r: 20, hp: 55, speed: 78, dmg: 12, xp: 4, score: 40, desc: 'Projects energy shields onto its allies.' },
+  blinker: { name: 'Blinker', shape: 'star', color: '#c03dff', r: 14, hp: 24, speed: 105, dmg: 12, xp: 3, score: 30, desc: 'Teleports next to you without much warning.' },
+  orbiter: { name: 'Orbiter', shape: 'ring', color: '#9dff3d', r: 14, hp: 24, speed: 165, dmg: 10, xp: 2, score: 20, desc: 'Circles you, slowly tightening the noose.' },
+  sniper: { name: 'Sniper', shape: 'cross', color: '#ff2b2b', r: 15, hp: 26, speed: 70, dmg: 18, xp: 4, score: 40, desc: 'Aims a long laser sight, then fires a fast shot.' },
+  spawner: { name: 'Spawner', shape: 'bigsquare', color: '#ff5df0', r: 30, hp: 190, speed: 40, dmg: 16, xp: 10, score: 100, desc: 'A hive that keeps birthing drones until destroyed.' },
+};
+
+export const BOSSES = {
+  overseer: { name: 'OVERSEER', title: 'The All-Seeing Eye', color: '#00f0ff', hp: 30000, final: true, desc: 'Spirals, rotating death lasers and endless drone summons.' },
+  hydra: { name: 'HYDRA', title: 'Serpent of the Rift', color: '#ff4a2b', hp: 32000, final: true, desc: 'A segmented serpent that breathes fire and lashes its tail.' },
+  crystal: { name: 'CRYSTAL MATRIX', title: 'Frozen Intelligence', color: '#9ff0ff', hp: 33000, final: true, desc: 'Shatters into shards, then reforms. Crystal spikes erupt beneath you.' },
+  singularity: { name: 'SINGULARITY', title: 'The Hungry Dark', color: '#c04bff', hp: 35000, final: true, desc: 'Bends gravity itself. Rings of bullets orbit its core.' },
+  architect: { name: 'THE ARCHITECT', title: 'Creator of the Grid', color: '#39ff88', hp: 42000, final: true, desc: 'Three phases. Remixes the attacks of every other boss.' },
+  juggernaut: { name: 'JUGGERNAUT', title: 'Mini-boss', color: '#ffae00', hp: 2700, final: false, desc: 'Charges in straight lines. Dodge it, then punish while it is dazed.' },
+  carrier: { name: 'CARRIER', title: 'Mini-boss', color: '#ff3df2', hp: 3000, final: false, desc: 'A drone mothership that also fires slow homing orbs.' },
+  weaver: { name: 'WEAVER', title: 'Mini-boss', color: '#c8ff3d', hp: 2900, final: false, desc: 'Spins webs of laser between its nodes.' },
+  sentinels: { name: 'TWIN SENTINELS', title: 'Mini-boss', color: '#3dc8ff', hp: 3200, final: false, desc: 'Two turrets joined by a deadly beam. Do not cross the line.' },
+};
+
+export const SHIPS = [
+  { id: 'vanguard', name: 'VANGUARD', color: '#00f0ff', desc: 'Balanced all-rounder. A safe pick that does everything well.', weapon: 'pulse',
+    stats: { hp: 100, speed: 265 }, perk: 'No weaknesses.', ult: { id: 'nova', name: 'NOVA', desc: 'Releases a massive shockwave that obliterates nearby enemies and bullets.' }, unlock: { type: 'free' } },
+  { id: 'striker', name: 'STRIKER', color: '#ffe23d', desc: 'Lightning fast but fragile. Hit and run.', weapon: 'scatter',
+    stats: { hp: 80, speed: 330, fireRate: 1.1 }, perk: '+25% speed, +10% fire rate, low HP.', ult: { id: 'overdrive', name: 'OVERDRIVE', desc: 'Triple fire rate and +50% speed for 6 seconds.' }, unlock: { type: 'shards', cost: 250 } },
+  { id: 'bulwark', name: 'BULWARK', color: '#3dff9e', desc: 'A flying fortress. Slow, but extremely hard to kill.', weapon: 'orbit',
+    stats: { hp: 165, speed: 220, armor: 3, area: 1.1 }, perk: '+65% HP, +3 armor, +10% area. Slow.', ult: { id: 'aegis', name: 'AEGIS', desc: 'Invincible for 4 seconds. Enemy bullets that touch you are reflected.' }, unlock: { type: 'shards', cost: 400 } },
+  { id: 'phantom', name: 'PHANTOM', color: '#c03dff', desc: 'Precision assassin. Crits hard and dashes often.', weapon: 'railgun',
+    stats: { hp: 80, speed: 285, crit: 0.15, dashCd: 0.6 }, perk: '+15% crit, 40% faster dash recharge.', ult: { id: 'phase', name: 'PHASE SHIFT', desc: 'Slows time to a crawl for 5 seconds. All your hits crit.' }, unlock: { type: 'shards', cost: 600 } },
+  { id: 'engineer', name: 'ENGINEER', color: '#ff9a3d', desc: 'Lets the machines do the work.', weapon: 'drones',
+    stats: { hp: 100, speed: 255, pickup: 1.3 }, perk: '+1 drone, +30% pickup range.', ult: { id: 'turrets', name: 'TURRET DROP', desc: 'Deploys 4 heavy auto-turrets for 10 seconds.' }, unlock: { type: 'shards', cost: 600 } },
+  { id: 'pyro', name: 'PYRO', color: '#ff5a1f', desc: 'Close-range brawler who loves the heat.', weapon: 'flame',
+    stats: { hp: 125, speed: 255, burn: 1.3 }, perk: '+25% HP, +30% burn damage.', ult: { id: 'inferno', name: 'INFERNO', desc: 'An expanding ring of fire that sets the whole screen ablaze.' }, unlock: { type: 'ach', id: 'kills2000' } },
+  { id: 'storm', name: 'STORMCALLER', color: '#7f9bff', desc: 'Chain lightning specialist.', weapon: 'arc',
+    stats: { hp: 90, speed: 265, cdr: 0.9 }, perk: '10% faster weapon cooldowns.', ult: { id: 'tempest', name: 'TEMPEST', desc: 'Calls down 40 lightning strikes on enemies over 4 seconds.' }, unlock: { type: 'shards', cost: 900 } },
+  { id: 'graviton', name: 'GRAVITON', color: '#b44bff', desc: 'Controls the battlefield with gravity.', weapon: 'gravity',
+    stats: { hp: 110, speed: 245, area: 1.15 }, perk: '+15% area, +10% HP.', ult: { id: 'singularity', name: 'SINGULARITY', desc: 'Opens a black hole at your cursor that devours enemies for 5 seconds.' }, unlock: { type: 'ach', id: 'beat_void' } },
+  { id: 'spectre', name: 'SPECTRE', color: '#ff4bd8', desc: 'Laser specialist with a glass jaw.', weapon: 'prism',
+    stats: { hp: 85, speed: 270, dmg: 1.12 }, perk: '+12% damage.', ult: { id: 'spectrum', name: 'SPECTRUM', desc: 'Fires 6 rotating mega-lasers for 4 seconds.' }, unlock: { type: 'shards', cost: 1200 } },
+  { id: 'glitch', name: 'GLITCH', color: '#39ff88', desc: 'Corrupted pilot. Random weapon, extra upgrade choices.', weapon: 'random',
+    stats: { hp: 90, speed: 275, luck: 0.25 }, perk: 'Random starting weapon. 4 upgrade choices. +25% luck.', ult: { id: 'timestop', name: 'TIME STOP', desc: 'Freezes every enemy and bullet for 4 seconds.' }, unlock: { type: 'ach', id: 'win_nightmare' } },
+];
+export const shipById = (id) => SHIPS.find((s) => s.id === id) || SHIPS[0];
+
+export const PASSIVES = {
+  power: { name: 'Power Core', color: '#ff3d5a', max: 5, desc: '+10% damage per level.' },
+  overclock: { name: 'Overclock', color: '#ffe23d', max: 5, desc: '+8% fire rate per level.' },
+  thrusters: { name: 'Thrusters', color: '#3dfff2', max: 5, desc: '+7% move speed per level.' },
+  plating: { name: 'Plating', color: '#3dff9e', max: 5, desc: '+15 max HP and +1 armor per level.' },
+  magnet: { name: 'Magnet', color: '#c03dff', max: 5, desc: '+30% pickup range per level.' },
+  lens: { name: 'Focus Lens', color: '#ff9a3d', max: 5, desc: '+5% crit chance and +15% crit damage per level.' },
+  amp: { name: 'Amplifier', color: '#ff4bd8', max: 5, desc: '+10% area of effect per level.' },
+  capacitor: { name: 'Capacitor', color: '#7f9bff', max: 5, desc: '-10% dash cooldown, +15% ultimate charge, -3% weapon cooldown per level.' },
+  nanobots: { name: 'Nanobots', color: '#9dff3d', max: 5, desc: 'Regenerate 0.35 HP per second per level.' },
+  velocity: { name: 'Velocity', color: '#3d9bff', max: 5, desc: '+12% projectile speed and +10% duration per level.' },
+  splitter: { name: 'Splitter', color: '#ffffff', max: 2, desc: '+1 projectile / blade / drone per level.' },
+  conductor: { name: 'Conductor', color: '#ffd23b', max: 3, desc: '+1 pierce and +2 lightning chains per level.' },
+};
+
+export const LAB = [
+  { id: 'dmg', name: 'Weapon Calibration', desc: '+5% damage', max: 5, base: 60, per: 0.05 },
+  { id: 'hp', name: 'Hull Reinforcement', desc: '+10 max HP', max: 5, base: 50, per: 10 },
+  { id: 'speed', name: 'Engine Tuning', desc: '+3% move speed', max: 5, base: 50, per: 0.03 },
+  { id: 'pickup', name: 'Tractor Beam', desc: '+12% pickup range', max: 5, base: 40, per: 0.12 },
+  { id: 'xp', name: 'Data Mining', desc: '+6% XP gain', max: 5, base: 70, per: 0.06 },
+  { id: 'shards', name: 'Shard Refinery', desc: '+10% Shards earned', max: 5, base: 80, per: 0.1 },
+  { id: 'armor', name: 'Nano Armor', desc: '+1 armor (flat damage reduction)', max: 3, base: 120, per: 1 },
+  { id: 'reroll', name: 'Probability Engine', desc: '+1 reroll per run', max: 3, base: 100, per: 1 },
+  { id: 'revive', name: 'Phoenix Protocol', desc: 'Revive once per run with 50% HP', max: 1, base: 900, per: 1 },
+  { id: 'dash', name: 'Twin Thrusters', desc: '+1 dash charge', max: 2, base: 300, per: 1 },
+  { id: 'ult', name: 'Ultimate Capacitor', desc: '+10% ultimate charge rate', max: 5, base: 70, per: 0.1 },
+  { id: 'luck', name: 'Lucky Circuit', desc: '+10% luck (better upgrade rarity, more drops)', max: 5, base: 90, per: 0.1 },
+];
+export const labCost = (u, lvl) => Math.round(u.base * Math.pow(1.65, lvl));
+
+export const MODIFIERS = [
+  { id: 'glass', name: 'GLASS CANNON', desc: 'You deal double damage but have half HP.' },
+  { id: 'swarm', name: 'THE SWARM', desc: '50% more enemies, but they have 30% less HP.' },
+  { id: 'bullethell', name: 'BULLET HELL', desc: 'Enemy shooters everywhere. Bullets are slower.' },
+  { id: 'giants', name: 'GIANTS', desc: 'Enemies are huge, tougher, and drop 50% more XP.' },
+  { id: 'speed', name: 'HYPERSPEED', desc: 'Everything moves 30% faster, including you.' },
+  { id: 'vampire', name: 'VAMPIRE', desc: 'Kills heal you a little. No health pickups or regen.' },
+  { id: 'lucky', name: 'JACKPOT', desc: 'Rare and Epic upgrades are 3x as common.' },
+  { id: 'overcharge', name: 'OVERCHARGED', desc: 'Ultimate charges twice as fast.' },
+  { id: 'elite', name: 'ELITE FORCE', desc: 'Elites appear constantly. Chests everywhere.' },
+];
+
+// Achievements: check(save, run) where run is the summary of the run that just ended (or null).
+const beat = (s, a, d) => !!(s.beaten[a] && (d ? s.beaten[a][d] : Object.keys(s.beaten[a]).length));
+export const ACHIEVEMENTS = [
+  { id: 'first_win', name: 'First Victory', desc: 'Win a run.', reward: 100, check: (s) => s.stats.wins >= 1 },
+  { id: 'kills1000', name: 'Exterminator', desc: 'Destroy 1,000 enemies in total.', reward: 50, check: (s) => s.stats.kills >= 1000 },
+  { id: 'kills2000', name: 'Heat Seeker', desc: 'Destroy 2,000 enemies in total. Unlocks PYRO.', reward: 100, check: (s) => s.stats.kills >= 2000 },
+  { id: 'kills10000', name: 'Purge Protocol', desc: 'Destroy 10,000 enemies in total.', reward: 300, check: (s) => s.stats.kills >= 10000 },
+  { id: 'kills50000', name: 'Extinction Event', desc: 'Destroy 50,000 enemies in total.', reward: 1000, check: (s) => s.stats.kills >= 50000 },
+  { id: 'run500', name: 'Massacre', desc: 'Destroy 500 enemies in a single run.', reward: 60, check: (s, r) => r && r.kills >= 500 },
+  { id: 'run1500', name: 'Carnage', desc: 'Destroy 1,500 enemies in a single run.', reward: 150, check: (s, r) => r && r.kills >= 1500 },
+  { id: 'combo5', name: 'Combo Breaker', desc: 'Reach the maximum x5 combo multiplier.', reward: 80, check: (s, r) => r && r.maxComboMult >= 5 },
+  { id: 'evolve', name: 'Evolution', desc: 'Evolve a weapon.', reward: 80, check: (s) => s.stats.evolutions >= 1 },
+  { id: 'evolve3', name: 'Mad Scientist', desc: 'Evolve 3 weapons in a single run.', reward: 200, check: (s, r) => r && r.evolutions >= 3 },
+  { id: 'arsenal', name: 'Full Arsenal', desc: 'Hold 6 weapons at once.', reward: 80, check: (s, r) => r && r.weapons >= 6 },
+  { id: 'untouchable', name: 'Untouchable', desc: 'Defeat a boss without taking damage during the fight.', reward: 150, check: (s, r) => r && r.flawlessBoss },
+  { id: 'speedkill', name: 'Speed Demon', desc: 'Defeat a final boss within 30 seconds of it appearing.', reward: 200, check: (s, r) => r && r.fastFinal },
+  { id: 'beat_grid', name: 'Grid Master', desc: 'Beat the Neon Grid.', reward: 50, check: (s) => beat(s, 'grid') },
+  { id: 'beat_rift', name: 'Rift Walker', desc: 'Beat the Crimson Rift.', reward: 100, check: (s) => beat(s, 'rift') },
+  { id: 'beat_cryo', name: 'Cold Blooded', desc: 'Beat the Cryo Vault.', reward: 150, check: (s) => beat(s, 'cryo') },
+  { id: 'beat_void', name: 'Void Walker', desc: 'Beat the Void Nebula. Unlocks GRAVITON.', reward: 200, check: (s) => beat(s, 'void') },
+  { id: 'beat_mainframe', name: 'System Override', desc: 'Beat The Mainframe.', reward: 300, check: (s) => beat(s, 'mainframe') },
+  { id: 'win_hard', name: 'Hardened', desc: 'Win a run on Hard.', reward: 200, check: (s) => Object.values(s.beaten).some((b) => b.hard) },
+  { id: 'win_nightmare', name: 'Nightmare Fuel', desc: 'Win a run on Nightmare. Unlocks GLITCH.', reward: 500, check: (s) => Object.values(s.beaten).some((b) => b.nightmare) },
+  { id: 'all_nightmare', name: 'Living Nightmare', desc: 'Beat every arena on Nightmare.', reward: 2000, check: (s) => ['grid', 'rift', 'cryo', 'void', 'mainframe'].every((a) => beat(s, a, 'nightmare')) },
+  { id: 'daily', name: 'Daily Driver', desc: 'Complete a Daily Challenge run.', reward: 60, check: (s) => Object.keys(s.dailyDone).length >= 1 },
+  { id: 'daily7', name: 'Creature of Habit', desc: 'Play the Daily Challenge on 7 different days.', reward: 300, check: (s) => Object.keys(s.dailyDone).length >= 7 },
+  { id: 'endless10', name: 'Into the Abyss', desc: 'Survive 10 minutes in Endless mode.', reward: 250, check: (s) => s.stats.endlessBest >= 600 },
+  { id: 'bossrush', name: 'Boss Hunter', desc: 'Complete Boss Rush.', reward: 300, check: (s, r) => (r && r.mode === 'bossrush' && r.won) || s.stats.bossRushDone },
+  { id: 'bosses25', name: 'Giant Slayer', desc: 'Defeat 25 bosses (mini-bosses count).', reward: 200, check: (s) => s.stats.bossKills >= 25 },
+  { id: 'elites50', name: 'Elite Hunter', desc: 'Destroy 50 elite enemies.', reward: 100, check: (s) => s.stats.eliteKills >= 50 },
+  { id: 'dashes500', name: 'Blink and Miss', desc: 'Dash 500 times.', reward: 80, check: (s) => s.stats.dashes >= 500 },
+  { id: 'ults50', name: 'Ultimate Power', desc: 'Use your ultimate 50 times.', reward: 100, check: (s) => s.stats.ults >= 50 },
+  { id: 'closecall', name: 'Close Call', desc: 'Win a run with less than 10% HP left.', reward: 150, check: (s, r) => r && r.won && r.hpFrac < 0.1 },
+  { id: 'minimalist', name: 'Minimalist', desc: 'Win a run holding only one weapon.', reward: 300, check: (s, r) => r && r.won && r.weapons === 1 },
+  { id: 'lab10', name: 'Lab Rat', desc: 'Buy 10 Lab upgrades.', reward: 100, check: (s) => s.stats.labBought >= 10 },
+  { id: 'labmax', name: 'Fully Upgraded', desc: 'Max out every Lab upgrade.', reward: 1500, check: (s) => LAB.every((u) => (s.lab[u.id] || 0) >= u.max) },
+  { id: 'hoard', name: 'Shard Hoarder', desc: 'Earn 5,000 Shards in total.', reward: 200, check: (s) => s.totalShards >= 5000 },
+  { id: 'rich', name: 'Deep Pockets', desc: 'Hold 1,500 Shards at once.', reward: 100, check: (s) => s.shards >= 1500 },
+  { id: 'runs20', name: 'Marathon', desc: 'Play 20 runs.', reward: 100, check: (s) => s.stats.runs >= 20 },
+  { id: 'epic', name: 'Jackpot', desc: 'Pick an Epic upgrade.', reward: 40, check: (s, r) => r && r.epics > 0 },
+  { id: 'ace', name: 'Ace Pilot', desc: 'Win with 5 different ships.', reward: 300, check: (s) => Object.keys(s.stats.shipWins).length >= 5 },
+  { id: 'collector', name: 'Collector', desc: 'Unlock every ship.', reward: 500, check: (s) => SHIPS.every((sh) => s.ships[sh.id]) },
+  { id: 'scholar', name: 'Scholar', desc: 'Discover all 12 weapon evolutions.', reward: 800, check: (s) => Object.keys(s.codex.evolutions).length >= 12 },
+];
+
+export const TIPS = [
+  'Hold LEFT CLICK to focus fire: faster shooting, slower movement.',
+  'Dash (SPACE) makes you briefly invincible. Dash through bullets, not around them.',
+  'A maxed weapon plus its partner passive unlocks an EVOLUTION card.',
+  'Elite enemies glow and drop chests. Chests can contain evolutions.',
+  'Kill quickly to build your combo. Getting hit resets it.',
+  'Your ultimate (RIGHT CLICK / E) charges from kills. Save it for bosses.',
+  'Magnet pickups vacuum up every XP crystal on the map.',
+  'Shards buy permanent upgrades in the Lab. Every run counts.',
+  'Check the Codex to see which passive evolves which weapon.',
+  'Reroll a bad hand of upgrades with R or the reroll button.',
+  'The Daily Challenge lets you try ships you have not unlocked yet.',
+  'Beat an arena on Normal to unlock Hard difficulty.',
+];
