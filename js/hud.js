@@ -37,7 +37,7 @@ function bar(ctx, x, y, w, h, frac, color, bg = 'rgba(255,255,255,0.08)', glow =
 
 export function drawHUD(run, ctx, cw, ch, dpr, fps) {
   const P = run.player, st = P.st;
-  const u = dpr * clamp(ch / dpr / 900, 0.8, 1.25);
+  const u = dpr * clamp(Math.min(ch / dpr / 820, cw / dpr / 1300), 0.9, 1.3);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalCompositeOperation = 'source-over';
 

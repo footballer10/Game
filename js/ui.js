@@ -464,6 +464,7 @@ export const UI = {
         ${rng('sfx', 'Sound effects volume', 0, 1, 0.05)}
         ${tog('muted', 'Mute everything (M)')}
         ${rng('shake', 'Screen shake', 0, 1.5, 0.1)}
+        <div class="set"><span>Graphics quality<br><small class="muted">Auto lowers the resolution if the game runs slowly.</small></span><select data-quality>${[['auto', 'Auto (recommended)'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low (fastest)']].map(([v, n]) => `<option value="${v}" ${s.quality === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
         ${rng('particles', 'Particle amount', 0.2, 1, 0.1)}
         ${tog('dmgNumbers', 'Damage numbers')}
         ${tog('flashes', 'Screen flashes')}
@@ -478,6 +479,7 @@ export const UI = {
     on('[data-rng]', 'input', (e, el) => { s[el.dataset.rng] = +el.value; Audio.applySettings(); Save.save(); });
     on('[data-rng]', 'change', (e, el) => { if (el.dataset.rng === 'sfx') Audio.play('select'); });
     click('[data-tog]', (e, el) => { const k = el.dataset.tog; s[k] = !s[k]; el.classList.toggle('on', s[k]); Audio.applySettings(); Save.save(); Audio.play('select'); });
+    on('[data-quality]', 'change', (e, el) => { s.quality = el.value; Save.save(); App.applyQuality(); Audio.play('select'); });
     on('[data-name]', 'input', (e, el) => { Save.data.name = el.value.slice(0, 12); Save.save(); });
     click('[data-export]', () => { const ta = root().querySelector('[data-io]'); ta.value = Save.export(); ta.select(); });
     click('[data-import]', () => {

@@ -15,10 +15,45 @@ Save.load();
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d', { alpha: false });
 let dpr = 1, cw = 0, ch = 0;
+// ---- Render resolution / adaptive quality ----
+// "dpr" is the render scale: canvas pixels per CSS pixel. Lower = faster on weak GPUs.
+const SCALES = [2, 1.5, 1.25, 1, 0.85, 0.7, 0.6];
+const Quality = {
+  autoIdx: -1,          // index into SCALES chosen by the auto system
+  goodT: 0, badT: 0,
+  winT: 0, winN: 0,
+  maxScale() { return Math.min(window.devicePixelRatio || 1, 2); },
+  scale() {
+    const q = Save.data.settings.quality;
+    if (q === 'high') return this.maxScale();
+    if (q === 'medium') return Math.min(this.maxScale(), 1);
+    if (q === 'low') return 0.7;
+    if (this.autoIdx < 0) this.autoIdx = SCALES.findIndex((s) => s <= Math.min(this.maxScale(), 1.5));
+    return Math.min(SCALES[this.autoIdx], this.maxScale());
+  },
+  // Called every frame while a run is being played.
+  sample(dt) {
+    if (Save.data.settings.quality !== 'auto' || dt > 0.1) return;
+    this.winT += dt; this.winN++;
+    if (this.winT < 1) return;
+    const fps = this.winN / this.winT;
+    this.winT = 0; this.winN = 0;
+    if (fps < 48) { this.badT++; this.goodT = 0; } else if (fps > 57) { this.goodT++; this.badT = 0; } else { this.badT = 0; this.goodT = 0; }
+    if (this.badT >= 2 && this.autoIdx < SCALES.length - 1) { this.autoIdx++; this.badT = 0; resize(); }
+    else if (this.goodT >= 20 && SCALES[this.autoIdx - 1] && SCALES[this.autoIdx - 1] <= this.maxScale()) { this.autoIdx--; this.goodT = 0; resize(); }
+  },
+  particleMult() {
+    const q = Save.data.settings.quality;
+    if (q === 'low') return 0.5;
+    if (q === 'auto' && SCALES[this.autoIdx] <= 0.7) return 0.6;
+    return 1;
+  },
+};
 function resize() {
-  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  dpr = Quality.scale();
   cw = Math.floor(window.innerWidth * dpr); ch = Math.floor(window.innerHeight * dpr);
   canvas.width = cw; canvas.height = ch;
+  dpr = cw / window.innerWidth;
 }
 window.addEventListener('resize', resize);
 resize();
@@ -207,6 +242,8 @@ const App = {
 };
 UI.init(App);
 window.__app = App; // handy for debugging
+App.applyQuality = () => { Quality.autoIdx = -1; resize(); };
+App.quality = Quality;
 
 // Auto-pause when the tab loses focus
 document.addEventListener('visibilitychange', () => { if (document.hidden) App.pause(); });
@@ -231,6 +268,8 @@ function frame(now) {
   if (run) {
     if ((Input.hit('Escape') || Input.hit('KeyP') || Input.pad.pause) && run.state === 'play') App.pause();
     else if (Input.pad.pause && run.state === 'paused') App.resume();
+    if (run.state === 'play') Quality.sample(dt);
+    run.fx.particles.quality = Save.data.settings.particles * Quality.particleMult();
     run.update(dt);
     run.render(ctx, cw, ch, dpr);
     if (run.state !== 'ended') drawHUD(run, ctx, cw, ch, dpr, fps);

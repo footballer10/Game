@@ -19,7 +19,7 @@ function defaults() {
     history: [],         // recent runs
     dailyDone: {},       // date -> best score
     name: '',
-    settings: { music: 0.55, sfx: 0.7, muted: false, shake: 1, dmgNumbers: true, particles: 1, showFps: false, flashes: true },
+    settings: { music: 0.55, sfx: 0.7, muted: false, shake: 1, dmgNumbers: true, particles: 1, showFps: false, flashes: true, quality: 'auto' },
     seenTutorial: false,
     lastShip: 'vanguard', lastArena: 'grid', lastDifficulty: 'normal',
   };
