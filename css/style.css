@@ -663,3 +663,54 @@ b, strong { font-weight: 700; }
 /* endgame: limit break and threat */
 .card.rarity-limit { border-color: #ff2b55; box-shadow: 0 0 30px rgba(255,43,85,.25); }
 .rar.limit { background: #ff2b55; color: #1a0006; }
+
+/* ---------- Co-op ---------- */
+.menu .btn.coopbtn { padding: 11px 22px; border-color: #ff9a3d; color: #ff9a3d; background: rgba(255,154,61,.07); }
+.menu .btn.coopbtn .ms2 { margin-left: auto; font-size: 11px; letter-spacing: .08em; color: var(--dim); font-family: var(--mono); }
+.coop-wrap { display: grid; grid-template-columns: 1fr 360px; gap: 14px; width: 100%; max-width: 1100px; align-items: start; }
+.coop-how ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 10px; color: var(--dim); line-height: 1.45; }
+.coop-how li b { color: #fff; }
+.coop-join .btn.primary { width: 100%; justify-content: center; }
+.coop-join input[data-code] { text-transform: uppercase; letter-spacing: .3em; text-align: center; }
+.coop-status { min-height: 1.4em; }
+.coop-lobby { display: grid; grid-template-columns: 1fr 380px; gap: 14px; width: 100%; max-width: 1180px; flex: 1; min-height: 0; }
+.coop-lobby > .col { min-height: 0; }
+.coop-pilots { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.coop-pilot { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--sc, var(--hair2)); background: rgba(0,0,0,.35); border-radius: 3px; min-height: 92px; }
+.coop-pilot img { width: 64px; height: 64px; flex: none; }
+.coop-pilot.empty { flex-direction: column; justify-content: center; border-style: dashed; border-color: var(--hair2); text-align: center; }
+.cp-wait { font-family: var(--mono); letter-spacing: .15em; font-size: 12px; color: var(--dim); animation: coopPulse 1.4s ease-in-out infinite; }
+.coop-code { font-family: var(--mono); color: var(--gold); letter-spacing: .25em; font-size: 18px; }
+.cp-name { font-family: var(--head); font-weight: 700; font-size: 18px; letter-spacing: .04em; }
+.cp-ship { font-size: 13px; }
+.cp-ready { margin-top: 4px; display: inline-block; font-family: var(--mono); font-size: 11px; letter-spacing: .15em; padding: 2px 8px; border: 1px solid var(--hair2); color: var(--dim); }
+.cp-ready.on { border-color: var(--green); color: var(--green); }
+.coop-cfg { overflow-y: auto; }
+.coop-cfg .tabs { width: 100%; flex-wrap: wrap; }
+.coop-cfg .tab { flex: 1 1 40%; }
+.coop-arenas { display: flex; flex-wrap: wrap; gap: 6px; }
+.coop-arenas .tab { flex: 1 1 45%; }
+.coop-sum .arena-card { cursor: default; margin-bottom: 10px; }
+.coop-bar { display: flex; gap: 18px; justify-content: center; align-items: center; margin: -14px 0 18px; font-family: var(--mono); font-size: 12px; letter-spacing: .14em; }
+.coop-bar .cb-p { color: var(--dim); animation: coopPulse 1.4s ease-in-out infinite; }
+.coop-bar .cb-p.on { color: var(--green); animation: none; }
+.coop-bar .cb-t { color: var(--dim); }
+.coop-bar .cb-t b { color: #fff; }
+.coop-bar .cb-t b.low { color: var(--red); }
+.coop-spin { width: 46px; height: 46px; margin: 18px auto 0; border: 3px solid rgba(255,255,255,.12); border-top-color: var(--c1); border-radius: 50%; animation: coopSpin .9s linear infinite; }
+.coop-team { display: flex; flex-direction: column; gap: 8px; }
+.coop-tp { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border-left: 3px solid var(--sc); background: rgba(0,0,0,.3); }
+.coop-tp > img { width: 44px; height: 44px; flex: none; }
+.coop-tp .tp-body { min-width: 0; flex: 1; }
+.coop-tp .cp-name { font-size: 15px; }
+.coop-tp .tp-st { display: flex; gap: 14px; font-size: 13px; color: var(--dim); }
+.coop-tp .tp-st b { color: #fff; }
+.coop-tp .build { margin-top: 4px; }
+.coop-tp .build .it { width: 30px; height: 30px; }
+@keyframes coopPulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+@keyframes coopSpin { to { transform: rotate(360deg); } }
+@media (max-width: 900px) {
+  .coop-wrap, .coop-lobby { grid-template-columns: 1fr; }
+  .coop-lobby { overflow-y: auto; }
+  .coop-pilots { grid-template-columns: 1fr; }
+}

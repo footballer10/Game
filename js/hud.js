@@ -178,6 +178,29 @@ export function drawHUD(run, ctx, cw, ch, dpr, fps) {
     ctx.globalAlpha = 1;
   }
 
+  // ---- Co-op partner ----
+  if (run.multi) {
+    const Q = run.players.find((x) => x !== P);
+    const qy = hy + hh + 70 * u, qf = Q.down ? 0 : clamp(Q.hp / Q.st.maxHp, 0, 1);
+    panel(ctx, hx - 10 * u, qy - 8 * u, hw + 20 * u, 34 * u, u, Q.ship.color);
+    txt(ctx, Q.name, hx, qy + 3 * u, 11 * u, Q.ship.color, 'left', 700, 'middle', MONO);
+    txt(ctx, Q.down ? 'DOWN' : `${Math.ceil(Q.hp)}/${Q.st.maxHp}`, hx + hw, qy + 3 * u, 10 * u, Q.down ? '#ff3d5e' : 'rgba(214,226,255,0.7)', 'right', 600, 'middle', MONO);
+    ctx.fillStyle = 'rgba(255,255,255,0.07)'; ctx.fillRect(hx, qy + 12 * u, hw, 6 * u);
+    ctx.fillStyle = Q.down ? '#ff3d5e' : qf < 0.3 ? '#ff3d5e' : '#3dff9e'; ctx.fillRect(hx, qy + 12 * u, hw * (Q.down ? Math.min(1, Q.reviveT / 3) : qf), 6 * u);
+    if (P.down && run.state === 'play') {
+      const k = 0.7 + 0.3 * Math.sin(run.realTime * 4);
+      ctx.globalAlpha = k;
+      txt(ctx, 'YOU ARE DOWN', cw / 2, ch * 0.68, 22 * u, '#ff3d5e', 'center', 700, 'middle');
+      ctx.globalAlpha = 1;
+      txt(ctx, `${Q.name} can revive you by flying close for 3 seconds`, cw / 2, ch * 0.68 + 24 * u, 13 * u, 'rgba(214,226,255,0.8)', 'center', 500, 'middle');
+    }
+  }
+  if (run.net && run.net.stallT > 0.6 && run.state !== 'ended') {
+    panel(ctx, cw / 2 - 150 * u, ch * 0.3 - 22 * u, 300 * u, 44 * u, u, '#ff9a3d');
+    txt(ctx, 'WAITING FOR PARTNER' + '.'.repeat(1 + Math.floor(run.realTime * 2 + run.net.stallT * 2) % 3), cw / 2, ch * 0.3, 15 * u, '#ff9a3d', 'center', 700, 'middle', MONO);
+  }
+  if (run.net && run.net.desync) txt(ctx, 'SYNC ERROR · the two games have drifted apart', cw / 2, ch - 14 * u, 11 * u, '#ff3d5e', 'center', 600, 'middle', MONO);
+
   // ---- Timer & timeline ----
   const cx = cw / 2;
   let timerText = fmtTime(run.time);
@@ -288,6 +311,7 @@ export function drawHUD(run, ctx, cw, ch, dpr, fps) {
     for (const g of run.pickups) if (g.type === 'chest') arrows.push([g.x, g.y, '#ffe23d', 10]);
     for (const c of run.crates || []) arrows.push([c.x, c.y, '#ffae00', 8]);
     if (run.player.hp < run.player.st.maxHp * 0.6) for (const g of run.pickups) if (g.type === 'heal') arrows.push([g.x, g.y, '#3dff9e', 9]);
+    if (run.multi) for (const Q of run.players) if (Q !== run.player) arrows.push([Q.x, Q.y, Q.down ? '#ff3d5e' : Q.ship.color, Q.down ? 15 : 12]);
     for (const [x, y, col, s] of arrows) {
       const [sx, sy] = v.toScreen(x, y);
       const m = 40 * u;

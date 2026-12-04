@@ -1,5 +1,7 @@
 // Procedural audio: synthesized SFX and a synthwave music sequencer (Web Audio API).
 import { Save } from './save.js';
+// effects and audio keep the browser's own random numbers, so co-op's seeded simulation never depends on them
+const NR = Math.random;
 
 let ctx = null, master, musicBus, sfxBus, comp, noiseBuf, delay, delayFb, delayWet;
 let voices = 0;
@@ -28,7 +30,7 @@ function init() {
   // noise
   noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 1.5, ctx.sampleRate);
   const d = noiseBuf.getChannelData(0);
-  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  for (let i = 0; i < d.length; i++) d[i] = NR() * 2 - 1;
   Audio.applySettings();
 }
 
@@ -61,12 +63,12 @@ function osc(type, freq, t, dur, vol, { bus = sfxBus, freqEnd = null, attack = 0
 function noise(t, dur, vol, { bus = sfxBus, type = 'lowpass', freq = 2000, freqEnd = null, q = 0.8, attack = 0.002 } = {}) {
   const s = ctx.createBufferSource();
   s.buffer = noiseBuf;
-  s.playbackRate.value = 0.8 + Math.random() * 0.4;
+  s.playbackRate.value = 0.8 + NR() * 0.4;
   const f = ctx.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(freq, t); f.Q.value = q;
   if (freqEnd) f.frequency.exponentialRampToValueAtTime(Math.max(30, freqEnd), t + dur);
   const g = ctx.createGain(); env(g, t, attack, vol, dur);
   s.connect(f); f.connect(g); g.connect(bus);
-  s.start(t, Math.random() * 0.5); voiceStart(s, t + attack + dur + 0.05);
+  s.start(t, NR() * 0.5); voiceStart(s, t + attack + dur + 0.05);
 }
 
 // ---------------- SFX ----------------
@@ -75,7 +77,7 @@ const SFX = {
   shotgun(t) { noise(t, 0.12, 0.14, { freq: 3000, freqEnd: 400 }); osc('square', 220, t, 0.08, 0.06, { freqEnd: 80 }); },
   rail(t) { osc('sawtooth', 1800, t, 0.25, 0.09, { freqEnd: 120, filter: 5000 }); noise(t, 0.18, 0.1, { type: 'highpass', freq: 3000 }); },
   laser(t) { osc('sawtooth', 600, t, 0.12, 0.035, { freqEnd: 900, filter: 2500 }); },
-  zap(t) { noise(t, 0.09, 0.1, { type: 'bandpass', freq: 5000, q: 2 }); osc('sawtooth', 1400 + Math.random() * 800, t, 0.06, 0.04, { freqEnd: 400 }); },
+  zap(t) { noise(t, 0.09, 0.1, { type: 'bandpass', freq: 5000, q: 2 }); osc('sawtooth', 1400 + NR() * 800, t, 0.06, 0.04, { freqEnd: 400 }); },
   missile(t) { noise(t, 0.25, 0.05, { type: 'bandpass', freq: 900, freqEnd: 2500, q: 1.5 }); },
   flame(t) { noise(t, 0.12, 0.05, { type: 'bandpass', freq: 700, q: 0.7 }); },
   hit(t, p = 1) { osc('triangle', 300 * p, t, 0.04, 0.05, { freqEnd: 140 }); },

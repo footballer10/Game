@@ -13,6 +13,7 @@ import { bossPortrait } from './bossart.js';
 import { ico } from './icons.js';
 import { toggleFullscreen, isFullscreen } from './screen.js';
 import { Floor } from './backdrop.js';
+import { Coop } from './coop.js';
 const SH = ico('shard', 'i-shard');
 const LOCK = ' ' + ico('lock');
 const CHK = ' ' + ico('check', 'i-inline');
@@ -108,6 +109,39 @@ window.addEventListener('keydown', (e) => {
 });
 const topbar = (title, back = true) => `<div class="topbar">${back ? `<button class="btn small back" data-back>${ico('back')}BACK</button>` : '<span></span>'}<h2>${title}</h2><span class="shards">${fmtNum(Save.data.shards)}</span></div>`;
 function backTo(fn) { click('[data-back]', () => { Audio.play('back'); fn(); }); setKeys((e) => { if (e.key === 'Escape') { Audio.play('back'); fn(); return true; } }); }
+
+// ---------- co-op helpers ----------
+// partner status line and 30 second auto-pick for shared level-ups and relics
+function coopBar(run) {
+  if (!run.multi) return '';
+  const done = run.coopWaiting().every((P) => P.idx === run.local);
+  const partner = run.players.find((P) => P.idx !== run.local);
+  return `<div class="coop-bar"><span class="cb-p ${done ? 'on' : ''}" data-partner>${done ? 'PARTNER HAS CHOSEN' : escapeHtml(partner.name) + ' IS CHOOSING'}</span><span class="cb-t">AUTO-PICK IN <b data-cdown>30s</b></span></div>`;
+}
+function coopTeam(r) {
+  const c = r.coop;
+  return `<h3 class="mt">CO-OP TEAM</h3><div class="coop-team">${c.players.map((p, i) => { const sh = shipById(p.ship) || SHIPS[0]; return `<div class="coop-tp" style="--sc:${p.color}"><img src="${shipImg(sh, 48)}" alt=""><div class="tp-body"><div class="cp-name">${escapeHtml(p.name)}${i === c.local ? ' <span class="muted">(YOU)</span>' : ''}</div><div class="tp-st"><span><b>${fmtNum(p.damage)}</b> damage</span><span><b>${fmtNum(p.kills)}</b> kills</span></div><div class="build">${p.weapons.map((w) => w.fusion && FUSIONS[w.fusion] ? `<div class="it fused" title="${FUSIONS[w.fusion].name}"><img src="${wIcon(w.id, true)}"></div>` : `<div class="it ${w.evo ? 'evo' : ''}" title="${WEAPONS[w.id].name}"><img src="${wIcon(w.id, w.evo)}"></div>`).join('')}</div></div></div>`; }).join('')}</div><div class="hint mt">Co-op runs are not posted to the leaderboards.</div>`;
+}
+let coopDeadline = null;
+function coopTimer(run, auto) {
+  const seq = run.menuSeq;
+  if (!coopDeadline || coopDeadline.seq !== seq) coopDeadline = { seq, at: performance.now() + 30000 };
+  const tick = () => {
+    const el = root().querySelector('[data-cdown]');
+    if (!el || run.menuSeq !== seq || run.sentSeq === seq || App.run !== run) return;
+    const left = Math.ceil((coopDeadline.at - performance.now()) / 1000);
+    if (left <= 0) { auto(); return; }
+    el.textContent = left + 's';
+    el.classList.toggle('low', left <= 10);
+    setTimeout(tick, 250);
+  };
+  tick();
+}
+Coop.listeners.add((kind, why) => {
+  const inLobby = !!root().querySelector('[data-coop-lobby]');
+  if (kind === 'lost') { if (inLobby) UI.coop(why); else if (!(App && App.run && App.run.net)) UI.toast('CO-OP', why || 'Connection lost.'); }
+  else if (inLobby && UI._coopRender) UI._coopRender();
+});
 
 // ---------- unlock helpers ----------
 export const Unlocks = {
@@ -276,6 +310,7 @@ export const UI = {
           <nav class="menu">
             <button class="btn primary play" data-go="setup">${ico('play')}<span>PLAY</span><span class="kbd">ENTER</span></button>
             ${s.suspended ? `<button class="btn resumebtn" data-resumerun>${ico('play')}<span>RESUME ${s.suspended.opts.mode === 'gauntlet' ? 'GAUNTLET' : 'ENDLESS'}<span class="rs">${s.suspended.opts.mode === 'gauntlet' ? `STAGE ${(s.suspended.gStage || 0) + 1}/6 · ` : ''}${escapeHtml((arenaById(s.suspended.opts.arena) || {}).name || '')} · ${(DIFFICULTIES[s.suspended.opts.difficulty] || {}).name || ''} · ${fmtTime(s.suspended.time)} · LV ${s.suspended.player.level}</span></span></button>` : ''}
+            <button class="btn coopbtn" data-go="coop">${ico('target')}<span>CO-OP</span><span class="ms2">2 PLAYERS ONLINE</span></button>
             <button class="btn gold dailybtn" data-go="daily">${ico('calendar')}<span>DAILY CHALLENGE</span>${dailyNew ? '<span class="badge-new">NEW</span>' : ''}</button>
             <div class="mgrid">
               ${item('hangar', 'HANGAR', `${SHIPS.filter((x) => s.ships[x.id]).length}/${SHIPS.length} ships`)}
@@ -444,6 +479,137 @@ export const UI = {
       setKeys((e) => { if (e.key === 'Escape') { Audio.play('back'); UI.title(); return true; } if (e.key === 'Enter') { launch(); return true; } });
     };
     render();
+  },
+
+  // ---------------- Co-op ----------------
+  coop(msg) {
+    const s = Save.data;
+    const render = (status = msg || '') => {
+      if (!Coop.link) {
+        set(`<div class="screen dim" data-coop-lobby>
+          ${topbar('CO-OP')}
+          <div class="coop-wrap">
+            <div class="panel coop-how"><h3>PLAY TOGETHER</h3>
+              <ul>
+                <li><b>Two pilots, one arena.</b> Each of you flies your own ship with your own Lab upgrades and mastery.</li>
+                <li><b>Shared XP.</b> Every gem either of you collects fills one team bar, so you level up together.</li>
+                <li><b>Both choose.</b> On a level-up the game pauses for both of you. You each pick from your own cards, and play resumes once you have both chosen. A 30 second timer picks for anyone who stalls.</li>
+                <li><b>Revive.</b> If your hull breaks you go down. Your partner hovers over you for 3 seconds to bring you back. The run ends when you are both down.</li>
+                <li><b>Tougher waves.</b> Enemies have more health and arrive faster to match two ships. Relics and supply caches go to whoever earned them.</li>
+                <li>Shards, mastery and awards go to each player's own save. Co-op scores are kept off the solo leaderboards.</li>
+              </ul>
+            </div>
+            <div class="panel coop-join">
+              <h3>YOUR PILOT NAME</h3>
+              <div class="submit-row"><input type="text" maxlength="12" placeholder="PILOT" value="${escapeHtml(s.name || '')}" data-pname autocomplete="off"></div>
+              <h3 class="mt">HOST</h3>
+              <button class="btn primary" data-host>${ico('play')}CREATE A ROOM</button>
+              <div class="hint mt">You get a five-letter code to send to your partner.</div>
+              <h3 class="mt">JOIN</h3>
+              <div class="submit-row"><input type="text" maxlength="5" placeholder="ROOM CODE" data-code autocomplete="off" spellcheck="false"><button class="btn gold" data-join>JOIN</button></div>
+              <div class="hint mt coop-status" data-status>${escapeHtml(status)}</div>
+            </div>
+          </div>
+        </div>`);
+        backTo(() => { Coop.leave(true); UI.title(); });
+        const st = (t) => { const el = root().querySelector('[data-status]'); if (el) el.innerHTML = t; };
+        const saveName = () => { const el = root().querySelector('[data-pname]'); const v = ((el && el.value) || '').trim().slice(0, 12); if (v !== (s.name || '')) { s.name = v; Save.save(); } };
+        click('[data-host]', async () => {
+          saveName(); Audio.play('select'); st('Creating a room…');
+          try { await Coop.host(); render(); } catch (e) { Coop.leave(true); st(`<span style="color:var(--red)">${escapeHtml(e.message || 'Could not create a room.')}</span>`); }
+        });
+        const join = async () => {
+          const inp = root().querySelector('[data-code]');
+          const code = ((inp && inp.value) || '').trim().toUpperCase();
+          if (!/^[A-Z]{5}$/.test(code)) { st('<span style="color:var(--red)">Room codes are five letters.</span>'); return; }
+          saveName();
+          Audio.play('select'); st('Connecting…');
+          try { await Coop.join(code); render(); } catch (e) { Coop.leave(true); st(`<span style="color:var(--red)">${escapeHtml(e.message || 'Could not join.')}</span>`); }
+        };
+        click('[data-join]', join);
+        setKeys((e) => {
+          if (e.target && e.target.tagName === 'INPUT') { if (e.key === 'Enter' && e.target.dataset.code !== undefined) join(); return true; }
+          if (e.key === 'Escape') { Audio.play('back'); UI.title(); return true; }
+        });
+        return;
+      }
+      const host = Coop.role === 'host', me = Coop.me, them = Coop.them, cfg = Coop.cfg;
+      const pilotCard = (p, mine) => {
+        if (!p) return `<div class="coop-pilot empty"><div class="cp-wait">WAITING FOR PARTNER…</div><div class="hint">Send them the code <b class="coop-code">${escapeHtml(Coop.code)}</b></div></div>`;
+        const sh = shipById(p.ship) || SHIPS[0];
+        const ready = host ? (mine || p.ready) : p.ready;
+        return `<div class="coop-pilot" style="--sc:${sh.color}"><img src="${shipImg(sh, 72)}" alt=""><div><div class="cp-name">${escapeHtml(p.name || 'PILOT')}${mine ? ' <span class="muted">(YOU)</span>' : ''}</div><div class="cp-ship" style="color:${sh.color}">${sh.name} · M${masteryLevel((p.prof && p.prof.mastery) || 0)}</div><div class="cp-ready ${ready ? 'on' : ''}">${mine && host ? 'HOST' : ready ? 'READY' : 'NOT READY'}</div></div></div>`;
+      };
+      const modes = [['main', 'MAIN RUN'], ['endless', 'ENDLESS'], ['bossrush', 'BOSS RUSH'], ['gauntlet', 'GAUNTLET']];
+      const arena = arenaById(cfg.arena) || ARENAS[0];
+      if (host) {
+        if (!Unlocks.mode(cfg.mode)) cfg.mode = 'main';
+        const ai = ARENAS.findIndex((a) => a.id === cfg.arena);
+        if (ai < 0 || !Unlocks.arena(ai)) cfg.arena = 'grid';
+        if (!Unlocks.diff(cfg.difficulty)) cfg.difficulty = 'normal';
+      }
+      set(`<div class="screen dim" data-coop-lobby>
+        ${topbar('CO-OP LOBBY · ROOM ' + escapeHtml(Coop.code))}
+        <div class="coop-lobby">
+          <div class="col">
+            <div class="panel"><h3>PILOTS</h3><div class="coop-pilots">${pilotCard(me, true)}${pilotCard(them, false)}</div></div>
+            <div class="panel col" style="flex:1;min-height:0"><h3>YOUR SHIP</h3>
+              <div class="ship-grid">${SHIPS.filter((sh) => Unlocks.ship(sh)).map((sh) => `<div class="ship-card ${me.ship === sh.id ? 'sel' : ''}" data-ship="${sh.id}" style="--sc:${sh.color}"><img src="${shipImg(sh)}" alt=""><div class="sn" style="color:${sh.color}">${sh.name}</div></div>`).join('')}</div>
+            </div>
+          </div>
+          <div class="panel col coop-cfg">
+            <h3>MISSION ${host ? '' : '<span class="muted">· THE HOST CHOOSES</span>'}</h3>
+            ${host ? `
+              <div class="tabs">${modes.map(([m, n]) => `<button class="tab ${cfg.mode === m ? 'active' : ''}" data-mode="${m}" ${Unlocks.mode(m) ? '' : 'disabled'}>${n}${Unlocks.mode(m) ? '' : LOCK}</button>`).join('')}</div>
+              ${cfg.mode === 'gauntlet' ? '<div class="hint mt">All six arenas back to back.</div>' : `<div class="coop-arenas mt">${ARENAS.map((a, i) => `<button class="tab ${cfg.arena === a.id ? 'active' : ''}" data-arena="${a.id}" ${Unlocks.arena(i) ? '' : 'disabled'}>${a.name}${Unlocks.arena(i) ? '' : LOCK}</button>`).join('')}</div>`}
+              <h3 class="mt">DIFFICULTY</h3>
+              <div class="diff-row">${DIFF_ORDER.map((d) => `<button class="diff-btn ${cfg.difficulty === d ? 'sel' : ''}" style="--dc:${DIFFICULTIES[d].color}" data-diff="${d}" ${Unlocks.diff(d) ? '' : 'disabled'}>${DIFFICULTIES[d].name}${Unlocks.diff(d) ? '' : LOCK}</button>`).join('')}</div>`
+            : `<div class="coop-sum"><div class="arena-card sel" style="--ac1:${arena.c1}"><div class="thumb" style="background-image:url(${arenaThumb(cfg.mode === 'gauntlet' ? ARENAS[0] : arena)})"></div><div class="an">${cfg.mode === 'gauntlet' ? 'ALL SIX ARENAS' : arena.name}</div></div>
+                <div class="bd"><span>Mode</span><b>${(modes.find((m) => m[0] === cfg.mode) || modes[0])[1]}</b></div>
+                <div class="bd"><span>Difficulty</span><b style="color:${DIFFICULTIES[cfg.difficulty].color}">${DIFFICULTIES[cfg.difficulty].name}</b></div></div>`}
+            <div class="diff-desc">${escapeHtml(DIFFICULTIES[cfg.difficulty].desc)} Co-op adds 50% enemy health and 35% more spawns.</div>
+            <div class="launch">
+              ${host ? `<button class="btn primary" data-start ${Coop.canStart() ? '' : 'disabled'}>LAUNCH TOGETHER${ico('arrow')}</button><div class="hint mt" style="text-align:center">${!them ? 'Waiting for your partner to join.' : them.ready ? 'Your partner is ready.' : 'Waiting for your partner to press READY.'}</div>`
+              : `<button class="btn ${me.ready ? 'gold' : 'primary'}" data-ready>${me.ready ? 'READY · WAITING FOR HOST' : 'READY'}</button><div class="hint mt" style="text-align:center">The host launches once you are ready.</div>`}
+              <div class="hint mt coop-status" data-status>${escapeHtml(status)}</div>
+            </div>
+          </div>
+        </div>
+      </div>`);
+      backTo(() => { Coop.leave(true); render('You left the room.'); });
+      click('[data-ship]', (e, el) => { Audio.play('select'); Coop.setShip(el.dataset.ship); });
+      click('[data-mode]', (e, el) => { if (!el.disabled) { Audio.play('select'); Coop.setCfg({ mode: el.dataset.mode }); } });
+      click('[data-arena]', (e, el) => { if (!el.disabled) { Audio.play('select'); Coop.setCfg({ arena: el.dataset.arena }); } });
+      click('[data-diff]', (e, el) => { if (!el.disabled) { Audio.play('select'); Coop.setCfg({ difficulty: el.dataset.diff }); } });
+      click('[data-ready]', () => { Audio.play('select'); Coop.setReady(!Coop.me.ready); });
+      click('[data-start]', () => { if (Coop.canStart()) { Audio.play('select'); Coop.start(); } });
+      setKeys((e) => {
+        if (e.key === 'Escape') { Audio.play('back'); Coop.leave(true); render('You left the room.'); return true; }
+        if (e.key === 'Enter') { if (host) { if (Coop.canStart()) Coop.start(); } else Coop.setReady(!Coop.me.ready); return true; }
+      });
+    };
+    UI._coopRender = render;
+    render();
+  },
+  // co-op level-up / relic: show who is still choosing
+  coopWait() {
+    const run = App.run;
+    if (!run || !run.multi) return;
+    const left = run.coopWaiting().filter((P) => P.idx !== run.local);
+    if (run.sentSeq !== run.menuSeq) {
+      // still choosing here: just flag that the partner is done
+      const b = root().querySelector('[data-partner]');
+      if (b && !left.length) { b.classList.add('on'); b.textContent = 'PARTNER HAS CHOSEN'; }
+      return;
+    }
+    set(`<div class="screen overlay">
+      <div class="lvl-title">${run.state === 'relic' ? 'RELIC CHOSEN' : 'UPGRADE CHOSEN'}</div>
+      <div class="lvl-sub">${left.length ? `WAITING FOR ${left.map((P) => escapeHtml(P.name)).join(', ')} TO CHOOSE` : 'STARTING…'}</div>
+      <div class="coop-spin"></div>
+      <div class="hint mt">Play resumes once both pilots have chosen.</div>
+    </div>`);
+    setKeys(() => true);
+    UI._padCards = null;
   },
 
   // ---------------- Daily ----------------
@@ -867,13 +1033,15 @@ export const UI = {
       set(`<div class="screen overlay">
         <div class="lvl-title">LEVEL UP!</div>
         <div class="lvl-sub">LEVEL ${run.player.level - run.levelQueue} · CHOOSE AN UPGRADE${run.levelQueue > 0 ? ` · ${run.levelQueue} MORE TO GO` : ''}</div>
+        ${coopBar(run)}
         <div class="cards">${offs.map((o, i) => UI.offerCard(o, i, run)).join('')}</div>
         <div class="lvl-actions">
           <button class="btn small" data-reroll ${run.rerolls > 0 ? '' : 'disabled'}>${ico('reroll')}REROLL (${run.rerolls}) · R</button>
           <button class="btn small" data-build>VIEW BUILD</button>
         </div>
       </div>`);
-      const choose = (i) => { if (!offs[i]) return; UI.clear(); run.chooseOffer(i); };
+      const choose = (i) => { if (!offs[i]) return; UI.clear(); run.chooseOffer(i); if (run.multi) UI.coopWait(); };
+      if (run.multi) coopTimer(run, () => choose(Math.floor(Math.random() * offs.length)));
       click('[data-card]', (e, el) => choose(+el.dataset.card));
       click('[data-reroll]', () => { const r = run.reroll(); if (r) { Audio.play('select'); render(r); } });
       click('[data-build]', () => UI.buildView(() => render(run.currentOffers)));
@@ -892,14 +1060,16 @@ export const UI = {
     set(`<div class="screen overlay">
       <div class="lvl-title" style="color:#ff9a3d">BOSS RELIC</div>
       <div class="lvl-sub">CHOOSE ONE · IT LASTS THE WHOLE RUN</div>
+      ${coopBar(run)}
       <div class="cards">${opts.map((id, i) => { const R = RELICS[id]; return `<div class="card relic-card" data-card="${i}" style="--cc:${R.color};animation-delay:${i * 0.06}s">
         <span class="key">${i + 1}</span><div class="cimg"><img src="${rIcon(id)}"></div><div class="ct">RELIC</div><div class="cn">${R.name.toUpperCase()}</div>
         <div class="rel-up">▲ ${escapeHtml(R.up)}</div><div class="rel-down">▼ ${escapeHtml(R.down)}</div></div>`; }).join('')}</div>
       <div class="lvl-actions"><button class="btn" data-skip>SKIP · REPAIR 25% HULL + 20 SHARDS <span class="kbd">S</span></button></div>
       ${run.player.relics.length ? `<div class="build mt tipped" style="justify-content:center">${relicItems(run.player.relics)}</div>` : ''}
     </div>`);
-    const choose = (i) => { if (!opts[i]) return; UI.clear(); run.chooseRelic(i); };
-    const skip = () => { UI.clear(); run.chooseRelic(-1); };
+    const choose = (i) => { if (!opts[i]) return; UI.clear(); run.chooseRelic(i); if (run.multi) UI.coopWait(); };
+    const skip = () => { UI.clear(); run.chooseRelic(-1); if (run.multi) UI.coopWait(); };
+    if (run.multi) coopTimer(run, () => choose(0));
     click('[data-card]', (e, el) => choose(+el.dataset.card));
     click('[data-skip]', skip);
     setKeys((e) => { const n = parseInt(e.key, 10); if (n >= 1 && n <= opts.length) { choose(n - 1); return true; } if (e.key === 's' || e.key === 'S') { skip(); return true; } return e.key === 'Escape' || e.code === 'Space'; });
@@ -984,9 +1154,10 @@ export const UI = {
         <button class="btn" data-build>VIEW BUILD</button>
         <button class="btn" data-settings>SETTINGS</button>
         <button class="btn" data-fs>${isFullscreen() ? 'EXIT FULLSCREEN' : 'FULLSCREEN'} <span class="kbd">F</span></button>
-        ${run.mode === 'endless' || run.mode === 'gauntlet' ? '<button class="btn" data-savequit>SAVE &amp; QUIT</button>' : ''}
-        <button class="btn danger" data-quit>ABANDON RUN</button>
+        ${!run.net && (run.mode === 'endless' || run.mode === 'gauntlet') ? '<button class="btn" data-savequit>SAVE &amp; QUIT</button>' : ''}
+        <button class="btn danger" data-quit>${run.net ? 'LEAVE CO-OP RUN' : 'ABANDON RUN'}</button>
       </div>
+      ${run.net ? '<div class="gold mt">CO-OP: THE GAME KEEPS RUNNING. YOUR SHIP HOLDS STILL WHILE THIS MENU IS OPEN.</div>' : ''}
       <div class="hint mt">Tip: ${escapeHtml(pick(TIPS))}</div>
     </div>`);
     click('[data-resume]', () => App.resume());
@@ -994,7 +1165,7 @@ export const UI = {
     click('[data-fs]', () => { toggleFullscreen(); setTimeout(() => UI.pause(), 300); });
     click('[data-settings]', () => UI.settings(() => UI.pause()));
     click('[data-savequit]', () => App.saveQuit());
-    click('[data-quit]', () => { if (confirm('Abandon this run? You will still earn Shards for what you did.')) App.abandon(); });
+    click('[data-quit]', () => { if (confirm(run.net ? 'Leave this co-op run? It ends for your partner too. You still earn Shards for what you did.' : 'Abandon this run? You will still earn Shards for what you did.')) App.abandon(); });
     setKeys((e) => { if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') { App.resume(); return true; } });
   },
 
@@ -1005,7 +1176,7 @@ export const UI = {
     const key = boardKey(r.mode, r.arena, r.difficulty, r.daily);
     const isRush = r.mode === 'bossrush';
     const bd = r.breakdown || {};
-    const reasonText = r.reason === 'overload' ? 'CORE OVERLOAD' : won ? 'VICTORY' : 'DESTROYED';
+    const reasonText = r.reason === 'disconnected' ? 'LINK LOST' : r.reason === 'overload' ? 'CORE OVERLOAD' : won ? 'VICTORY' : 'DESTROYED';
     const titleColor = won ? 'var(--gold)' : 'var(--red)';
     const box = (v, k) => `<div class="statbox"><div class="v">${v}</div><div class="k">${k}</div></div>`;
     const G = runGrade(r);
@@ -1020,7 +1191,7 @@ export const UI = {
             <div class="grade" style="--gc:${G.color}">${G.g}<small>GRADE</small></div>
             <div><div class="score-big" data-count="${r.score}">0</div><div class="hint">${escapeHtml(G.why)}</div></div>
           </div>
-          ${r.newBest ? `<div class="gold newbest">${ico('star')} NEW PERSONAL BEST</div>` : `<div class="muted">Personal best: ${fmtNum(r.prevBest || 0)}</div>`}
+          ${r.coop ? '<div class="muted">TEAM SCORE</div>' : r.newBest ? `<div class="gold newbest">${ico('star')} NEW PERSONAL BEST</div>` : `<div class="muted">Personal best: ${fmtNum(r.prevBest || 0)}</div>`}
           <div class="mt">
             ${isRush ? `<div class="bd"><span>Clear time</span><b>${won ? fmtTimeMs(r.time) : 'DNF'}</b></div>` : `
             <div class="bd"><span>Kills × combo</span><b>${fmtNum(bd.kills || 0)}</b></div>
@@ -1029,9 +1200,9 @@ export const UI = {
             ${bd.time ? `<div class="bd"><span>Survival time</span><b>${fmtNum(bd.time)}</b></div>` : ''}`}
             <div class="bd"><span>Shards earned</span><b class="gold">${SH} ${fmtNum(r.shards)}</b></div>
           </div>
-          <h3 class="mt">LEADERBOARD</h3>
+          ${r.coop ? coopTeam(r) : `<h3 class="mt">LEADERBOARD</h3>
           <div class="submit-row"><input type="text" maxlength="12" placeholder="YOUR NAME" value="${escapeHtml(Save.data.name)}" data-name><button class="btn gold" data-submit>SAVE NAME</button></div>
-          <div class="hint mt" data-sub-status>${r.score <= 0 ? (r.mode === 'bossrush' ? 'Complete Boss Rush to post a time.' : 'No score to post.') : r.newBest ? 'Posting your new personal best…' : `Your best here is ${fmtNum(r.prevBest)}, already on the board. Beat it to replace it.`}</div>
+          <div class="hint mt" data-sub-status>${r.score <= 0 ? (r.mode === 'bossrush' ? 'Complete Boss Rush to post a time.' : 'No score to post.') : r.newBest ? 'Posting your new personal best…' : `Your best here is ${fmtNum(r.prevBest)}, already on the board. Beat it to replace it.`}</div>`}
           ${r.missions ? `<h3 class="mt">DAILY MISSIONS ${r.missions.shards ? `<span class="gold">+${SH}${r.missions.shards}</span>` : ''}</h3>${missionList(r.missions.completed, true)}` : ''}
         </div>
         <div class="panel">
@@ -1053,13 +1224,16 @@ export const UI = {
           ${r.discoveredNames && r.discoveredNames.length ? `<div class="hint mt">Codex: discovered ${r.discoveredNames.join(', ')}</div>` : ''}
         </div>
       </div>
-      <div class="res-actions">
+      ${r.coop ? `<div class="res-actions">
+        ${Coop.link ? '<button class="btn primary" data-lobby data-primary>BACK TO LOBBY · ENTER</button>' : '<button class="btn primary" data-coopnew data-primary>CO-OP MENU · ENTER</button>'}
+        <button class="btn" data-menu>MAIN MENU</button>
+      </div>` : `<div class="res-actions">
         <button class="btn primary" data-retry data-primary>${r.mode === 'daily' ? 'RETRY DAILY' : 'FLY AGAIN'} · ENTER</button>
         <button class="btn" data-setup>CHANGE SHIP</button>
         <button class="btn gold" data-share>${ico('target')}CHALLENGE A FRIEND</button>
         <button class="btn" data-lb>LEADERBOARD</button>
         <button class="btn" data-menu>MAIN MENU</button>
-      </div>
+      </div>`}
       <div class="share-box" data-share-box hidden><div class="hint">Send this link to a friend. They play your exact ship, arena and upgrade offers and try to beat your score.</div><input type="text" readonly data-share-url></div>
     </div>`);
     // score counts up with an ease-out so the result lands with some weight
@@ -1106,6 +1280,14 @@ export const UI = {
       Audio.play('coin');
     });
     click('[data-retry]', () => App.retry());
+    const lobby = () => { App.toMenu(); if (Coop.link) Coop.backToLobby(); UI.coop(); };
+    click('[data-lobby]', lobby);
+    click('[data-coopnew]', lobby);
+    if (r.coop) {
+      click('[data-menu]', () => { Coop.leave(true); App.toMenu(); UI.title(); });
+      setKeys((e) => { if (e.key === 'Enter') { lobby(); return true; } if (e.key === 'Escape') { Coop.leave(true); App.toMenu(); UI.title(); return true; } });
+      return;
+    }
     click('[data-setup]', () => { App.toMenu(); UI.setup(r.mode === 'daily' ? 'main' : r.mode); });
     click('[data-lb]', () => { App.toMenu(); UI.leaderboards({ mode: r.mode, arena: r.arena, diff: r.difficulty, day: 0 }); });
     click('[data-menu]', () => { App.toMenu(); UI.title(); });

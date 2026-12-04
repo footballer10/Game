@@ -62,10 +62,11 @@ export class Hazards {
       h.k = k;
       if (k <= 0) continue;
       const R = 380 * h.str, pull = 150 * h.str * k;
-      const P = run.player;
-      const dx = h.x - P.x, dy = h.y - P.y, d = Math.hypot(dx, dy) || 1;
-      if (d < R) { const f = pull * (1 - d / R) * 0.95; P.ex += dx / d * f; P.ey += dy / d * f; }
-      if (d < 34 * h.str + P.r && k > 0.5) run.hurtPlayer(20, h.x, h.y);
+      run.eachPlayer((P) => {
+        const dx = h.x - P.x, dy = h.y - P.y, d = Math.hypot(dx, dy) || 1;
+        if (d < R) { const f = pull * (1 - d / R) * 0.95; P.ex += dx / d * f; P.ey += dy / d * f; }
+        if (d < 34 * h.str + P.r && k > 0.5) run.hurtPlayer(20, h.x, h.y);
+      });
       run.queryEnemies(h.x, h.y, R, (e) => {
         const tg = e.parent || e;
         if (tg.boss || tg.spawnT > 0) return;
@@ -91,10 +92,11 @@ export class Hazards {
       w.t += dt;
       if (w.t < w.warn) continue;
       w.pos += w.speed * dt;
-      const P = run.player;
-      const p = w.horiz ? P.y : P.x;
-      const q = w.horiz ? P.x : P.y;
-      if (Math.abs(p - w.pos) < 9 + P.r && !(q > w.gap && q < w.gap + w.gapW)) run.hurtPlayer(22, P.x, P.y);
+      run.eachPlayer((P) => {
+        const p = w.horiz ? P.y : P.x;
+        const q = w.horiz ? P.x : P.y;
+        if (Math.abs(p - w.pos) < 9 + P.r && !(q > w.gap && q < w.gap + w.gapW)) run.hurtPlayer(22, P.x, P.y);
+      });
     }
     this.walls = this.walls.filter((w) => w.pos >= -20 && w.pos <= (w.horiz ? run.H : run.W) + 20);
   }

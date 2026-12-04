@@ -13,6 +13,7 @@ import { Floor, drawStars, Bloom, vignette } from './backdrop.js';
 import { Audio } from './audio.js';
 import { Input } from './input.js';
 import { Save } from './save.js';
+import { NATIVE_RANDOM } from './net.js';
 
 let EID = 1;
 // Ultimate pacing: no charging for ULT_LOCK seconds after use, then a full bar takes at least
@@ -36,6 +37,22 @@ const AFFIX_IDS = Object.keys(AFFIXES);
 
 const COMBO_MILESTONES = { 25: ['KILLING SPREE', '#3dff9e'], 50: ['RAMPAGE', '#ffe23d'], 100: ['UNSTOPPABLE', '#ffae00'], 200: ['GODLIKE', '#ff2b55'], 400: ['NEON LEGEND', '#ff2bd6'], 800: ['BEYOND LEGEND', '#00f0ff'] };
 
+// A pilot's persistent progress (Lab, mastery, paint). Co-op partners send theirs over the network,
+// so every number that feeds the simulation comes from here, never straight from the local save.
+export function localProfile(shipId) {
+  const s = Save.data;
+  return { lab: { ...s.lab }, labOC: { ...(s.labOC || {}) }, mastery: (s.mastery || {})[shipId] || 0, loadout: { ...((s.loadout || {})[shipId] || {}) }, paints: { ...(s.paints || {}) }, heatMax: s.heatMax || 0 };
+}
+// the ship as this pilot flies it: mastery paint colour and (from mastery 5) the alternate ultimate
+function shipFor(id, prof) {
+  const base = shipById(id), lo = prof.loadout || {}, ml = masteryLevel(prof.mastery || 0);
+  const skin = SKINS.find((k) => k.id === lo.skin && skinOk(k, ml, prof.paints || {}, prof.heatMax || 0));
+  const alt = lo.ult === 'alt' && ml >= ALT_ULT_LEVEL ? ultById(ALT_ULT[base.id]) : null;
+  return skin && skin.color || alt ? { ...base, color: skin && skin.color ? skin.color : base.color, ult: alt || base.ult } : base;
+}
+const NOIN = { mx: 0, my: 0, aim: 0, ax: 0, ay: 0, focus: false, dash: false, ult: false };
+export const COOP_COLORS = ['#00f0ff', '#ff9a3d'];
+
 export class Run {
   constructor(opts, hooks = {}) {
     this.opts = opts;
@@ -45,14 +62,10 @@ export class Run {
     this.gStage = opts.mode === 'gauntlet' ? Math.max(0, Math.min(ARENAS.length - 1, opts.gStage | 0)) : 0;
     this.gTime = opts.mode === 'gauntlet' ? opts.gTime || 0 : 0;
     this.arena = opts.mode === 'gauntlet' ? ARENAS[this.gStage] : arenaById(opts.arena);
-    this.ship = shipById(opts.ship);
-    {
-      // mastery loadout: skin colour and (from mastery 5) the alternate ultimate
-      const lo = (Save.data.loadout || {})[this.ship.id] || {}, ml = masteryLevel((Save.data.mastery || {})[this.ship.id] || 0);
-      const skin = SKINS.find((k) => k.id === lo.skin && skinOk(k, ml, Save.data.paints, Save.data.heatMax || 0));
-      const alt = lo.ult === 'alt' && ml >= ALT_ULT_LEVEL ? ultById(ALT_ULT[this.ship.id]) : null;
-      if (skin && skin.color || alt) this.ship = { ...this.ship, color: skin && skin.color ? skin.color : this.ship.color, ult: alt || this.ship.ult };
-    }
+    // pilots: one locally, or two in co-op (opts.coop = { local, players: [{ ship, name, prof }] })
+    this.pilots = opts.coop ? opts.coop.players : [{ ship: opts.ship, name: Save.data.name || 'PILOT', prof: localProfile(opts.ship) }];
+    this.local = opts.coop ? opts.coop.local : 0;
+    this.multi = this.pilots.length > 1;
     this.diff = DIFFICULTIES[opts.difficulty] || DIFFICULTIES.normal;
     // Heat: chosen rule ranks (Nightmare only, never in the Daily)
     this.heatCfg = {};
@@ -84,8 +97,7 @@ export class Run {
     this.breakdown = { kills: 0, bosses: 0, victory: 0, time: 0, health: 0 };
     this.warning = 0; this.pendingBoss = null;
     this.levelQueue = 0;
-    this.threat = 0; this.maxThreat = 0; this.thT = THREAT_WINDOW; this.thHits = 0; this.thTtk = 0; this.thN = 0; this.lbMul = {};
-    this.rerolls = this.hx('fate') ? 0 : (Save.data.lab.reroll || 0) + 1;
+    this.threat = 0; this.maxThreat = 0; this.thT = THREAT_WINDOW; this.thHits = 0; this.thTtk = 0; this.thN = 0;
     this.camX = this.W / 2; this.camY = this.H / 2;
     this.hpScale = 1;
     // each arena further along the campaign is a step tougher (Neon Grid is the baseline)
@@ -97,7 +109,8 @@ export class Run {
     this.timeline = this.buildTimeline();
     this.hazards = new Hazards(this);
     this.director = new Director(this);
-    this.createPlayer();
+    this.players = this.pilots.map((c, i) => this.createPlayer(c, i));
+    this.player = this.players[this.local];
     this.view = null;
     this.endless = { next: 120, idx: 0, ev: 180, evIdx: Math.floor(Math.random() * 4) };
     Audio.music(this.mode === 'bossrush' ? 'boss' : this.arena.music);
@@ -182,14 +195,56 @@ export class Run {
   }
 
   // ---------------- Player ----------------
-  createPlayer() {
-    const s = this.ship;
+  // per-pilot state lives on the player; these read whichever player is acting right now
+  get ship() { return this.player.ship; }
+  get sigWeapon() { return this.player.sig; }
+  set sigWeapon(v) { this.player.sig = v; }
+  get sigFusion() { return this.player.sigF; }
+  set sigFusion(v) { this.player.sigF = v; }
+  get lbMul() { return this.player.lbMul; }
+  set lbMul(v) { this.player.lbMul = v; }
+  get rerolls() { return this.player.rerolls; }
+  set rerolls(v) { this.player.rerolls = v; }
+  alive() { return this.players.filter((p) => !p.down); }
+  nearestPlayer(x, y) {
+    if (!this.multi) return this.player;
+    let best = null, bd = Infinity;
+    for (const p of this.players) { if (p.down) continue; const d = dist2(x, y, p.x, p.y); if (d < bd) { bd = d; best = p; } }
+    return best || this.players[0];
+  }
+  // run fn once per player with that player as the acting one
+  eachPlayer(fn, aliveOnly = true) {
+    const keep = this.player;
+    for (const p of this.players) { if (aliveOnly && p.down) continue; this.player = p; fn(p); }
+    this.player = keep;
+  }
+  // call a UI hook as the local pilot (the screens read run.player)
+  hook(name, ...args) {
+    const keep = this.player, rnd = Math.random;
+    this.player = this.players[this.local];
+    Math.random = NATIVE_RANDOM; // screens may roll dice; keep them off the shared sim stream
+    try { this.hooks[name] && this.hooks[name](...args); } catch (e) { console.error(e); } finally { this.player = keep; Math.random = rnd; }
+  }
+  // fingerprint of the shared simulation, compared between co-op machines
+  stateHash() {
+    let h = 0;
+    const mix = (v) => { h = (Math.imul(h ^ Math.round(v * 100), 0x01000193) + 0x9e37) | 0; };
+    mix(this.time); mix(this.score); mix(this.kills); mix(this.enemies.length); mix(this.bullets.length); mix(this.enemyBullets.length); mix(this.pickups.length);
+    for (const P of this.players) { mix(P.x); mix(P.y); mix(P.hp); mix(P.xp); mix(P.level); mix(P.weapons.length); mix(P.down ? 1 : 0); }
+    for (const e of this.enemies) { mix(e.x); mix(e.y); mix(e.hp); }
+    return (h >>> 0).toString(36) + '.' + this.state;
+  }
+  createPlayer(cfg, idx) {
+    const s = shipFor(cfg.ship, cfg.prof);
+    const off = this.multi ? (idx ? 45 : -45) : 0;
     const P = {
-      x: this.W / 2, y: this.H / 2, vx: 0, vy: 0, r: 13, ship: s, aim: 0, mx: this.W / 2 + 100, my: this.H / 2,
+      idx, name: String(cfg.name || 'PILOT').slice(0, 16), prof: cfg.prof, sig: null, sigF: null, lbMul: {}, input: NOIN, down: false, reviveT: 0,
+      x: this.W / 2 + off, y: this.H / 2, vx: 0, vy: 0, r: 13, ship: s, aim: 0, mx: this.W / 2 + 100, my: this.H / 2,
       weapons: [], passives: [], mods: {}, level: 1, xp: 0, xpNext: 0, ult: 0, invuln: 1.0, dashing: 0, dashVx: 0, dashVy: 0,
       dashT: 0, fireMult: 1, buffs: {}, ex: 0, ey: 0, kickX: 0, kickY: 0, trail: [], hurtT: 0, focus: false,
-      relics: [], revives: Save.data.lab.revive ? 1 : 0, hp: 1, st: {}, tilt: 0,
+      relics: [], revives: (cfg.prof.lab || {}).revive ? 1 : 0, hp: 1, st: {}, tilt: 0,
     };
+    P.rerolls = this.hx('fate') ? 0 : ((cfg.prof.lab || {}).reroll || 0) + 1;
     P.kick = (amt) => { P.kickX -= Math.cos(P.aim) * amt; P.kickY -= Math.sin(P.aim) * amt; };
     P.buff = (id, dur) => { P.buffs[id] = dur; this.recompute(); };
     this.player = P;
@@ -201,6 +256,7 @@ export class Run {
     if (wid === 'random') wid = WEAPON_IDS[Math.floor(this.offerRng.next() * WEAPON_IDS.length)];
     this.addWeapon(wid);
     this.sigWeapon = wid; // the ship's own weapon hits harder for the whole run
+    return P;
   }
   gainUlt(amt) {
     const P = this.player;
@@ -213,7 +269,7 @@ export class Run {
   hx(id) { return (this.heatCfg && this.heatCfg[id]) || 0; }
   plv(id) { const p = this.player.passives.find((q) => q.id === id); return p ? p.level : 0; }
   recompute(initial = false) {
-    const P = this.player, sh = this.ship.stats, L = (id) => labLevel(Save.data, id);
+    const P = this.player, sh = this.ship.stats, L = (id) => labLevel(P.prof, id);
     const b = P.buffs;
     const st = {};
     const glass = this.mod === 'glass';
@@ -317,13 +373,15 @@ export class Run {
     m *= 1 + 0.2 * this.hx('hp');
     if (this.mode === 'gauntlet') m *= gHp(this.gStage);
     m *= 1 + 0.2 * this.threat;
+    if (this.multi) m *= 1.5;
     if (this.mod === 'swarm') m *= 0.7;
     if (this.mod === 'giants') m *= 1.6;
     return m;
   }
   spawnPoint() {
-    const P = this.player;
-    const v = this.view;
+    const al = this.alive();
+    const P = this.multi && al.length ? al[Math.floor(Math.random() * al.length)] : this.player;
+    const v = this.multi ? null : this.view;
     const R = v ? Math.hypot(v.x1 - v.x0, v.y1 - v.y0) / 2 + 30 : 900;
     for (let i = 0; i < 10; i++) {
       const a = Math.random() * TAU;
@@ -383,6 +441,7 @@ export class Run {
     if (this.mod === 'glass') hp *= 1.3;
     if (this.mode === 'gauntlet') hp *= gHp(this.gStage);
     hp *= 1 + 0.12 * this.threat;
+    if (this.multi) hp *= 1.6;
     const b = {
       id: EID++, type: 'boss', bossId: id, def: { ...def, score: final ? 25000 : 5000, xp: final ? 0 : 60 }, boss: true, final: !!final,
       x, y, vx: 0, vy: 0, kx: 0, ky: 0, r: ai.r, hp, maxHp: hp, color: def.color, heavy: true, hitT: {}, flash: 0, shield: 0,
@@ -429,7 +488,7 @@ export class Run {
       pierce: o.pierce || 0, life: (o.life || 1) * st.duration, max: (o.life || 1) * st.duration, color: o.color, shape: o.shape || 'dot',
       size: o.size || 5, hit: null, drag: o.drag || 1, homing: o.homing || 0, accel: o.accel || 0, maxSpeed: o.maxSpeed || 0,
       explode: o.explode || null, onEnd: o.onEnd || null, onHit: o.onHit || null, grow: o.grow || 0, r0: o.r, burn: o.burn || 0, plasma: o.plasma,
-      trail: o.trail, delay: o.delay || 0, target: null, dead: false, a: o.a, src: o.src || this.src,
+      trail: o.trail, delay: o.delay || 0, target: null, dead: false, a: o.a, src: o.src || this.src, owner: this.player,
     };
     this.bullets.push(b);
     return b;
@@ -456,7 +515,7 @@ export class Run {
     const d = defs[kind];
     this.surge = { kind, t: d.dur, max: d.dur, name: d.name, color: d.color, acc: 0 };
     this.banners.push({ text: d.name, sub: d.sub, color: d.color, t: 0, life: 2.2 });
-    if (kind === 'power') { this.player.buffs.surge = d.dur; this.recompute(); }
+    if (kind === 'power') this.eachPlayer((P) => { P.buffs.surge = d.dur; this.recompute(); });
     Audio.play('evolve');
     this.grid.impulse(this.player.x, this.player.y, 900, 600);
   }
@@ -480,7 +539,7 @@ export class Run {
   addWarnLine(x1, y1, x2, y2, w, delay, dmg, color, hurtEnemies = false) { this.warnLines.push({ x1, y1, x2, y2, w, delay, t: 0, dmg, color, hurtEnemies }); }
   addBlackHole(x, y, life, str) { this.hazards.addHole(x, y, life, str, false); }
   spawnLaserWall(n) { this.hazards.spawnWall(n); }
-  addObj(o) { if (!o.src) o.src = this.src; this.objs.push(o); }
+  addObj(o) { if (!o.src) o.src = this.src; o.owner = this.player; this.objs.push(o); }
   countObjs(kind) { let n = 0; for (const o of this.objs) if (o.kind === kind) n++; return n; }
   addBeam(x1, y1, x2, y2, color, w, life) { this.beams.push({ x1, y1, x2, y2, color, w, life, max: life }); }
   addLightning(pts, color, life = 0.18) {
@@ -554,9 +613,10 @@ export class Run {
     if (!e.boss && e.hp > 0 && e.hp < e.maxHp * 0.15 && this.hasRelic('r_reaper')) { amt += e.hp; e.hp = 0; }
     e.flash = 0.08;
     this.damageDealt += amt;
+    P.dmgDealt = (P.dmgDealt || 0) + amt;
     this.dmgBySrc[this.src] = (this.dmgBySrc[this.src] || 0) + amt;
     if (e.boss) this.dmgBoss[this.src] = (this.dmgBoss[this.src] || 0) + amt;
-    if (o.burn) { e.burn = Math.max(e.burn, o.burn); e.burnT = 2.5; e.burnSrc = this.src; if (o.plasma) e.plasma = true; }
+    if (o.burn) { e.burn = Math.max(e.burn, o.burn); e.burnT = 2.5; e.burnSrc = this.src; e.burnOwner = this.player; if (o.plasma) e.plasma = true; }
     if (o.stun) e.stun = Math.max(e.stun, o.stun);
     if (o.knock && !e.boss) {
       const k = o.knock * (e.heavy ? 0.3 : 1) * (e.elite ? 0.5 : 1);
@@ -589,8 +649,7 @@ export class Run {
     if (!o.noSound) Audio.play(o.big ? 'bigboom' : 'explode', o.big ? 1.5 : 0.7);
   }
   explodeHostile(x, y, r, dmg, color) {
-    const P = this.player;
-    if (dist2(x, y, P.x, P.y) < (r + P.r) ** 2) this.hurtPlayer(dmg, x, y);
+    this.eachPlayer((P) => { if (dist2(x, y, P.x, P.y) < (r + P.r) ** 2) this.hurtPlayer(dmg, x, y); });
     this.fx.particles.burst(x, y, color, 20, 420, 0.5, 4);
     this.fx.particles.ring(x, y, color, r, 0.35, 8);
     this.grid.impulse(x, y, 500, r * 2);
@@ -608,7 +667,7 @@ export class Run {
   hurtPlayer(dmg, sx, sy) {
     const P = this.player;
     if (this.state !== 'play') return;
-    if (P.invuln > 0 || P.dashing > 0) return;
+    if (P.invuln > 0 || P.dashing > 0 || P.down) return;
     if (P.buffs.aegis > 0) return;
     const tt = Math.min(this.time, 600);
     // the extra late-run damage only kicks in as the clock climbs (ramp is 1 on Normal)
@@ -645,6 +704,15 @@ export class Run {
         return;
       }
       P.hp = 0;
+      // co-op: go down and wait for a revive while a partner is still flying
+      if (this.multi && this.players.some((q) => q !== P && !q.down)) {
+        P.down = true; P.reviveT = 0; P.dashing = 0;
+        this.banners.push({ text: P.name + ' IS DOWN', sub: 'FLY TO THEM TO REVIVE', color: '#ff2b55', t: 0, life: 2.4 });
+        this.fx.particles.burst(P.x, P.y, this.ship.color, 50, 500, 1, 4);
+        Audio.play('bigboom');
+        return;
+      }
+      for (const q of this.players) q.down = true;
       this.die();
     }
   }
@@ -658,6 +726,7 @@ export class Run {
       return;
     }
     this.kills++;
+    P.kills = (P.kills || 0) + 1;
     if (e.elite) this.eliteKills++;
     if (e.hitAt !== undefined && !e.elite) { this.thTtk += this.time - e.hitAt; this.thN++; }
     // high Threat: some enemies spit a parting shot when they die
@@ -793,8 +862,9 @@ export class Run {
   }
 
   // ---------------- Level up / upgrades ----------------
+  // XP is shared in co-op: one team level, and every level-up gives each pilot a pick
   gainXp(v) {
-    const P = this.player;
+    const P = this.players[0];
     P.xp += v;
     while (P.xp >= P.xpNext) {
       P.xp -= P.xpNext;
@@ -802,18 +872,32 @@ export class Run {
       P.xpNext = this.xpFor(P.level);
       this.levelQueue++;
     }
+    for (const Q of this.players) if (Q !== P) { Q.xp = P.xp; Q.level = P.level; Q.xpNext = P.xpNext; }
   }
   offerCount() { return this.ship.id === 'glitch' ? 4 : 3; }
   openLevelUp() {
     this.state = 'levelup';
     this.levelQueue--;
+    if (this.multi) {
+      // co-op: each pilot gets their own cards; play resumes once both have picked
+      const keep = this.player;
+      this.pOffers = this.players.map((P) => { this.player = P; return buildOffers(this, this.offerCount(), this.offerRng, PASSIVES); });
+      this.player = keep;
+      this.pPick = this.players.map(() => null);
+      this.menuSeq = (this.menuSeq || 0) + 1;
+      this.currentOffers = this.pOffers[this.local];
+      Audio.play('levelup'); Audio.muffle(true);
+      this.hook('onLevelUp', this.currentOffers);
+      return;
+    }
     this.currentOffers = buildOffers(this, this.offerCount(), this.offerRng, PASSIVES);
     Audio.play('levelup');
     Audio.muffle(true);
     this.fx.particles.ring(this.player.x, this.player.y, '#ffe23d', 160, 0.5, 10);
-    this.hooks.onLevelUp && this.hooks.onLevelUp(this.currentOffers);
+    this.hook('onLevelUp', this.currentOffers);
   }
   reroll() {
+    if (this.multi) { const P = this.players[this.local]; if (P.rerolls > 0 && this.state === 'levelup' && this.pPick[this.local] === null) this.net.send({ t: 'reroll', s: this.menuSeq }); return null; }
     if (this.rerolls <= 0 || this.state !== 'levelup') return null;
     this.rerolls--;
     this.currentOffers = buildOffers(this, this.offerCount(), this.offerRng, PASSIVES);
@@ -879,6 +963,7 @@ export class Run {
     if (o.rarity === 'epic') this.epics++;
   }
   chooseOffer(i) {
+    if (this.multi) { if (this.state === 'levelup' && this.pPick[this.local] === null && this.currentOffers[i] && this.sentSeq !== this.menuSeq) { this.sentSeq = this.menuSeq; this.net.send({ t: 'pick', i, s: this.menuSeq }); } return; }
     const o = this.currentOffers && this.currentOffers[i];
     if (!o) return;
     this.applyOffer(o);
@@ -887,7 +972,69 @@ export class Run {
     this.resumeAfterMenu();
   }
   hasRelic(id) { return this.player.relics.includes(id); }
+  // co-op: a choice made on either machine arrives here on both, at the same tick
+  applyEvent(pi, ev) {
+    const P = this.players[pi];
+    if (!P || !ev || ev.s !== this.menuSeq) return;
+    const keep = this.player;
+    this.player = P;
+    try {
+      if (ev.t === 'pick' && this.state === 'levelup' && this.pPick && this.pPick[pi] === null && this.pOffers[pi][ev.i]) {
+        this.pPick[pi] = ev.i;
+        if (this.pPick.every((x) => x !== null)) {
+          this.players.forEach((Q, k) => { this.player = Q; this.applyOffer(this.pOffers[k][this.pPick[k]]); });
+          this.player = this.players[0];
+          Audio.play('select');
+          this.currentOffers = null; this.pOffers = null; this.pPick = null;
+          this.hook('onCoopClear');
+          this.resumeAfterMenu();
+        } else this.hook('onCoopWait');
+      } else if (ev.t === 'reroll' && this.state === 'levelup' && this.pPick && this.pPick[pi] === null && P.rerolls > 0) {
+        P.rerolls--;
+        this.pOffers[pi] = buildOffers(this, this.offerCount(), this.offerRng, PASSIVES);
+        if (pi === this.local) { this.currentOffers = this.pOffers[pi]; Audio.play('select'); this.hook('onLevelUp', this.currentOffers); }
+      } else if (ev.t === 'relic' && this.state === 'relic' && this.pRelicPick && this.pRelicPick[pi] === null) {
+        this.pRelicPick[pi] = ev.i;
+        if (this.pRelicPick.every((x) => x !== null)) {
+          this.players.forEach((Q, k) => { this.player = Q; this.takeRelic(this.pRelics[k][this.pRelicPick[k]], this.pRelicPick[k]); });
+          this.player = this.players[0];
+          this.relicOffers = null; this.pRelics = null; this.pRelicPick = null;
+          this.hook('onCoopClear');
+          this.resumeAfterMenu();
+        } else this.hook('onCoopWait');
+      }
+    } finally { this.player = keep; }
+  }
+  // which pilots still have to choose (for the waiting screen)
+  coopWaiting() {
+    const picks = this.state === 'relic' ? this.pRelicPick : this.pPick;
+    return picks ? this.players.filter((P, k) => picks[k] === null) : [];
+  }
+  takeRelic(id, i) {
+    if (i === -1) { this.heal(this.player.st.maxHp * 0.25); this.coins += 20; Audio.play('coin'); }
+    if (id) {
+      this.player.relics.push(id);
+      if (id === 'r_phoenix') this.player.revives++;
+      this.recompute();
+      Audio.play('select');
+    }
+  }
   openRelics() {
+    if (this.multi) {
+      this.relicQueue--;
+      this.pRelics = this.players.map((P) => {
+        const pool = Object.keys(RELICS).filter((id) => !P.relics.includes(id)), o = [];
+        while (o.length < 3 && pool.length) o.push(pool.splice(Math.floor(this.offerRng.next() * pool.length), 1)[0]);
+        return o;
+      });
+      this.pRelicPick = this.players.map(() => null);
+      this.menuSeq = (this.menuSeq || 0) + 1;
+      this.relicOffers = this.pRelics[this.local];
+      this.state = 'relic';
+      Audio.play('evolve'); Audio.muffle(true);
+      this.hook('onRelic', this.relicOffers);
+      return;
+    }
     const P = this.player;
     this.relicQueue--;
     const pool = Object.keys(RELICS).filter((id) => !P.relics.includes(id));
@@ -896,9 +1043,10 @@ export class Run {
     this.relicOffers = opts;
     this.state = 'relic';
     Audio.play('evolve'); Audio.muffle(true);
-    this.hooks.onRelic && this.hooks.onRelic(opts);
+    this.hook('onRelic', opts);
   }
   chooseRelic(i) {
+    if (this.multi) { if (this.state === 'relic' && this.pRelicPick[this.local] === null && this.sentSeq !== this.menuSeq) { this.sentSeq = this.menuSeq; this.net.send({ t: 'relic', i, s: this.menuSeq }); } return; }
     const id = this.relicOffers && this.relicOffers[i];
     if (i === -1) { this.heal(this.player.st.maxHp * 0.25); this.coins += 20; Audio.play('coin'); }
     if (id) {
@@ -914,8 +1062,8 @@ export class Run {
     if (this.levelQueue > 0) { this.openLevelUp(); return; }
     this.state = 'play';
     Audio.muffle(false);
-    this.player.invuln = Math.max(this.player.invuln, 0.5);
-    this.hooks.onResume && this.hooks.onResume();
+    for (const P of this.players) P.invuln = Math.max(P.invuln, 0.5);
+    this.hook('onResume');
   }
   openChest(big) {
     const P = this.player;
@@ -935,10 +1083,17 @@ export class Run {
       pick1.to = lvOf();
       items.push(pick1);
     }
+    if (this.multi) {
+      // co-op: chests never stop the action; the opener's upgrades are announced instead
+      const name = (o) => o.type === 'weapon' ? WEAPONS[o.id].name : o.type === 'passive' ? PASSIVES[o.id].name : o.type === 'evo' ? WEAPONS[o.id].evo.name : o.type === 'mod' ? MODULES[o.id].name : o.type === 'limit' ? 'Limit Break' : o.type === 'heal' ? 'Repair' : 'Shards';
+      this.banners.push({ text: P.name + ' OPENED A CHEST', sub: items.map(name).join(' · ').toUpperCase(), color: COOP_COLORS[P.idx], t: 0, life: 2.6, small: true });
+      Audio.play('chest');
+      return;
+    }
     this.state = 'chest';
     Audio.play('chest');
     Audio.muffle(true);
-    this.hooks.onChest && this.hooks.onChest(items);
+    this.hook('onChest', items);
   }
 
   // ---------------- End states ----------------
@@ -984,10 +1139,14 @@ export class Run {
     this.timeline = this.buildTimeline();
     this.hazards = new Hazards(this);
     this.director = new Director(this);
-    P.x = this.W / 2; P.y = this.H / 2; P.vx = P.vy = 0; P.invuln = 2;
-    this.camX = P.x; this.camY = P.y;
+    for (const Q of this.players) {
+      Q.x = this.W / 2 + (this.multi ? (Q.idx ? 45 : -45) : 0); Q.y = this.H / 2; Q.vx = Q.vy = 0; Q.invuln = 2;
+      // co-op: a downed pilot rejoins at the next arena with 40% hull
+      if (Q.down) { Q.down = false; Q.reviveT = 0; Q.hp = Q.st.maxHp * 0.4; }
+      for (const w of Q.weapons) { w.t = 0.3; delete w.blades; delete w.d; delete w.pts; }
+    }
+    { const L = this.players[this.local]; this.camX = L.x; this.camY = L.y; }
     if (xp) this.gainXp(xp);
-    for (const w of P.weapons) { w.t = 0.3; delete w.blades; delete w.d; delete w.pts; }
     Audio.music(this.arena.music);
     this.banners.push({ text: this.arena.name, sub: `GAUNTLET · STAGE ${this.gStage + 1}/${ARENAS.length}`, color: this.arena.c1, t: 0, life: 3, big: true });
   }
@@ -1012,11 +1171,11 @@ export class Run {
   }
   finish() {
     this.state = 'ended';
-    const P = this.player;
+    const P = this.player = this.players[this.local];
     const won = !!this.won;
     if (won) {
       const vb = Math.round(20000 * this.diff.score);
-      const hb = Math.round((P.hp / P.st.maxHp) * 10000 * this.diff.score);
+      const hb = Math.round(this.players.reduce((a, Q) => a + (Q.down ? 0 : Q.hp / Q.st.maxHp), 0) / this.players.length * 10000 * this.diff.score); // team average in co-op
       this.score += vb + hb; this.breakdown.victory = vb; this.breakdown.health = hb;
     }
     if (this.mode === 'endless') { const tb = Math.round(this.time * 40 * this.diff.score); this.score += tb; this.breakdown.time = tb; }
@@ -1025,7 +1184,7 @@ export class Run {
       score = won ? Math.max(1000, Math.round(600000 - this.time * 1000)) : 0;
       this.breakdown = { rushTime: this.time };
     }
-    const labS = (1 + 0.1 * labLevel(Save.data, 'shards')) * (1 + prestigeShardBonus(masteryPrestige((Save.data.mastery || {})[this.ship.id] || 0)));
+    const labS = (1 + 0.1 * labLevel(P.prof, 'shards')) * (1 + prestigeShardBonus(masteryPrestige(P.prof.mastery || 0)));
     let shards = this.kills / 40 + this.bossKills * 20 + (this.finalKilled ? 50 : 0) + (won ? 80 : 0) + this.coins + (this.mode === 'endless' ? this.time / 8 : 0);
     shards *= this.diff.shards * labS * (this.mode === 'daily' ? 1.5 : 1) * (this.hasRelic('r_idol') ? 1.5 : 1) * heatShards(this.heat);
     shards = Math.round(shards);
@@ -1036,12 +1195,20 @@ export class Run {
       bossesKilled: this.bossKills, flawlessBoss: this.flawlessBoss, fastFinal: this.fastFinal, hpFrac: P.hp / P.st.maxHp, epics: this.epics,
       shards, damage: Math.round(this.damageDealt), dmgBySrc: this.dmgBySrc, dmgBoss: this.dmgBoss, dmgTime: [...this.dmgTime, { t: Math.round(this.time), d: { ...this.dmgBySrc } }], ultName: this.ship.ult.name, eliteKills: this.eliteKills, breakdown: this.breakdown, seed: this.seed, daily: this.opts.daily || null,
       discovered: [...this.discovered], challenge: this.opts.challenge || null, dashes: this.dashCount, ults: this.ultCount,
+      coop: this.multi ? { local: this.local, players: this.players.map((Q) => ({ name: Q.name, ship: Q.ship.id, color: Q.ship.color, damage: Math.round(Q.dmgDealt || 0), kills: Q.kills || 0, weapons: Q.weapons.map((w) => ({ id: w.id, evo: w.evo, fusion: w.fusion, fname: w.fname })) })) } : null,
     };
-    this.hooks.onEnd && this.hooks.onEnd(summary);
+    this.hook('onEnd', summary);
   }
 
   // ---------------- Main update ----------------
   update(rawDt) {
+    // single player reads the devices directly; co-op inputs are fed in by the lockstep before each tick
+    if (!this.net) this.player.input = this.sampleLocalInput();
+    // co-op: every tick starts from the same acting player on both machines, and ends on the local one for drawing
+    this.player = this.players[0];
+    try { this.step(rawDt); } finally { this.player = this.players[this.local]; }
+  }
+  step(rawDt) {
     const dt = Math.min(rawDt, 1 / 30);
     this.realTime += dt;
     if (this.state === 'paused' || this.state === 'levelup' || this.state === 'chest' || this.state === 'relic' || this.state === 'ended') {
@@ -1056,7 +1223,8 @@ export class Run {
     this.hpScale = this.hpScaleNow;
     const playing = this.state === 'play';
     if (playing) this.time += gdt;
-    this.updatePlayer(gdt, playing);
+    this.eachPlayer(() => this.updatePlayer(gdt, playing), false);
+    if (this.multi && playing) this.updateRevives(gdt);
     if (playing && !(this.stageT > 0)) this.updateTimeline(gdt);
     // cumulative damage snapshot every 10s for the results chart
     if (playing && this.time >= this.dmgSnapT) { this.dmgTime.push({ t: Math.round(this.time + this.gTime), d: { ...this.dmgBySrc } }); this.dmgSnapT += 10; }
@@ -1077,13 +1245,15 @@ export class Run {
     if (this.slowmo > 0) { this.slowmo -= dt; edt *= 0.3; }
     if (this.timestop > 0) { this.timestop -= dt; edt = 0; }
     this.updateEnemies(edt, gdt);
+    this.player = this.players[0];
     this.updateBullets(gdt);
     this.src = 'other';
     this.updateEnemyBullets(edt);
     this.updateHazardsObjs(edt);
     // objects (player-owned)
-    this.objs = this.objs.filter((o) => { this.src = o.src || 'other'; return o.update(gdt) !== false; });
+    this.objs = this.objs.filter((o) => { this.src = o.src || 'other'; if (this.multi && o.owner) this.player = o.owner; return o.update(gdt) !== false; });
     this.src = 'other';
+    this.player = this.players[0];
     if (playing) this.updateCrates(gdt);
     this.updatePickups(gdt);
     // effects
@@ -1113,6 +1283,21 @@ export class Run {
     else if (playing && this.relicQueue > 0 && !this.warning && (this.relicT -= dt) <= 0) this.openRelics();
   }
 
+  // co-op: a downed pilot is brought back by a partner hovering next to them for 3 seconds
+  updateRevives(dt) {
+    for (const P of this.players) {
+      if (!P.down) continue;
+      const helper = this.players.find((q) => !q.down && dist2(q.x, q.y, P.x, P.y) < 110 * 110);
+      if (helper) P.reviveT += dt; else P.reviveT = Math.max(0, P.reviveT - dt * 0.5);
+      if (P.reviveT >= 3) {
+        P.down = false; P.reviveT = 0;
+        P.hp = Math.round(P.st.maxHp * 0.4); P.invuln = 2.5;
+        this.banners.push({ text: P.name + ' IS BACK', sub: 'REVIVED BY ' + helper.name, color: COOP_COLORS[P.idx], t: 0, life: 2, small: true });
+        this.fx.particles.ring(P.x, P.y, '#3dff9e', 160, 0.5, 12);
+        Audio.play('heal');
+      }
+    }
+  }
   updateThreat(dt) {
     // only the long modes, and only once your build has come together (3+ evolved or fused weapons)
     if (this.mode !== 'endless' && this.mode !== 'gauntlet') return;
@@ -1193,6 +1378,23 @@ export class Run {
     }
   }
 
+  // read this device's controls into an input record (the same shape a co-op partner sends)
+  sampleLocalInput(paused = false) {
+    if (paused) return NOIN;
+    const pad = Input.pad, touch = Input.touch, P = this.players[this.local];
+    const mv = Input.moveVector();
+    const I = { mx: mv.x, my: mv.y, aim: 0, ax: 0, ay: 0, focus: false, dash: false, ult: false };
+    if (touch.aimMag > 0.25) { I.aim = 1; I.ax = touch.ax; I.ay = touch.ay; }
+    else if (Input.lastDevice === 'touch') I.aim = 2;
+    else if (pad.connected && (Math.abs(pad.ax) + Math.abs(pad.ay) > 0.3)) { I.aim = 1; I.ax = pad.ax; I.ay = pad.ay; }
+    else if (Input.lastDevice === 'pad') I.aim = 2;
+    else if (this.view) { const dpr = this.dpr || 1; const [wx, wy] = this.view.toWorld(Input.mouse.x * dpr, Input.mouse.y * dpr); I.aim = 3; I.ax = wx; I.ay = wy; }
+    else { I.aim = 3; I.ax = P.mx; I.ay = P.my; }
+    I.focus = !!(Input.mouse.left || pad.focus || touch.aimMag > 0.92);
+    I.dash = !!(Input.anyHit('Space', 'ShiftLeft', 'ShiftRight') || pad.dash || touch.dash);
+    I.ult = !!(Input.mouse.rightPressed || Input.hit('KeyE') || pad.ult || touch.ult);
+    return I;
+  }
   updatePlayer(dt, playing) {
     const P = this.player, st = P.st;
     // buffs
@@ -1203,32 +1405,24 @@ export class Run {
     if (changed) this.recompute();
     P.invuln = Math.max(0, P.invuln - dt);
     P.hurtT = Math.max(0, P.hurtT - dt);
-    if (!playing && this.state !== 'victory') { P.vx *= 0.9; P.vy *= 0.9; return; }
-    // aim
-    const pad = Input.pad, touch = Input.touch;
-    if (touch.aimMag > 0.25) {
-      P.aim = Math.atan2(touch.ay, touch.ax);
+    if ((!playing && this.state !== 'victory') || P.down) { P.vx *= 0.9; P.vy *= 0.9; return; }
+    // aim (from this pilot's input: 1 = stick direction, 2 = auto-aim, 3 = world point)
+    const I = P.input || NOIN;
+    if (I.aim === 1) {
+      P.aim = Math.atan2(I.ay, I.ax);
       P.mx = P.x + Math.cos(P.aim) * 320; P.my = P.y + Math.sin(P.aim) * 320;
-    } else if (Input.lastDevice === 'touch') {
+    } else if (I.aim === 2) {
       const e = this.nearestEnemy(P.x, P.y, 700);
       if (e) { P.aim = Math.atan2(e.y - P.y, e.x - P.x); P.mx = e.x; P.my = e.y; }
-    } else if (pad.connected && (Math.abs(pad.ax) + Math.abs(pad.ay) > 0.3)) {
-      P.aim = Math.atan2(pad.ay, pad.ax);
-      P.mx = P.x + Math.cos(P.aim) * 320; P.my = P.y + Math.sin(P.aim) * 320;
-    } else if (Input.lastDevice === 'pad') {
-      const e = this.nearestEnemy(P.x, P.y, 700);
-      if (e) { P.aim = Math.atan2(e.y - P.y, e.x - P.x); P.mx = e.x; P.my = e.y; }
-    } else if (this.view) {
-      const dpr = this.dpr || 1;
-      const [wx, wy] = this.view.toWorld(Input.mouse.x * dpr, Input.mouse.y * dpr);
-      P.mx = wx; P.my = wy;
-      P.aim = Math.atan2(wy - P.y, wx - P.x);
+    } else if (I.aim === 3) {
+      P.mx = I.ax; P.my = I.ay;
+      P.aim = Math.atan2(I.ay - P.y, I.ax - P.x);
     }
     // focus fire
-    P.focus = (Input.mouse.left || pad.focus || touch.aimMag > 0.92) && this.state === 'play';
+    P.focus = !!I.focus && this.state === 'play';
     P.fireMult = P.focus ? 1.35 : 1;
     // movement
-    const mv = Input.moveVector();
+    const mv = { x: I.mx || 0, y: I.my || 0 };
     const sp = st.speed * (P.focus ? 0.62 : 1) * this.hazards.speedFactorAt(P.x, P.y) ** 0.5;
     const ice = this.hazards.onIce(P.x, P.y);
     const traction = ice ? 2.2 : 14;
@@ -1240,7 +1434,7 @@ export class Run {
       P.dashT += dt;
       if (P.dashT >= st.dashCd) { P.dashT = 0; P.dashCharges++; }
     }
-    if ((Input.anyHit('Space', 'ShiftLeft', 'ShiftRight') || pad.dash || touch.dash) && P.dashCharges > 0 && P.dashing <= 0 && this.state === 'play') {
+    if (I.dash && P.dashCharges > 0 && P.dashing <= 0 && this.state === 'play') {
       let dx = mv.x, dy = mv.y;
       if (!dx && !dy) { dx = Math.cos(P.aim); dy = Math.sin(P.aim); }
       const l = Math.hypot(dx, dy) || 1;
@@ -1248,7 +1442,7 @@ export class Run {
       P.dashing = 0.17; P.invuln = Math.max(P.invuln, 0.3);
       P.dashCharges--;
       if (this.hasRelic('r_phase')) { this.src = 'relic'; this.explode(P.x, P.y, 150 * P.st.area, P.st.dmg * 45, '#22e4ff', { knock: 500, noSound: true }); this.src = 'other'; }
-      Save.data.stats.dashes++; this.dashCount++;
+      if (P.idx === this.local) { Save.data.stats.dashes++; this.dashCount++; }
       Audio.play('dash');
       this.grid.impulse(P.x, P.y, 600, 180);
       this.fx.particles.burst(P.x, P.y, this.ship.color, 12, 260, 0.35, 3);
@@ -1256,10 +1450,10 @@ export class Run {
     // ultimate: charge budget refills over time, so a full bar always takes a while however fast you kill
     if (P.ultLock > 0) P.ultLock -= dt;
     else P.ultBudget = Math.min(ULT_BURST, (P.ultBudget ?? ULT_BURST) + dt * (100 / ULT_MIN_FILL) * st.ultRate);
-    if ((Input.mouse.rightPressed || Input.hit('KeyE') || pad.ult || touch.ult) && P.ult >= 100 && this.state === 'play') {
+    if (I.ult && P.ult >= 100 && this.state === 'play') {
       P.ult = 0;
       P.ultLock = ULT_LOCK; P.ultBudget = 0;
-      Save.data.stats.ults++; this.ultCount++;
+      if (P.idx === this.local) { Save.data.stats.ults++; this.ultCount++; }
       this.src = 'ult';
       ULTS[this.ship.ult.id](this);
       this.src = 'other';
@@ -1312,6 +1506,7 @@ export class Run {
         if (e.burnAcc >= 4 || e.burnT <= 0) {
           const amt = e.burnAcc; e.burnAcc = 0;
           this.src = e.burnSrc || 'other';
+          if (this.multi && e.burnOwner) this.player = e.burnOwner;
           this.damage(e, amt, { crit: false, color: e.plasma ? '#4bd2ff' : '#ff9a3d', noText: amt < 3 });
           this.src = 'other';
           if (Math.random() < 0.5) this.fx.particles.add(e.x + rand(-e.r, e.r), e.y + rand(-e.r, e.r), 0, -60, 0.4, 3, e.plasma ? '#4bd2ff' : '#ff7b1c', 0, 0.95);
@@ -1327,6 +1522,7 @@ export class Run {
       const frost = this.hazards.frost.length ? this.hazards.speedFactorAt(e.x, e.y) : 1;
       const dt = edt * frost;
       if (dt > 0 && e.stun <= 0) {
+        if (this.multi) this.player = this.nearestPlayer(e.x, e.y);
         if (e.boss) BOSS_AI[e.bossId].update(this, e, dt);
         else if (e.type === 'shard') shardAI(this, e, dt);
         else AI[e.type](this, e, dt);
@@ -1355,7 +1551,7 @@ export class Run {
       });
     }
     // player contact
-    if (this.state === 'play') {
+    if (this.state === 'play') this.eachPlayer((P) => {
       this.hash.query(P.x, P.y, P.r + 10, (e) => {
         const tg = e.parent || e;
         if (tg.dead || tg.spawnT > 0 || tg.hidden) return;
@@ -1371,7 +1567,7 @@ export class Run {
           if (!tg.boss && !tg.heavy) { const a = angleTo(P.x, P.y, tg.x, tg.y); tg.kx += Math.cos(a) * 300; tg.ky += Math.sin(a) * 300; }
         }
       });
-    }
+    });
     if (list.some((e) => e.dead)) this.enemies = list.filter((e) => !e.dead);
   }
 
@@ -1380,6 +1576,7 @@ export class Run {
     for (let i = 0; i < list.length; i++) {
       const b = list[i];
       if (b.dead) continue;
+      if (this.multi) this.player = b.owner;
       if (b.delay > 0) { b.delay -= dt; b.x = this.player.x; b.y = this.player.y; continue; }
       this.src = b.src;
       b.life -= dt;
@@ -1435,11 +1632,11 @@ export class Run {
       }
     }
     if (list.some((b) => b.dead)) this.bullets = list.filter((b) => !b.dead);
+    this.player = this.players[0];
   }
 
   updateEnemyBullets(dt) {
-    const P = this.player;
-    const aegis = P.buffs.aegis > 0;
+    const alive = this.alive();
     for (const b of this.enemyBullets) {
       if (b.dead) continue;
       b.life -= dt;
@@ -1449,6 +1646,7 @@ export class Run {
         b.x = o.cx + Math.cos(o.ang) * o.rad; b.y = o.cy + Math.sin(o.ang) * o.rad;
       } else {
         if (b.homing) {
+          const P = this.nearestPlayer(b.x, b.y);
           const ta = Math.atan2(P.y - b.y, P.x - b.x);
           let ca = Math.atan2(b.vy, b.vx);
           let d = ta - ca; while (d > Math.PI) d -= TAU; while (d < -Math.PI) d += TAU;
@@ -1460,9 +1658,12 @@ export class Run {
       }
       if (b.x < -40 || b.y < -40 || b.x > this.W + 40 || b.y > this.H + 40 || b.life <= 0) { b.dead = true; continue; }
       // player collision (hitbox smaller than visuals)
+      for (const P of alive) {
+      if (b.dead) break;
       const hr = b.r * 0.75 + P.r * 0.55;
       if (dist2(b.x, b.y, P.x, P.y) < hr * hr) {
-        if (aegis) {
+        this.player = P;
+        if (P.buffs.aegis > 0) {
           b.dead = true;
           const a = Math.atan2(b.y - P.y, b.x - P.x);
           this.addBullet({ x: b.x, y: b.y, a, speed: 700, dmg: P.st.dmg * 25, r: 6, pierce: 2, life: 1, color: '#3dff9e', shape: 'dot', size: 5 });
@@ -1470,7 +1671,9 @@ export class Run {
         }
         if (P.invuln <= 0 && P.dashing <= 0 && this.state === 'play') { b.dead = true; this.hurtPlayer(b.dmg, b.x, b.y); }
       }
+      }
     }
+    this.player = this.players[0];
     if (this.enemyBullets.some((b) => b.dead)) this.enemyBullets = this.enemyBullets.filter((b) => !b.dead);
   }
 
@@ -1484,7 +1687,7 @@ export class Run {
       if (l.t > l.warn && l.rot) l.a += l.rot * dt;
       const [x1, y1, x2, y2] = this.laserSeg(l);
       if (l.t > l.warn && l.t < l.warn + l.dur) {
-        if (segDist2(P.x, P.y, x1, y1, x2, y2) < (l.w * 0.4 + P.r * 0.6) ** 2) this.hurtPlayer(l.dmg, P.x, P.y);
+        this.eachPlayer((P) => { if (segDist2(P.x, P.y, x1, y1, x2, y2) < (l.w * 0.4 + P.r * 0.6) ** 2) this.hurtPlayer(l.dmg, P.x, P.y); });
         if (Math.random() < 0.3) { const k = Math.random(); this.fx.particles.add(x1 + (x2 - x1) * k, y1 + (y2 - y1) * k, rand(-80, 80), rand(-80, 80), 0.3, 3, l.color, 0); }
       }
       if (l.t > l.warn + l.dur && !l.persist) l.dead = true;
@@ -1495,7 +1698,7 @@ export class Run {
       z.t += dt;
       if (z.t >= z.delay && !z.done) {
         z.done = true;
-        if (dist2(z.x, z.y, P.x, P.y) < (z.r + P.r * 0.5) ** 2) this.hurtPlayer(z.dmg, z.x, z.y);
+        this.eachPlayer((P) => { if (dist2(z.x, z.y, P.x, P.y) < (z.r + P.r * 0.5) ** 2) this.hurtPlayer(z.dmg, z.x, z.y); });
         if (z.hurtEnemies) { this.src = typeof z.hurtEnemies === 'string' ? z.hurtEnemies : 'meteor'; this.explode(z.x, z.y, z.r, 70 * this.hpScale, '#ff9a3d', { noText: false }); this.src = 'other'; }
         this.fx.particles.burst(z.x, z.y, z.color, 14, 360, 0.45, 4);
         this.grid.impulse(z.x, z.y, 400, z.r * 2);
@@ -1507,7 +1710,7 @@ export class Run {
       z.t += dt;
       if (z.t >= z.delay && !z.done) {
         z.done = true;
-        if (segDist2(P.x, P.y, z.x1, z.y1, z.x2, z.y2) < (z.w / 2 + P.r * 0.5) ** 2) this.hurtPlayer(z.dmg, P.x, P.y);
+        this.eachPlayer((P) => { if (segDist2(P.x, P.y, z.x1, z.y1, z.x2, z.y2) < (z.w / 2 + P.r * 0.5) ** 2) this.hurtPlayer(z.dmg, P.x, P.y); });
         if (z.hurtEnemies) this.beamHit(z.x1, z.y1, z.x2, z.y2, z.w, 60 * this.hpScale * 0.5, { crit: false, color: '#ff9a3d', noText: true });
         for (let i = 0; i < 18; i++) { const k = Math.random(); this.fx.particles.add(z.x1 + (z.x2 - z.x1) * k, z.y1 + (z.y2 - z.y1) * k, rand(-60, 60), rand(-260, -60), 0.6, 5, Math.random() < 0.5 ? z.color : '#ffd23b', 0, 0.94); }
         this.grid.impulse((z.x1 + z.x2) / 2, (z.y1 + z.y2) / 2, 500, 300);
@@ -1526,7 +1729,7 @@ export class Run {
   // ---------------- Supply crates ----------------
   // Crates drop in around the player every so often. Shoot or ram them to break them open.
   updateCrates(dt) {
-    const P = this.player;
+    const al = this.alive(), P = al.length > 1 ? al[Math.floor(Math.random() * al.length)] : (al[0] || this.player);
     if (this.mode !== 'bossrush') {
       this.crateT -= dt;
       const alive = this.crates.filter((c) => !c.dead).length;
@@ -1549,7 +1752,7 @@ export class Run {
       if (c.dead) continue;
       c.t += dt;
       if (c.hitT > 0) c.hitT -= dt;
-      if (dist2(c.x, c.y, P.x, P.y) < (P.r + 22) ** 2) this.hitCrate(c, 99);
+      this.eachPlayer((Q) => { if (!c.dead && dist2(c.x, c.y, Q.x, Q.y) < (Q.r + 22) ** 2) this.hitCrate(c, 99); });
       if (c.t > 60) { c.dead = true; this.fx.particles.burst(c.x, c.y, '#ffae00', 8, 120, 0.4, 2); }
     }
     this.crates = this.crates.filter((c) => !c.dead);
@@ -1574,11 +1777,11 @@ export class Run {
   }
 
   updatePickups(dt) {
-    const P = this.player, st = P.st;
-    const pr2 = st.pickup * st.pickup;
     let xpCount = 0;
     for (const g of this.pickups) {
       if (g.dead) continue;
+      const P = this.multi ? this.nearestPlayer(g.x, g.y) : this.player, st = P.st, pr2 = st.pickup * st.pickup;
+      this.player = P;
       g.t += dt;
       if (g.type === 'xp') xpCount++;
       g.vx *= Math.pow(0.02, dt); g.vy *= Math.pow(0.02, dt);
@@ -1606,6 +1809,7 @@ export class Run {
       if (n) this.dropXp(ax / n, ay / n, acc);
     }
     this.pickups = this.pickups.filter((g) => !g.dead);
+    this.player = this.players[0];
   }
   collect(g) {
     const P = this.player;
@@ -1618,7 +1822,7 @@ export class Run {
       case 'bomb':
         for (const e of this.enemies) {
           if (e.dead || e.spawnT > 0) continue;
-          if (this.view && !this.view.visible(e.x, e.y, 0)) continue;
+          if (this.multi ? Math.abs(e.x - P.x) > 900 || Math.abs(e.y - P.y) > 520 : this.view && !this.view.visible(e.x, e.y, 0)) continue;
           if (e.boss) this.damage(e, e.maxHp * 0.03, { crit: false });
           else this.damage(e, e.hp + e.shield + 1, { crit: false, noText: true });
         }
@@ -1821,10 +2025,13 @@ export class Run {
       else if (b.shape === 'flame') { ctx.globalAlpha = Math.min(1, b.life / b.max * 1.5) * 0.8; view.sprite(dotSprite(b.color, Math.max(3, b.r * 0.4)), b.x, b.y, 0, 1); ctx.globalAlpha = 1; }
       else view.sprite(dotSprite(b.color, b.size), b.x, b.y, 0);
     }
-    // player-weapon visuals
-    for (const w of P.weapons) { const W = w.fusion ? FUSIONS[w.fusion] : WEAPONS[w.id]; if (W.draw) W.draw(this, w, view); }
-    // player
-    if (this.state !== 'dying' && this.state !== 'ended') this.drawPlayer(view);
+    // player-weapon visuals and ships (each pilot drawn as the acting player)
+    for (const Q of this.players) {
+      this.player = Q;
+      if (!Q.down) for (const w of Q.weapons) { const W = w.fusion ? FUSIONS[w.fusion] : WEAPONS[w.id]; if (W.draw) W.draw(this, w, view); }
+      if (this.state !== 'dying' && this.state !== 'ended') this.drawPlayer(view);
+    }
+    this.player = P;
     // beams & lightning
     view.apply();
     ctx.lineCap = 'round';
@@ -1880,7 +2087,7 @@ export class Run {
       ctx.fillStyle = g; ctx.fillRect(0, 0, cw, ch);
     }
     this.fx.texts.draw(view);
-    if (this.state !== 'dying' && this.state !== 'ended') this.drawAim(view, dpr);
+    if (this.state !== 'dying' && this.state !== 'ended' && !P.down) this.drawAim(view, dpr);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     // time stop tint
     if (this.timestop > 0) { ctx.fillStyle = 'rgba(57,255,136,0.08)'; ctx.fillRect(0, 0, cw, ch); }
@@ -1963,9 +2170,42 @@ export class Run {
     ctx.fillStyle = col; ctx.beginPath(); ctx.arc(mx, my, 1.8 * u, 0, TAU); ctx.fill();
   }
 
+  // co-op: name, hull bar and revive progress above each pilot
+  drawCoopTag(view, P) {
+    const ctx = view.ctx, me = P.idx === this.local, pc = COOP_COLORS[P.idx];
+    const [sx, sy] = view.toScreen(P.x, P.y - 34);
+    const z = view.z;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    if (!me || P.down) {
+      ctx.font = `700 ${Math.round(11 * z)}px "JetBrains Mono", monospace`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.strokeText(P.name, sx, sy - 10 * z);
+      ctx.fillStyle = pc; ctx.fillText(P.name, sx, sy - 10 * z);
+      const w = 44 * z, h = 4 * z;
+      ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(sx - w / 2 - 1, sy - h / 2 - 1, w + 2, h + 2);
+      ctx.fillStyle = P.down ? '#ff2b55' : '#3dff9e'; ctx.fillRect(sx - w / 2, sy - h / 2, w * Math.max(0, P.hp / P.st.maxHp), h);
+    }
+    if (P.down) {
+      const [cx, cy] = view.toScreen(P.x, P.y), R = 110 * z;
+      ctx.strokeStyle = 'rgba(61,255,158,0.35)'; ctx.lineWidth = 2; ctx.setLineDash([6, 6]);
+      ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+      if (P.reviveT > 0) { ctx.strokeStyle = '#3dff9e'; ctx.lineWidth = 5 * z; ctx.beginPath(); ctx.arc(cx, cy, 26 * z, -Math.PI / 2, -Math.PI / 2 + TAU * Math.min(1, P.reviveT / 3)); ctx.stroke(); }
+      ctx.font = `700 ${Math.round(10 * z)}px "JetBrains Mono", monospace`; ctx.fillStyle = '#ff2b55'; ctx.textAlign = 'center';
+      ctx.fillText(me ? 'DOWN · WAIT FOR A REVIVE' : 'DOWN · FLY HERE TO REVIVE', cx, cy + 42 * z);
+    }
+    view.apply();
+    ctx.globalCompositeOperation = 'lighter';
+  }
   drawPlayer(view) {
     const P = this.player, ctx = view.ctx;
     const col = this.ship.color;
+    if (this.multi) this.drawCoopTag(view, P);
+    if (P.down) {
+      ctx.globalAlpha = 0.35 + 0.15 * Math.sin(this.realTime * 6);
+      view.sprite(shipSprite(this.ship.id, col, 15), P.x, P.y, P.aim);
+      ctx.globalAlpha = 1;
+      return;
+    }
     for (const t of P.trail) {
       ctx.globalAlpha = t.t / 0.25 * 0.35;
       view.sprite(shipSprite(this.ship.id, col, 15), t.x, t.y, t.a);

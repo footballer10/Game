@@ -27,7 +27,8 @@ On touch screens, drag on the left half to move and on the right half to aim, an
 - 10 ships, each with its own starting weapon and ultimate
 - 12 weapons, each with an evolution, and 12 passive upgrades
 - 5 arenas with their own hazards, mini-bosses and final bosses, plus a secret sixth arena (THE CORE) with a four-phase true final boss
-- Main run, Daily Challenge, Endless and Boss Rush modes
+- Main run, Daily Challenge, Endless, Boss Rush and Gauntlet modes
+- Online co-op for two players: shared team XP, both pilots pick their own upgrades on each level-up, and downed pilots can be revived
 - Challenge links: send a friend your exact ship, arena and upgrade offers and see who scores higher
 - Daily missions, mid-run surge events and combo milestones
 - Damage-by-source breakdown on the results screen
@@ -40,4 +41,4 @@ On touch screens, drag on the left half to move and on the right half to aim, an
 
 ## Tech
 
-Plain JavaScript modules and HTML5 Canvas with no dependencies or build step. Progress is saved in the browser's local storage and can be exported from the Settings screen.
+Plain JavaScript modules and HTML5 Canvas with no build step. Co-op runs the same deterministic simulation on both computers in lockstep over a WebRTC data channel, using the bundled PeerJS library (`js/vendor/peerjs.min.js`, MIT) and the free public PeerJS server to connect the two players. Progress is saved in the browser's local storage and can be exported from the Settings screen.

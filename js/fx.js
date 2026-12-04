@@ -1,5 +1,7 @@
 // Rendering helpers: glow sprite cache, particles, warping grid, floating text.
 import { TAU, rgba, clamp, mixHex } from './util.js';
+// effects and audio keep the browser's own random numbers, so co-op's seeded simulation never depends on them
+const NR = Math.random;
 
 // ---------------- Shapes ----------------
 function poly(ctx, n, r, rot = 0) {
@@ -226,16 +228,16 @@ export class Particles {
   burst(x, y, color, n = 12, speed = 300, life = 0.5, size = 3) {
     n = Math.ceil(n * this.quality);
     for (let i = 0; i < n; i++) {
-      const a = Math.random() * TAU, s = speed * (0.25 + Math.random() * 0.9);
-      this.add(x, y, Math.cos(a) * s, Math.sin(a) * s, life * (0.5 + Math.random() * 0.7), size * (0.6 + Math.random() * 0.7), color, 1, 0.92);
+      const a = NR() * TAU, s = speed * (0.25 + NR() * 0.9);
+      this.add(x, y, Math.cos(a) * s, Math.sin(a) * s, life * (0.5 + NR() * 0.7), size * (0.6 + NR() * 0.7), color, 1, 0.92);
     }
   }
   // Spinning hull fragments that tumble outward and fade.
   debris(x, y, color, n = 5, speed = 260, size = 9) {
     n = Math.ceil(n * this.quality);
     for (let i = 0; i < n; i++) {
-      const a = Math.random() * TAU, s = speed * (0.4 + Math.random() * 0.8);
-      this.list.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.5 + Math.random() * 0.4, max: 0.9, size: size * (0.5 + Math.random() * 0.8), color, type: 3, drag: 0.93, rot: Math.random() * TAU, vr: (Math.random() - 0.5) * 18 });
+      const a = NR() * TAU, s = speed * (0.4 + NR() * 0.8);
+      this.list.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.5 + NR() * 0.4, max: 0.9, size: size * (0.5 + NR() * 0.8), color, type: 3, drag: 0.93, rot: NR() * TAU, vr: (NR() - 0.5) * 18 });
     }
   }
   ring(x, y, color, radius, life = 0.4, width = 4) {
@@ -296,7 +298,7 @@ export class Texts {
   clear() { this.list.length = 0; }
   add(x, y, text, color = '#fff', size = 16, life = 0.7, vy = -60) {
     if (this.list.length > 160) this.list.shift();
-    this.list.push({ x: x + (Math.random() - 0.5) * 14, y, text, color, size, life, max: life, vy });
+    this.list.push({ x: x + (NR() - 0.5) * 14, y, text, color, size, life, max: life, vy });
   }
   update(dt) {
     let j = 0;

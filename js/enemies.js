@@ -279,6 +279,7 @@ export class Director {
     if (r.mod === 'swarm') base *= 1.5;
     if (r.mode === 'endless') base *= 1 + Math.max(0, t - 300) / 400;
     base *= 1 + 0.08 * (r.threat || 0);
+    if (r.multi) base *= 1.35;
     if (r.boss && r.boss.final) base *= 0.35;
     else if (r.boss) base *= 0.55;
     if (r.mode === 'bossrush') base = r.boss ? 0.9 : 2.5;

@@ -4,6 +4,8 @@ import { Save } from './save.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
 import { Run } from './game.js';
+import { Lockstep, seeded } from './net.js';
+import { Coop } from './coop.js';
 import { drawHUD } from './hud.js';
 import { UI, parseChallenge } from './ui.js';
 import { WarpGrid, View, Particles, setRenderScale, GFX } from './fx.js';
@@ -134,6 +136,7 @@ const App = {
   run: null,
   lastOpts: null,
   startRun(opts) {
+    if (opts.coop) return this.startCoop(opts);
     const saveable = opts.mode === 'endless' || opts.mode === 'gauntlet';
     if (saveable && !opts.resume && Save.data.suspended && !confirm('Starting a new Endless or Gauntlet run will discard your saved run. Continue?')) return;
     if (saveable) { Save.data.suspended = null; Save.save(); }
@@ -151,9 +154,49 @@ const App = {
     this.run = run;
     document.body.classList.add('in-run');
   },
+  // co-op: both machines build the same run from the same seed, then advance it in lockstep
+  startCoop(opts) {
+    Audio.resume();
+    UI.clear();
+    this.coopMenu = false;
+    const nat = Math.random;
+    Math.random = seeded(opts.seed);
+    let run;
+    try {
+      run = new Run(opts, {
+        onLevelUp: (offers) => UI.levelUp(offers),
+        onRelic: (o) => UI.relics(o),
+        onCoopWait: () => UI.coopWait(),
+        onCoopClear: () => UI.clear(),
+        onResume: () => { if (this.coopMenu) UI.pause(); },
+        onEnd: (summary) => this.onEnd(summary),
+      });
+    } finally { Math.random = nat; }
+    const ls = new Lockstep(run, Coop.link);
+    Coop.onRunMsg = (m) => ls.receive(m);
+    run.tutorial = false;
+    this.run = run;
+    document.body.classList.add('in-run');
+  },
+  // the partner dropped mid-run: end it here with what was earned so far
+  coopLost(why) {
+    const r = this.run;
+    UI.toast('CO-OP', why || 'Connection lost.');
+    if (!r || !r.net || ['ended'].includes(r.state)) return;
+    UI.clear();
+    r.reason = 'disconnected';
+    r.finish();
+  },
   retry() { if (this.lastOpts) this.startRun(this.lastOpts); },
   pause() {
     const r = this.run;
+    if (r && r.net) {
+      // co-op never stops the shared clock: the menu opens over the live game and your ship idles
+      if (r.state !== 'play' || this.coopMenu || performance.now() - (this.coopShut || 0) < 250) return;
+      this.coopMenu = true;
+      UI.pause();
+      return;
+    }
     if (!r || r.state !== 'play') return;
     r.state = 'paused';
     Audio.muffle(true);
@@ -162,6 +205,7 @@ const App = {
   },
   resume() {
     const r = this.run;
+    if (r && r.net) { if (this.coopMenu) { this.coopMenu = false; this.coopShut = performance.now(); if (r.state === 'play') UI.clear(); } return; }
     if (!r || r.state !== 'paused') return;
     UI.clear();
     r.state = 'play';
@@ -188,16 +232,19 @@ const App = {
   },
   suspendOnExit() {
     const r = this.run;
-    if (r && (r.mode === 'endless' || r.mode === 'gauntlet') && !['ended', 'dying', 'victory'].includes(r.state)) { Save.data.suspended = r.snapshot(); Save.save(); }
+    if (r && !r.net && (r.mode === 'endless' || r.mode === 'gauntlet') && !['ended', 'dying', 'victory'].includes(r.state)) { Save.data.suspended = r.snapshot(); Save.save(); }
   },
   abandon() {
     const r = this.run;
     if (!r) return;
     UI.clear();
     r.reason = 'abandoned';
+    if (r.net) Coop.leave(true); // quitting a co-op run leaves the session; the partner's run ends too
     r.finish();
   },
   toMenu() {
+    if (this.run && this.run.net) Coop.onRunMsg = null;
+    this.coopMenu = false;
     this.run = null;
     document.body.classList.remove('in-run');
     Audio.muffle(false);
@@ -265,14 +312,14 @@ const App = {
       }
     }
     if (r.mode === 'gauntlet') {
-      s.suspended = null;
+      if (!r.coop) s.suspended = null;
       const g = s.gauntlet || (s.gauntlet = {});
       const prev = g[r.difficulty] || 0;
       r.gStageReached = r.gStage + (r.won ? 1 : 0);
       if (r.gStageReached > prev) g[r.difficulty] = r.gStageReached;
     }
     if (r.mode === 'endless') {
-      s.suspended = null;
+      if (!r.coop) s.suspended = null;
       st.endlessBest = Math.max(st.endlessBest || 0, r.time);
       const prev = s.endless[r.difficulty] || 0;
       r.newMarks = ENDLESS_MARKS.filter(([t]) => r.time >= t && prev < t);
@@ -296,7 +343,7 @@ const App = {
     if (r.mode === 'daily') s.dailyDone[r.daily] = Math.max(s.dailyDone[r.daily] || 0, r.score);
     const key = boardKey(r.mode, r.arena, r.difficulty, r.daily);
     r.prevBest = s.best[key] || 0;
-    r.newBest = r.score > r.prevBest;
+    r.newBest = !r.coop && r.score > r.prevBest; // co-op scores stay off the solo boards
     if (r.newBest) s.best[key] = r.score;
     s.shards += r.shards; s.totalShards += r.shards;
     s.history.unshift({ at: Date.now(), mode: r.mode, arena: r.arena, ship: r.ship, difficulty: r.difficulty, won: r.won, time: r.time, score: r.score, kills: r.kills });
@@ -322,13 +369,15 @@ const App = {
 };
 UI.init(App);
 window.__app = App; // handy for debugging
-window.addEventListener('pagehide', () => App.suspendOnExit());
+window.addEventListener('pagehide', () => { App.suspendOnExit(); if (Coop.link) Coop.leave(true); });
 App.applyQuality = () => { Quality.autoIdx = -1; resize(); };
 App.quality = Quality;
 
 // Auto-pause when the tab loses focus
 document.addEventListener('visibilitychange', () => { if (document.hidden) App.pause(); });
 window.addEventListener('blur', () => App.pause());
+Coop.onStart = (opts) => App.startRun(opts);
+Coop.listeners.add((kind, why) => { if (kind === 'lost' && App.run && App.run.net) App.coopLost(why); });
 
 // Resume audio on first interaction
 const unlockAudio = () => { Audio.resume(); Audio.applySettings(); };
@@ -352,11 +401,15 @@ function frame(now) {
   if (Input.hit('KeyM')) { Save.data.settings.muted = !Save.data.settings.muted; Audio.applySettings(); Save.save(); UI.toast('AUDIO', Save.data.settings.muted ? 'Muted' : 'Unmuted'); }
   const run = App.run;
   if (run) {
-    if ((Input.hit('Escape') || Input.hit('KeyP') || Input.pad.pause || Input.touch.pause) && run.state === 'play') App.pause();
-    else if (Input.pad.pause && run.state === 'paused') App.resume();
+    if ((Input.hit('Escape') || Input.hit('KeyP') || Input.pad.pause || Input.touch.pause) && run.state === 'play' && !App.coopMenu) App.pause();
+    else if (Input.pad.pause && (run.state === 'paused' || App.coopMenu)) App.resume();
     if (run.state === 'play') Quality.sample(dt);
     run.fx.particles.quality = Save.data.settings.particles * Quality.particleMult();
-    run.update(dt);
+    if (run.net) {
+      const menu = App.coopMenu || run.state !== 'play' || run.players[run.local].down;
+      run.net.frame(dt, () => run.sampleLocalInput(menu));
+      if (run.net.stallT > 12 && run.state !== 'ended') { run.net.stallT = 0; Coop.lost('Your partner stopped responding.'); }
+    } else run.update(dt);
     run.render(ctx, cw, ch, dpr);
     if (run.state !== 'ended') drawHUD(run, ctx, cw, ch, dpr, fps);
   } else {

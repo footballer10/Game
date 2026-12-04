@@ -2,6 +2,8 @@
 // The floor of each arena is painted once into an offscreen canvas when a run
 // starts (nebula clouds, dust, arena-specific markings) and then drawn as one image.
 import { TAU, RNG, rgba, hashString, clamp } from './util.js';
+// effects and audio keep the browser's own random numbers, so co-op's seeded simulation never depends on them
+const NR = Math.random;
 
 const FLOOR_SCALE = 0.5; // floor texture pixels per world unit
 
@@ -31,7 +33,7 @@ function grain(g, W, H, amt) {
     noiseTile = canvas(128, 128);
     const ng = noiseTile.getContext('2d');
     const img = ng.createImageData(128, 128), d = img.data;
-    for (let i = 0; i < d.length; i += 4) { const v = Math.random() * 255; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; }
+    for (let i = 0; i < d.length; i += 4) { const v = NR() * 255; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; }
     ng.putImageData(img, 0, 0);
   }
   g.save(); g.globalCompositeOperation = 'overlay'; g.globalAlpha = amt / 100;
