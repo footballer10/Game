@@ -33,7 +33,7 @@ export const Leaderboard = {
   async submit(board, entry) {
     const clean = {
       name: String(entry.name || 'PILOT').slice(0, 16),
-      score: Math.max(0, Math.min(5000000, Math.round(entry.score))),
+      score: Math.max(0, Math.min(10000000000, Math.round(entry.score))),
       ship: String(entry.ship || ''),
       time: Math.round((entry.time || 0) * 100) / 100,
       kills: entry.kills | 0,

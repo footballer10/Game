@@ -238,6 +238,13 @@ export function drawHUD(run, ctx, cw, ch, dpr, fps) {
   }
   if (run.mod) txt(ctx, run.modName || '', rx, ch - pad - 8 * u, 11 * u, '#ff4bd8', 'right');
   if (run.heat) txt(ctx, 'HEAT ' + run.heat, rx, ch - pad - (run.mod ? 24 : 8) * u, 11 * u, '#ff7b1c', 'right');
+  if (run.threat > 0) {
+    // Threat meter under the score: pips fill toward the next step, pulses red at high Threat
+    const ty2 = pad + xpH + (run.combo > 1 ? 134 : 78) * u, hot = run.threat >= 4;
+    const col = hot ? `rgba(255,43,85,${0.75 + 0.25 * Math.sin(run.realTime * 6)})` : '#ff7b5a';
+    txt(ctx, `THREAT ${run.threat}`, rx, ty2, 14 * u, col, 'right', 700, 'middle', MONO);
+    txt(ctx, `+${run.threat * 10}% SCORE`, rx, ty2 + 16 * u, 9 * u, 'rgba(255,170,170,0.6)', 'right', 600, 'middle', MONO);
+  }
 
   // ---- Inventory (bottom-left) ----
   const isz = 38 * u, gap = 6 * u;
@@ -252,7 +259,7 @@ export function drawHUD(run, ctx, cw, ch, dpr, fps) {
     if (!w) continue;
     ctx.drawImage(icon('w', w.id, w.evo ? '#ffe23d' : WEAPONS[w.id].color, 64), x + 3 * u, iy + 3 * u, isz - 6 * u, isz - 6 * u);
     if (w.fused) { ctx.fillStyle = 'rgba(6,8,15,0.9)'; ctx.fillRect(x + isz * 0.5, iy, isz * 0.5, isz * 0.5); ctx.drawImage(icon('w', w.fused, '#ff9bf0', 64), x + isz * 0.52, iy + 1 * u, isz * 0.46, isz * 0.46); }
-    for (let l = 0; l < 5; l++) { ctx.fillStyle = l < w.level ? (w.evo ? '#ffe23d' : '#ffffff') : 'rgba(255,255,255,0.15)'; ctx.fillRect(x + 3 * u + l * (isz - 6 * u) / 5, iy + isz - 4 * u, (isz - 6 * u) / 5 - 1.5 * u, 2.5 * u); }
+    for (let l = 0; l < 5; l++) { ctx.fillStyle = l < (w.lb || 0) ? '#ff2b55' : l < w.level ? (w.evo ? '#ffe23d' : '#ffffff') : 'rgba(255,255,255,0.15)'; ctx.fillRect(x + 3 * u + l * (isz - 6 * u) / 5, iy + isz - 4 * u, (isz - 6 * u) / 5 - 1.5 * u, 2.5 * u); }
   }
   iy += isz + gap;
   const psz = 30 * u;

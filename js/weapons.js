@@ -686,6 +686,9 @@ function spawnTurret(run, x, y) {
 // Returns array of option objects: {type:'weapon'|'passive'|'evo'|'heal'|'shards', id, levels, rarity}
 // Fusions: only specific pairs of evolved weapons fuse, each into its own new weapon (see fusions.js)
 export const fusionName = (a, b) => { const f = fusionOf(a, b); return f ? FUSIONS[f].name : ''; };
+// endgame: Threat tops out at 20; Limit Break pushes a finished weapon up to 5 ranks past max (+15% damage each)
+export const THREAT_MAX = 20, LB_MAX = 5, LB_PER = 0.15;
+
 export function buildOffers(run, count, rng, PASSIVES, opts = {}) {
   const P = run.player, st = P.st;
   const pool = [];
@@ -733,6 +736,15 @@ export function buildOffers(run, count, rng, PASSIVES, opts = {}) {
     taken.add(o.type + (o.fusion || o.id));
     out.push(o);
   }
+  // build complete: Limit Break your weapons and optionally Provoke a higher Threat for score
+  const done = !pool.length;
+  const provokeOk = !opts.ownedOnly && (run.mode === 'endless' || run.mode === 'gauntlet') && (run.threat || 0) < THREAT_MAX;
+  if (out.length < count && done) {
+    const lbs = P.weapons.filter((w) => (w.evo || w.fusion || w.level >= 5) && (w.lb || 0) < LB_MAX);
+    let k = opts.ownedOnly ? count : 2;
+    while (k-- > 0 && lbs.length && out.length < count) out.push({ type: 'limit', id: lbs.splice(Math.floor(rng.next() * lbs.length), 1)[0].id });
+    if (provokeOk && out.length < count && rng.next() < 0.45) out.push({ type: 'provoke', id: 'provoke' });
+  }
   // build full or maxed: fill with overdrive modules (stackable, some with trade-offs)
   if (out.length < count) {
     const mods = Object.keys(MODULES).filter((id) => (P.mods[id] || 0) < MODULES[id].max && !(run.mod === 'vampire' && id === 'm_leech'));
@@ -742,7 +754,7 @@ export function buildOffers(run, count, rng, PASSIVES, opts = {}) {
     }
   }
   // fillers
-  const fillers = [{ type: 'heal', id: 'heal' }, { type: 'shards', id: 'shards' }];
+  const fillers = [{ type: 'heal', id: 'heal' }, provokeOk && !out.some((o) => o.type === 'provoke') ? { type: 'provoke', id: 'provoke' } : { type: 'shards', id: 'shards' }];
   let fi = 0;
   while (out.length < count) out.push({ ...fillers[fi++ % 2] });
   // rarity
@@ -759,6 +771,7 @@ export function buildOffers(run, count, rng, PASSIVES, opts = {}) {
     }
     if (o.type === 'evo') o.rarity = 'evo';
     if (o.type === 'fusion') o.rarity = 'fusion';
+    if (o.type === 'limit') o.rarity = 'limit';
   }
   return out;
 }

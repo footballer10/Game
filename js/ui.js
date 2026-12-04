@@ -1,6 +1,6 @@
 // DOM-based menus and overlays.
 import { ARENAS, SHIPS, DIFFICULTIES, DIFF_ORDER, PASSIVES, ENEMIES, BOSSES, LAB, labCost, ACHIEVEMENTS, MODIFIERS, TIPS, shipById, arenaById, ENDLESS_MARKS, MODULES, RELICS, HEAT_RULES, HEAT_MAX, heatOf, heatKey, heatScore, heatShards, SKINS, ALT_ULT, ALT_ULT_LEVEL, ultById, masteryLevel, masteryNeed, MASTERY_MAX, masteryPrestige, prestigeTitle, prestigeShardBonus, PRESTIGE_XP, skinOk, LAB_OC, OC_MAX, ocCost } from './data.js';
-import { WEAPONS, WEAPON_IDS } from './weapons.js';
+import { WEAPONS, WEAPON_IDS, LB_MAX, LB_PER } from './weapons.js';
 import { FUSIONS } from './fusions.js';
 import { Save } from './save.js';
 import { Audio } from './audio.js';
@@ -823,12 +823,23 @@ export const UI = {
       color = M.color; img = mIcon(o.id); name = M.name.toUpperCase(); type = 'OVERDRIVE MODULE'; desc = M.desc;
       lvl = cur ? `STACK ${cur} → ${cur + 1}` : 'STACK 1';
       pips = Array.from({ length: M.max }, (_, k) => `<i class="${k < cur ? 'on' : k === cur ? 'new' : ''}"></i>`).join('');
+    } else if (o.type === 'limit') {
+      const w = P.weapons.find((x) => x.id === o.id), cur = (w && w.lb) || 0;
+      color = '#ff2b55'; img = wIcon(o.id, true);
+      name = w && w.fusion ? FUSIONS[w.fusion].name : w && w.evo ? WEAPONS[o.id].evo.name : WEAPONS[o.id].name.toUpperCase();
+      type = 'LIMIT BREAK'; desc = `Push this weapon past its max: +${Math.round(LB_PER * 100)}% damage per rank (now +${Math.round(LB_PER * 100 * cur)}%).`;
+      lvl = `LB ${cur} → ${cur + 1}`;
+      pips = Array.from({ length: LB_MAX }, (_, k) => `<i class="${k < cur ? 'on' : k === cur ? 'new' : ''}"></i>`).join('');
+    } else if (o.type === 'provoke') {
+      const t = run.threat || 0;
+      color = '#ff2b55'; img = mIcon('m_glass'); name = 'PROVOKE'; type = 'RAISE THREAT';
+      desc = `Threat ${t} → ${t + 1} right now. Enemies get tougher and every kill scores +10% more. Instant ${Math.round(5000 * run.diff.score * (t + 1)).toLocaleString('en-US')} score and 25 coins.`;
     } else if (o.type === 'heal') {
       color = '#3dff9e'; img = iconURL('m', 'heal', '#3dff9e'); name = 'NANO REPAIR'; type = 'SUPPLY'; desc = 'Restore 30% of your hull.';
     } else {
       color = '#ffd23b'; img = iconURL('m', 'shards', '#ffd23b'); name = 'SHARD CACHE'; type = 'SUPPLY'; desc = '+15 Shards at the end of the run.';
     }
-    const rarTag = o.rarity === 'rare' ? '<span class="rar rare">RARE +2</span>' : o.rarity === 'epic' ? '<span class="rar epic">EPIC +3</span>' : o.rarity === 'evo' ? '<span class="rar evo">EVOLVE</span>' : o.rarity === 'fusion' ? '<span class="rar fusion">FUSE</span>' : '';
+    const rarTag = o.rarity === 'rare' ? '<span class="rar rare">RARE +2</span>' : o.rarity === 'epic' ? '<span class="rar epic">EPIC +3</span>' : o.rarity === 'evo' ? '<span class="rar evo">EVOLVE</span>' : o.rarity === 'fusion' ? '<span class="rar fusion">FUSE</span>' : o.rarity === 'limit' ? '<span class="rar limit">LIMIT</span>' : '';
     return `<div class="card rarity-${o.rarity}" data-card="${i}" style="--cc:${color};animation-delay:${i * 0.06}s">
       <span class="key">${i + 1}</span>${rarTag}
       <div class="cimg"><img src="${img}"></div><div class="ct">${type}</div><div class="cn">${name}</div>${lvl ? `<div class="cl">${lvl}</div>` : ''}<div class="cd">${escapeHtml(desc)}</div>${UI.previewRows(o, run)}${evoHint}
@@ -836,8 +847,9 @@ export const UI = {
   },
   weaponTip(run, w) {
     const W = WEAPONS[w.id];
-    if (w.fusion) { const F = FUSIONS[w.fusion]; return [F.name + ' · FUSION' + (run.sigFusion === w.fusion ? ' · SIGNATURE +50%' : ''), 'Fused from ' + WEAPONS[F.a].evo.name + ' + ' + WEAPONS[F.b].evo.name, F.desc, `Damage dealt this run: ${Math.round((run.dmgBySrc || {})[w.fusion] || 0).toLocaleString()}`].join('\n'); }
-    const head = (w.evo ? W.evo.name : W.name.toUpperCase()) + ` · LV ${w.level}/5` + (run.sigWeapon === w.id ? ' · SIGNATURE +50%' : '');
+    const lbT = w.lb ? ` · LIMIT BREAK ${w.lb} (+${Math.round(w.lb * LB_PER * 100)}%)` : '';
+    if (w.fusion) { const F = FUSIONS[w.fusion]; return [F.name + ' · FUSION' + lbT + (run.sigFusion === w.fusion ? ' · SIGNATURE +50%' : ''), 'Fused from ' + WEAPONS[F.a].evo.name + ' + ' + WEAPONS[F.b].evo.name, F.desc, `Damage dealt this run: ${Math.round((run.dmgBySrc || {})[w.fusion] || 0).toLocaleString()}`].join('\n'); }
+    const head = (w.evo ? W.evo.name : W.name.toUpperCase()) + ` · LV ${w.level}/5` + lbT + (run.sigWeapon === w.id ? ' · SIGNATURE +50%' : '');
     let rows = [];
     try { rows = w.evo ? [] : run.previewOffer({ type: 'weapon', id: w.id, current: true }); } catch { rows = []; }
     const dealt = (run.dmgBySrc || {})[w.id] || 0;
@@ -944,6 +956,7 @@ export const UI = {
       else if (o.type === 'passive') { color = PASSIVES[o.id].color; name = PASSIVES[o.id].name; img = pIcon(o.id); const p = run.player.passives.find((x) => x.id === o.id); lvl = p && o.from ? `LV ${o.from} → ${o.to}` : `LV ${p ? p.level : 1}`; }
       else if (o.type === 'evo') { color = '#ffe23d'; name = WEAPONS[o.id].evo.name; img = wIcon(o.id, true); lvl = 'EVOLVED!'; }
       else if (o.type === 'mod') { color = MODULES[o.id].color; name = MODULES[o.id].name; img = mIcon(o.id); lvl = o.from ? `×${o.from} → ×${o.to}` : '×' + (run.player.mods[o.id] || 1); }
+      else if (o.type === 'limit') { color = '#ff2b55'; const w = run.player.weapons.find((x) => x.id === o.id); name = 'Limit Break · ' + (w && w.fusion ? FUSIONS[w.fusion].name : WEAPONS[o.id].name); img = wIcon(o.id, true); lvl = `LB ${o.from} → ${o.to}`; }
       else if (o.type === 'heal') { color = '#3dff9e'; name = 'Nano Repair'; img = iconURL('m', 'heal', '#3dff9e'); lvl = '+30% HP'; }
       else { color = '#ffd23b'; name = 'Shard Cache'; img = iconURL('m', 'shards', '#ffd23b'); lvl = '+15'; }
       return { color, name, img, lvl };
@@ -998,7 +1011,7 @@ export const UI = {
     const G = runGrade(r);
     set(`<div class="screen overlay" style="justify-content:flex-start">
       <h2 class="big-title" style="color:${titleColor};margin-top:10px">${reasonText}</h2>
-      <div class="muted">${r.mode === 'daily' ? 'DAILY CHALLENGE · ' : r.mode === 'endless' ? 'ENDLESS · ' : isRush ? 'BOSS RUSH · ' : r.mode === 'gauntlet' ? `GAUNTLET · STAGE ${r.gStage + 1}/6 · ` : ''}${arena.name} · ${DIFFICULTIES[r.difficulty].name}${r.heat ? ' HEAT ' + r.heat : ''} · <span style="color:${ship.color}">${ship.name}</span></div>
+      <div class="muted">${r.mode === 'daily' ? 'DAILY CHALLENGE · ' : r.mode === 'endless' ? 'ENDLESS · ' : isRush ? 'BOSS RUSH · ' : r.mode === 'gauntlet' ? `GAUNTLET · STAGE ${r.gStage + 1}/6 · ` : ''}${arena.name} · ${DIFFICULTIES[r.difficulty].name}${r.heat ? ' HEAT ' + r.heat : ''}${r.maxThreat ? ' · THREAT ' + r.maxThreat : ''} · <span style="color:${ship.color}">${ship.name}</span></div>
       ${r.challenge ? (() => { const c = r.challenge; const diffS = r.score - c.score; const win = diffS > 0; return `<div class="ch-verdict ${win ? 'win' : 'lose'}">${win ? `YOU BEAT ${escapeHtml(c.name)} BY ${fmtNum(diffS)}!` : diffS === 0 ? `A PERFECT TIE WITH ${escapeHtml(c.name)}` : `${escapeHtml(c.name)} WINS BY ${fmtNum(-diffS)}`}</div>`; })() : ''}
       <div class="results">
         <div class="panel">

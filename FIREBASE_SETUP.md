@@ -29,7 +29,7 @@ Open the **Rules** tab, replace everything with the block below, and click **Pub
         ".indexOn": ["score"],
         "$id": {
           ".write": "!data.exists()",
-          ".validate": "newData.hasChildren(['name', 'score', 'ts']) && newData.child('name').isString() && newData.child('name').val().length <= 16 && newData.child('score').isNumber() && newData.child('score').val() >= 0 && newData.child('score').val() <= 100000000 && newData.child('ts').val() == now"
+          ".validate": "newData.hasChildren(['name', 'score', 'ts']) && newData.child('name').isString() && newData.child('name').val().length <= 16 && newData.child('score').isNumber() && newData.child('score').val() >= 0 && newData.child('score').val() <= 10000000000 && newData.child('ts').val() == now"
         }
       }
     }

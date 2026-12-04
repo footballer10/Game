@@ -1,7 +1,7 @@
 // The Run: one play session of NEON ONSLAUGHT.
 import { TAU, clamp, lerp, rand, dist2, segDist2, angleTo, RNG, hashString, SpatialHash, pick } from './util.js';
 import { ENEMIES, ARENAS, arenaById, shipById, DIFFICULTIES, PASSIVES, BOSSES, LAB, SHIPS, ENDLESS_MARKS, MODULES, RELICS, SKINS, ALT_ULT, ALT_ULT_LEVEL, ultById, masteryLevel, masteryPrestige, prestigeShardBonus, skinOk, labLevel, heatScore, heatShards, HEAT_RULES, heatOf } from './data.js';
-import { WEAPONS, WEAPON_IDS, ULTS, buildOffers } from './weapons.js';
+import { WEAPONS, WEAPON_IDS, ULTS, buildOffers, THREAT_MAX, LB_MAX, LB_PER } from './weapons.js';
 import { FUSIONS } from './fusions.js';
 import { AI, initEnemy, Director } from './enemies.js';
 import { BOSS_AI, shardAI } from './bosses.js';
@@ -19,6 +19,8 @@ let EID = 1;
 // ULT_MIN_FILL seconds (ULT_BURST lets an elite kill still give a satisfying chunk).
 export const SIG_BONUS = 1.5;
 // Gauntlet: your build carries over, so each later stage scales enemies up on top of the arena's own step
+// Threat: rises while you dominate (barely hit, enemies melting), eases off when you struggle
+const THREAT_WINDOW = 20;
 const gHp = (g) => 1 + 0.3 * g + 0.25 * g * g, gDmg = (g) => 1 + 0.15 * g + 0.05 * g * g;
 const ULT_LOCK = 15, ULT_MIN_FILL = 25, ULT_BURST = 14;
 const BOSS_HP_FINAL_DIFF = (d) => d.bossHp || 1;
@@ -82,6 +84,7 @@ export class Run {
     this.breakdown = { kills: 0, bosses: 0, victory: 0, time: 0, health: 0 };
     this.warning = 0; this.pendingBoss = null;
     this.levelQueue = 0;
+    this.threat = 0; this.maxThreat = 0; this.thT = THREAT_WINDOW; this.thHits = 0; this.thTtk = 0; this.thN = 0; this.lbMul = {};
     this.rerolls = this.hx('fate') ? 0 : (Save.data.lab.reroll || 0) + 1;
     this.camX = this.W / 2; this.camY = this.H / 2;
     this.hpScale = 1;
@@ -118,7 +121,7 @@ export class Run {
       opts: { mode: o.mode, arena: this.arena.id, gStage: this.gStage, gTime: this.gTime, ship: o.ship, difficulty: o.difficulty, heatCfg: { ...this.heatCfg }, seed: this.seed },
       time: this.time, realTime: this.realTime, score: this.score, kills: this.kills, maxCombo: this.maxCombo, maxComboMult: this.maxComboMult,
       coins: this.coins, eliteKills: this.eliteKills, bossKills: this.bossKills, evolutions: this.evolutions, epics: this.epics,
-      dashCount: this.dashCount, ultCount: this.ultCount, fusions: this.fusions || 0, rerolls: this.rerolls,
+      dashCount: this.dashCount, ultCount: this.ultCount, fusions: this.fusions || 0, rerolls: this.rerolls, threat: this.threat, maxThreat: this.maxThreat,
       levelQueue: this.levelQueue + (this.state === 'levelup' ? 1 : 0),
       relicQueue: (this.relicQueue || 0) + (this.state === 'relic' ? 1 : 0),
       breakdown: { ...this.breakdown }, damageDealt: this.damageDealt, dmgBySrc: { ...this.dmgBySrc }, dmgBoss: { ...this.dmgBoss }, dmgTime: this.dmgTime.slice(-90),
@@ -128,14 +131,14 @@ export class Run {
       sig: this.sigWeapon,
       player: {
         hp: P.hp, level: P.level, xp: P.xp, xpNext: P.xpNext, ult: P.ult, revives: P.revives,
-        weapons: P.weapons.map((w) => ({ id: w.id, level: w.level, evo: !!w.evo, fused: w.fused || null, fusion: w.fusion || null })),
+        weapons: P.weapons.map((w) => ({ id: w.id, level: w.level, evo: !!w.evo, fused: w.fused || null, fusion: w.fusion || null, lb: w.lb || 0 })),
         passives: P.passives.map((p) => ({ id: p.id, level: p.level })), mods: { ...P.mods }, relics: [...P.relics],
       },
     };
   }
   applySnapshot(s) {
     const P = this.player;
-    for (const k of ['time', 'realTime', 'score', 'kills', 'maxCombo', 'maxComboMult', 'coins', 'eliteKills', 'bossKills', 'evolutions', 'epics', 'dashCount', 'ultCount', 'fusions', 'rerolls', 'levelQueue', 'damageDealt']) if (s[k] !== undefined) this[k] = s[k];
+    for (const k of ['time', 'realTime', 'score', 'kills', 'maxCombo', 'maxComboMult', 'coins', 'eliteKills', 'bossKills', 'evolutions', 'epics', 'dashCount', 'ultCount', 'fusions', 'rerolls', 'levelQueue', 'damageDealt', 'threat', 'maxThreat']) if (s[k] !== undefined) this[k] = s[k];
     if (s.breakdown) this.breakdown = { ...this.breakdown, ...s.breakdown };
     this.dmgBySrc = s.dmgBySrc || {}; this.dmgBoss = s.dmgBoss || {}; this.dmgTime = s.dmgTime || [];
     this.dmgSnapT = this.time;
@@ -143,13 +146,14 @@ export class Run {
     if (s.sig) this.sigWeapon = s.sig;
     const sp = s.player;
     P.weapons = sp.weapons.map((w) => {
-      const x = { id: w.id, level: w.level, t: 0.5, evo: w.evo };
+      const x = { id: w.id, level: w.level, t: 0.5, evo: w.evo, lb: w.lb || 0 };
       if (w.fusion && FUSIONS[w.fusion]) { x.fused = w.fused; x.fusion = w.fusion; x.fname = FUSIONS[w.fusion].name; if (w.id === this.sigWeapon || w.fused === this.sigWeapon) this.sigFusion = w.fusion; }
       return x;
     });
     P.passives = sp.passives.map((p) => ({ ...p }));
     P.mods = { ...sp.mods };
     P.relics = [...sp.relics];
+    this.updateLb();
     P.level = sp.level; P.xp = sp.xp; P.xpNext = sp.xpNext; P.ult = sp.ult; P.revives = sp.revives;
     this.recompute();
     P.hp = Math.min(P.st.maxHp, Math.max(1, sp.hp));
@@ -312,6 +316,7 @@ export class Run {
     if (this.mode === 'endless' && t > 300) m *= 1 + Math.pow((t - 300) / 120, 1.5) * 0.5;
     m *= 1 + 0.2 * this.hx('hp');
     if (this.mode === 'gauntlet') m *= gHp(this.gStage);
+    m *= 1 + 0.2 * this.threat;
     if (this.mod === 'swarm') m *= 0.7;
     if (this.mod === 'giants') m *= 1.6;
     return m;
@@ -377,6 +382,7 @@ export class Run {
     if (this.mode === 'bossrush') hp *= 0.3 + this.rushIdx * 0.2;
     if (this.mod === 'glass') hp *= 1.3;
     if (this.mode === 'gauntlet') hp *= gHp(this.gStage);
+    hp *= 1 + 0.12 * this.threat;
     const b = {
       id: EID++, type: 'boss', bossId: id, def: { ...def, score: final ? 25000 : 5000, xp: final ? 0 : 60 }, boss: true, final: !!final,
       x, y, vx: 0, vy: 0, kx: 0, ky: 0, r: ai.r, hp, maxHp: hp, color: def.color, heavy: true, hitT: {}, flash: 0, shield: 0,
@@ -529,6 +535,8 @@ export class Run {
     const crit = o.crit !== undefined ? o.crit : (P.buffs.phase > 0 || Math.random() < st.crit);
     let amt = amount * (crit ? st.critDmg : 1) * (e.dazed ? 1.5 : 1) * (this.src === this.sigWeapon || this.src === this.sigFusion ? SIG_BONUS : 1);
     { const F = FUSIONS[this.src]; if (F) amt *= F.pow; }
+    amt *= this.lbMul[this.src] || 1;
+    if (!e.boss && e.hitAt === undefined) e.hitAt = this.time;
     if (this.hasRelic('r_berserk')) amt *= 1 + 0.6 * clamp(1 - P.hp / st.maxHp, 0, 1);
     if (e.boss) {
       // leaky-bucket damage cap so huge builds cannot delete bosses instantly
@@ -605,10 +613,12 @@ export class Run {
     const tt = Math.min(this.time, 600);
     // the extra late-run damage only kicks in as the clock climbs (ramp is 1 on Normal)
     const late = Math.max(0, tt - 90) / 210;
-    const heatD = (1 + 0.2 * this.hx('dmg')) * (this.mode === 'gauntlet' ? gDmg(this.gStage) : 1);
+    // Endless keeps getting meaner past 10:00 instead of flatlining
+    const heatD = (1 + 0.2 * this.hx('dmg')) * (this.mode === 'gauntlet' ? gDmg(this.gStage) : 1) * (1 + 0.04 * this.threat) * (this.mode === 'endless' ? 1 + Math.max(0, this.time - 600) / 900 : 1);
     const scale = this.diff.dmg * (1 + (this.arenaTier - 1) * 0.5) * (1 + tt / 400 + ((this.diff.ramp || 1) * this.arenaTier - 1) * 0.6 * late * late) * heatD;
     const d = Math.max(1, Math.round(dmg * scale * (this.hasRelic('r_glass') ? 1.25 : 1) - P.st.armor));
     P.hp -= d;
+    this.thHits++;
     P.invuln = 0.75;
     P.hurtT = 0.3;
     this.combo = 0; this.comboT = 0;
@@ -649,6 +659,11 @@ export class Run {
     }
     this.kills++;
     if (e.elite) this.eliteKills++;
+    if (e.hitAt !== undefined && !e.elite) { this.thTtk += this.time - e.hitAt; this.thN++; }
+    // high Threat: some enemies spit a parting shot when they die
+    if (this.threat >= 4 && !e.child && e.type !== 'swarmer' && Math.random() < Math.min(0.45, 0.05 * (this.threat - 3)) && dist2(e.x, e.y, P.x, P.y) > 170 * 170) {
+      this.enemyShot(e.x, e.y, angleTo(e.x, e.y, P.x, P.y), 190, { dmg: e.dmg * 0.8, color: e.color, r: 6 });
+    }
     this.combo++;
     this.comboT = 1.6;
     const MS = COMBO_MILESTONES[this.combo];
@@ -661,7 +676,7 @@ export class Run {
     if (this.combo > this.maxCombo) this.maxCombo = this.combo;
     const cm = this.comboMult;
     if (cm > this.maxComboMult) this.maxComboMult = cm;
-    const pts = Math.round(e.score * cm * this.diff.score * (this.hasRelic('r_idol') ? 1.5 : 1) * heatScore(this.heat));
+    const pts = Math.round(e.score * cm * this.diff.score * (this.hasRelic('r_idol') ? 1.5 : 1) * heatScore(this.heat) * (1 + 0.1 * this.threat));
     this.score += pts; this.breakdown.kills += pts;
     // kills made by your ultimate (including its burn) do not charge the next one
     if (this.src !== 'ult') this.gainUlt(0.9 * P.st.ultRate * (e.elite ? 5 : 1));
@@ -810,9 +825,11 @@ export class Run {
       const a = P.weapons.find((x) => x.id === o.id), bi = P.weapons.findIndex((x) => x.id === o.b);
       const F = FUSIONS[o.fusion];
       if (a && bi >= 0 && !a.fusion && F) {
-        P.weapons.splice(bi, 1);
+        const bw = P.weapons.splice(bi, 1)[0];
+        a.lb = Math.max(a.lb || 0, bw.lb || 0);
         a.fused = o.b; a.fusion = o.fusion; a.fname = F.name; a.t = 0; a.evo = true; a.level = 5;
         if (a.id === this.sigWeapon || o.b === this.sigWeapon) this.sigFusion = o.fusion;
+        this.updateLb();
         this.fusions = (this.fusions || 0) + 1;
         this.discover('fusions', o.fusion);
         this.banners.push({ text: F.name, sub: 'WEAPONS FUSED · NEW WEAPON · SLOT FREED', color: F.color, t: 0, life: 2.8, big: true });
@@ -849,6 +866,14 @@ export class Run {
       this.recompute();
       if (o.id === 'm_hull') this.heal(20);
       if (P.hp > P.st.maxHp) P.hp = P.st.maxHp;
+    } else if (o.type === 'limit') {
+      const w = P.weapons.find((x) => x.id === o.id);
+      if (w) { w.lb = Math.min(LB_MAX, (w.lb || 0) + 1); this.updateLb(); this.flash('#ff2b55', 0.25); Audio.play('evolve'); }
+    } else if (o.type === 'provoke') {
+      if (this.threat < THREAT_MAX) { this.threat++; this.maxThreat = Math.max(this.maxThreat, this.threat); this.thT = THREAT_WINDOW; }
+      const b = Math.round(5000 * this.diff.score * this.threat);
+      this.score += b; this.breakdown.kills += b; this.coins += 25;
+      this.banners.push({ text: 'THREAT ' + this.threat, sub: 'PROVOKED · +' + b.toLocaleString('en-US') + ' SCORE', color: '#ff2b55', t: 0, life: 1.8, small: true });
     } else if (o.type === 'heal') this.heal(P.st.maxHp * 0.3);
     else if (o.type === 'shards') { this.coins += 15; Audio.play('coin'); }
     if (o.rarity === 'epic') this.epics++;
@@ -904,7 +929,7 @@ export class Run {
       const pick1 = offers[0];
       if (!pick1) break;
       used.add(pick1.type + ':' + pick1.id);
-      const lvOf = () => pick1.type === 'mod' ? (P.mods[pick1.id] || 0) : ((pick1.type === 'weapon' ? P.weapons : P.passives).find((x) => x.id === pick1.id) || { level: 0 }).level;
+      const lvOf = () => pick1.type === 'mod' ? (P.mods[pick1.id] || 0) : pick1.type === 'limit' ? ((P.weapons.find((x) => x.id === pick1.id) || {}).lb || 0) : ((pick1.type === 'weapon' ? P.weapons : P.passives).find((x) => x.id === pick1.id) || { level: 0 }).level;
       pick1.from = lvOf();
       this.applyOffer(pick1);
       pick1.to = lvOf();
@@ -1006,7 +1031,7 @@ export class Run {
     shards = Math.round(shards);
     const summary = {
       mode: this.mode, arena: this.arena.id, ship: this.ship.id, difficulty: this.diff.id, mod: this.mod, heat: this.heat, heatCfg: { ...this.heatCfg }, won, reason: this.reason || (won ? 'victory' : 'destroyed'),
-      time: this.time + this.gTime, gStage: this.gStage, score, kills: this.kills, level: P.level, maxCombo: this.maxCombo, maxComboMult: this.maxComboMult, evolutions: this.evolutions,
+      time: this.time + this.gTime, gStage: this.gStage, maxThreat: this.maxThreat, score, kills: this.kills, level: P.level, maxCombo: this.maxCombo, maxComboMult: this.maxComboMult, evolutions: this.evolutions,
       weapons: P.weapons.length, weaponList: P.weapons.map((w) => ({ id: w.id, level: w.level, evo: w.evo, fused: w.fused, fusion: w.fusion, fname: w.fname })), passiveList: P.passives.map((p) => ({ ...p })), modList: Object.entries(P.mods).map(([id, n]) => ({ id, n })), relics: [...P.relics],
       bossesKilled: this.bossKills, flawlessBoss: this.flawlessBoss, fastFinal: this.fastFinal, hpFrac: P.hp / P.st.maxHp, epics: this.epics,
       shards, damage: Math.round(this.damageDealt), dmgBySrc: this.dmgBySrc, dmgBoss: this.dmgBoss, dmgTime: [...this.dmgTime, { t: Math.round(this.time), d: { ...this.dmgBySrc } }], ultName: this.ship.ult.name, eliteKills: this.eliteKills, breakdown: this.breakdown, seed: this.seed, daily: this.opts.daily || null,
@@ -1044,7 +1069,7 @@ export class Run {
       this.markT = this.time;
     }
     if (this.stageT > 0 && this.state === 'play' && !this.relicQueue && !this.levelQueue) { this.stageT -= dt; if (this.stageT <= 0) this.nextStage(); }
-    if (playing && !(this.stageT > 0)) this.director.update(gdt, this.time);
+    if (playing && !(this.stageT > 0)) { this.director.update(gdt, this.time); this.updateThreat(gdt); }
     if (playing) this.updateSurge(gdt);
     this.hazards.update(gdt);
     // world time scale for enemies
@@ -1088,6 +1113,33 @@ export class Run {
     else if (playing && this.relicQueue > 0 && !this.warning && (this.relicT -= dt) <= 0) this.openRelics();
   }
 
+  updateThreat(dt) {
+    // only the long modes, and only once your build has come together (3+ evolved or fused weapons)
+    if (this.mode !== 'endless' && this.mode !== 'gauntlet') return;
+    const P = this.player;
+    if (P.weapons.filter((w) => w.evo || w.fusion).length < 3) { this.thT = THREAT_WINDOW; this.thHits = 0; this.thTtk = 0; this.thN = 0; return; }
+    if ((this.thT -= dt) > 0) return;
+    this.thT = THREAT_WINDOW;
+    const hpF = P.hp / P.st.maxHp, ttk = this.thN >= 15 ? this.thTtk / this.thN : 99;
+    // two dominant windows in a row (40s) per step, never in the soft opening of a stage
+    const dom = this.thHits <= 1 && hpF >= 0.7 && ttk < 0.5 && !this.bosses.length && !this.warning && this.time >= 120;
+    this.thStreak = dom ? (this.thStreak || 0) + 1 : 0;
+    if (dom && this.thStreak >= 2 && this.threat < THREAT_MAX) {
+      this.thStreak = 0;
+      this.threat++;
+      this.maxThreat = Math.max(this.maxThreat, this.threat);
+      this.banners.push({ text: 'THREAT ' + this.threat, sub: 'ENEMIES ADAPT · +' + this.threat * 10 + '% SCORE' + (this.threat === 4 ? ' · THEY SHOOT BACK' : ''), color: '#ff2b55', t: 0, life: 1.8, small: true });
+      Audio.play('warning');
+    } else if ((this.thHits >= 4 || hpF < 0.4) && this.threat > 0) {
+      this.threat--;
+      this.announce('THREAT EASING', '#ffae00');
+    }
+    this.thHits = 0; this.thTtk = 0; this.thN = 0;
+  }
+  updateLb() {
+    this.lbMul = {};
+    for (const w of this.player.weapons) if (w.lb) this.lbMul[w.fusion || w.id] = 1 + LB_PER * w.lb;
+  }
   updateTimeline(dt) {
     if (this.warning > 0) {
       this.warning -= dt;
