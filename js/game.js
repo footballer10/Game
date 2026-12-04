@@ -270,7 +270,8 @@ export class Run {
     P.ultBudget = (P.ultBudget ?? ULT_BURST) - g;
     P.ult = Math.min(100, P.ult + g);
   }
-  xpFor(L) { return Math.round(6 + L * 5 + L * L * 0.75); }
+  // past level 50 each level costs 4.5% more on top, so a finished build still levels up, just less often
+  xpFor(L) { return Math.round((6 + L * 5 + L * L * 0.75) * (L > 50 ? Math.pow(1.045, L - 50) : 1)); }
   hx(id) { return (this.heatCfg && this.heatCfg[id]) || 0; }
   mutRank(id) { return (this.mut && this.mut[id]) || 0; }
   // Endless and Gauntlet: enemies keep evolving. New mutations first, then existing ones rank up.
@@ -815,7 +816,7 @@ export class Run {
     // Unstable mutation: some enemies leave a blast zone
     if (!e.elite && !e.boss && !e.child && this.mutRank('volatile') && Math.random() < Math.min(0.3, 0.06 * this.mutRank('volatile'))) this.addWarnZone(e.x, e.y, 70, 0.9, e.dmg * 0.8, '#ff7b1c', 'volatile');
     // XP drop
-    const xpv = e.xp * (1 + this.time / 240) * P.st.xp * (this.diff.xp || 1) * (this.surge && this.surge.kind === 'xp' ? 2 : 1);
+    const xpv = e.xp * (1 + Math.min(this.time, 900) / 240) * P.st.xp * (this.diff.xp || 1) * (this.surge && this.surge.kind === 'xp' ? 2 : 1);
     if (xpv > 0) this.dropXp(e.x, e.y, xpv);
     // random drops
     const luck = 1 + P.st.luck;
@@ -876,7 +877,7 @@ export class Run {
     if (!b.final || this.mode === 'endless' || this.mode === 'bossrush' || (this.mode === 'gauntlet' && this.gStage < ARENAS.length - 1)) {
       this.dropPickup('chest', b.x, b.y, { big: true });
       if (this.mod !== 'vampire') this.dropPickup('heal', b.x + rand(-40, 40), b.y + rand(-40, 40), { life: 40 });
-      this.dropXp(b.x, b.y, b.xp * (1 + this.time / 240) * P.st.xp + 40, 12);
+      this.dropXp(b.x, b.y, b.xp * (1 + Math.min(this.time, 900) / 240) * P.st.xp + 40, 12);
       if (Object.keys(RELICS).some((id) => !P.relics.includes(id))) { this.relicQueue = (this.relicQueue || 0) + 1; this.relicT = 1.6; }
     }
     for (let i = 0; i < (b.final ? 20 : 8); i++) this.dropPickup('coin', b.x + rand(-80, 80), b.y + rand(-80, 80));
