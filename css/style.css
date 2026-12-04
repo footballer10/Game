@@ -613,3 +613,9 @@ b, strong { font-weight: 700; }
 .mbar2 b { display: block; height: 100%; }
 .detail { overflow-y: auto; }
 .mbar2 { flex: 0 0 8px; min-height: 8px; }
+.heat-row { display: flex; flex-wrap: wrap; gap: 4px; }
+.heat-btn { width: 30px; height: 30px; font: 700 13px var(--mono); background: rgba(255,123,28,.06); border: 1px solid rgba(255,123,28,.35); color: #ffb27a; cursor: pointer; }
+.heat-btn.sel { background: #ff7b1c; color: #170800; border-color: #ff7b1c; }
+.heat-desc { font-size: 13px; color: var(--muted, #8a93b8); margin-top: 6px; }
+.heat-desc b { color: #ff9a3d; display: block; margin-bottom: 4px; }
+.heat-desc i { font-style: normal; font: 700 11px var(--mono); color: #ff7b1c; display: inline-block; width: 20px; }

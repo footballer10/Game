@@ -232,6 +232,7 @@ const App = {
       if (r.mode === 'main' || r.mode === 'daily') {
         (s.beaten[r.arena] || (s.beaten[r.arena] = {}))[r.difficulty] = true;
       }
+      if (r.difficulty === 'nightmare' && r.mode !== 'daily' && (r.heat || 0) >= (s.heat || 0) && (s.heat || 0) < 10) { s.heat = (r.heat || 0) + 1; r.heatUnlocked = s.heat; }
       if (r.mode === 'bossrush') {
         st.bossRushDone = true;
         r.rushFirst = !s.rush[r.difficulty];

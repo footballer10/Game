@@ -1,5 +1,5 @@
 // DOM-based menus and overlays.
-import { ARENAS, SHIPS, DIFFICULTIES, DIFF_ORDER, PASSIVES, ENEMIES, BOSSES, LAB, labCost, ACHIEVEMENTS, MODIFIERS, TIPS, shipById, arenaById, ENDLESS_MARKS, MODULES, RELICS, SKINS, ALT_ULT, ALT_ULT_LEVEL, ultById, masteryLevel, masteryNeed, MASTERY_MAX } from './data.js';
+import { ARENAS, SHIPS, DIFFICULTIES, DIFF_ORDER, PASSIVES, ENEMIES, BOSSES, LAB, labCost, ACHIEVEMENTS, MODIFIERS, TIPS, shipById, arenaById, ENDLESS_MARKS, MODULES, RELICS, HEAT, heatScore, heatShards, SKINS, ALT_ULT, ALT_ULT_LEVEL, ultById, masteryLevel, masteryNeed, MASTERY_MAX } from './data.js';
 import { WEAPONS, WEAPON_IDS, fusionName } from './weapons.js';
 import { Save } from './save.js';
 import { Audio } from './audio.js';
@@ -358,6 +358,7 @@ export const UI = {
   setup(mode) {
     const s = Save.data;
     const sel = UI._sel || (UI._sel = { mode: 'main', arena: s.lastArena, ship: s.lastShip, diff: s.lastDifficulty });
+    if (sel.heat === undefined || sel.heat > (s.heat || 0)) sel.heat = Math.min(s.lastHeat || 0, s.heat || 0);
     if (mode) sel.mode = mode;
     if (!Unlocks.mode(sel.mode)) sel.mode = 'main';
     const ai = ARENAS.findIndex((a) => a.id === sel.arena);
@@ -410,6 +411,8 @@ export const UI = {
             <div class="kv"><div style="width:34px;height:34px;display:grid;place-items:center;font-size:22px;color:var(--gold)">${ico('bolt')}</div><div><b style="color:var(--gold)">ULT: ${equipped(ship).ult.name}</b><span>${escapeHtml(equipped(ship).ult.desc)}</span></div></div>
             <h3 class="mt">DIFFICULTY</h3>
             <div class="diff-row">${DIFF_ORDER.map((d) => `<button class="diff-btn ${sel.diff === d ? 'sel' : ''}" style="--dc:${DIFFICULTIES[d].color}" data-diff="${d}" ${Unlocks.diff(d) ? '' : 'disabled'}>${DIFFICULTIES[d].name}${Unlocks.diff(d) ? '' : LOCK}</button>`).join('')}</div>
+            ${sel.diff === 'nightmare' && s.heat > 0 ? `<h3 class="mt">HEAT</h3><div class="heat-row">${Array.from({ length: s.heat + 1 }, (_, h) => `<button class="heat-btn ${sel.heat === h ? 'sel' : ''}" data-heat="${h}">${h}</button>`).join('')}</div>
+              <div class="heat-desc">${sel.heat ? `<b>×${heatScore(sel.heat).toFixed(2)} score · ×${heatShards(sel.heat).toFixed(1)} shards</b>${HEAT.slice(0, sel.heat).map((t, i) => `<div><i>${i + 1}</i>${escapeHtml(t)}</div>`).join('')}` : 'Win on Nightmare at your highest Heat to unlock the next level. Each level adds a rule.'}</div>` : ''}
             <div class="diff-desc">${escapeHtml(DIFFICULTIES[sel.diff].desc)} ${DIFF_ORDER.filter((d) => !Unlocks.diff(d)).map((d) => `<div class="lockmsg">${DIFFICULTIES[d].name}: ${diffLockMsg[d]}</div>`).join('')}</div>
             <div class="launch">
               ${unlocked ? `<button class="btn primary" data-launch>LAUNCH${ico('arrow')}</button><div class="hint mt" style="text-align:center">Best: ${fmtNum(s.best[boardKey(sel.mode, sel.arena, sel.diff)] || 0)} · <span class="kbd">ENTER</span> to launch</div>` : `<div class="lockmsg">Locked. ${ship.unlock.type === 'shards' ? `Unlock in the Hangar for ${SH} ${ship.unlock.cost}.` : 'Unlock by earning: ' + escapeHtml((ACHIEVEMENTS.find((a) => a.id === ship.unlock.id) || {}).name || '')}</div><button class="btn gold mt" data-go-hangar>GO TO HANGAR</button>`}
@@ -422,11 +425,12 @@ export const UI = {
       click('[data-arena]', (e, el) => { const i = ARENAS.findIndex((a) => a.id === el.dataset.arena); if (!Unlocks.arena(i)) return; sel.arena = el.dataset.arena; Audio.play('select'); render(); });
       click('[data-ship]', (e, el) => { sel.ship = el.dataset.ship; Audio.play('select'); render(); });
       click('[data-diff]', (e, el) => { sel.diff = el.dataset.diff; Audio.play('select'); render(); });
+      click('[data-heat]', (e, el) => { sel.heat = +el.dataset.heat; s.lastHeat = sel.heat; Save.save(); Audio.play('select'); render(); });
       click('[data-go-hangar]', () => UI.hangar(sel.ship));
       const launch = () => {
         if (!Unlocks.ship(shipById(sel.ship))) return;
         s.lastShip = sel.ship; s.lastArena = sel.arena; s.lastDifficulty = sel.diff; Save.save();
-        App.startRun({ mode: sel.mode, arena: sel.arena, ship: sel.ship, difficulty: sel.diff });
+        App.startRun({ mode: sel.mode, arena: sel.arena, ship: sel.ship, difficulty: sel.diff, heat: sel.diff === 'nightmare' ? sel.heat : 0 });
       };
       click('[data-launch]', launch);
       setKeys((e) => { if (e.key === 'Escape') { Audio.play('back'); UI.title(); return true; } if (e.key === 'Enter') { launch(); return true; } });
@@ -935,7 +939,7 @@ export const UI = {
     const G = runGrade(r);
     set(`<div class="screen overlay" style="justify-content:flex-start">
       <h2 class="big-title" style="color:${titleColor};margin-top:10px">${reasonText}</h2>
-      <div class="muted">${r.mode === 'daily' ? 'DAILY CHALLENGE · ' : r.mode === 'endless' ? 'ENDLESS · ' : isRush ? 'BOSS RUSH · ' : ''}${arena.name} · ${DIFFICULTIES[r.difficulty].name} · <span style="color:${ship.color}">${ship.name}</span></div>
+      <div class="muted">${r.mode === 'daily' ? 'DAILY CHALLENGE · ' : r.mode === 'endless' ? 'ENDLESS · ' : isRush ? 'BOSS RUSH · ' : ''}${arena.name} · ${DIFFICULTIES[r.difficulty].name}${r.heat ? ' HEAT ' + r.heat : ''} · <span style="color:${ship.color}">${ship.name}</span></div>
       ${r.challenge ? (() => { const c = r.challenge; const diffS = r.score - c.score; const win = diffS > 0; return `<div class="ch-verdict ${win ? 'win' : 'lose'}">${win ? `YOU BEAT ${escapeHtml(c.name)} BY ${fmtNum(diffS)}!` : diffS === 0 ? `A PERFECT TIE WITH ${escapeHtml(c.name)}` : `${escapeHtml(c.name)} WINS BY ${fmtNum(-diffS)}`}</div>`; })() : ''}
       <div class="results">
         <div class="panel">
@@ -965,8 +969,9 @@ export const UI = {
           <h3 class="mt">BUILD</h3>
           <div class="build">${r.weaponList.map((w) => `<div class="it ${w.evo ? 'evo' : ''}" title="${w.evo ? WEAPONS[w.id].evo.name : WEAPONS[w.id].name}"><img src="${wIcon(w.id, w.evo)}"><i>${w.level}</i></div>`).join('')}${r.passiveList.map((p) => `<div class="it" title="${PASSIVES[p.id].name}"><img src="${pIcon(p.id)}"><i>${p.level}</i></div>`).join('')}${modItems(r.modList || [])}${relicItems(r.relics)}</div>
           ${r.masteryXp ? `<div class="mres"><b>${escapeHtml(shipById(r.ship).name)} MASTERY</b> +${r.masteryXp} XP${r.masteryTo > r.masteryFrom ? ` · <span class="gold">LEVEL ${r.masteryTo}!</span> ${SKINS.filter((k) => k.lvl > r.masteryFrom && k.lvl <= r.masteryTo).map((k) => `New skin: ${k.name}.`).join(' ')}${r.masteryFrom < ALT_ULT_LEVEL && r.masteryTo >= ALT_ULT_LEVEL ? ' Second ultimate unlocked in the Hangar.' : ''}` : ` · LV ${r.masteryTo}`}</div>` : ''}
-          ${newAchs.length || unlockedShips.length || r.rushBest || (r.newMarks && r.newMarks.length) ? '<h3 class="mt">UNLOCKED</h3>' : ''}
+          ${newAchs.length || unlockedShips.length || r.rushBest || r.heatUnlocked || (r.newMarks && r.newMarks.length) ? '<h3 class="mt">UNLOCKED</h3>' : ''}
           ${r.won && r.mode === 'bossrush' && r.rushBest ? `<div class="ach-pop"><span class="gold">${ico('trophy')}</span><div><b>${r.rushFirst ? 'BOSS RUSH CLEARED' : 'NEW BOSS RUSH RECORD'} · ${DIFFICULTIES[r.difficulty].name}</b><div class="muted">All five bosses in ${fmtTime(r.time)}. Marked on the Launch Bay.</div></div></div>` : ''}
+          ${r.heatUnlocked ? `<div class="ach-pop"><span style="color:#ff7b1c">${ico('star')}</span><div><b>HEAT ${r.heatUnlocked} UNLOCKED</b><div class="muted">${escapeHtml(HEAT[r.heatUnlocked - 1])} Select it under Nightmare in the launch bay.</div></div></div>` : ''}
           ${(r.newMarks || []).map(([t, b]) => `<div class="ach-pop"><span class="gold">${ico('star')}</span><div><b>ENDLESS ${t / 60}:00 MILESTONE · ${DIFFICULTIES[r.difficulty].name}</b> <span class="gold">+${SH}${b}</span><div class="muted">Survived ${t / 60} minutes in Endless.</div></div></div>`).join('')}
           ${unlockedShips.map((s) => `<div class="ach-pop"><img src="${shipImg(s, 40)}" style="width:32px"><div><b>NEW SHIP: ${s.name}</b><div class="muted">${escapeHtml(s.desc)}</div></div></div>`).join('')}
           ${newAchs.map((a, i) => `<div class="ach-pop" style="animation-delay:${0.3 + i * 0.15}s"><span class="gold">${ico('trophy')}</span><div><b>${a.name.toUpperCase()}</b> <span class="gold">+${SH}${a.reward}</span><div class="muted">${escapeHtml(a.desc)}</div></div></div>`).join('')}

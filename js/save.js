@@ -16,6 +16,8 @@ function defaults() {
     },
     codex: { enemies: {}, weapons: {}, passives: {}, evolutions: {}, bosses: {} },
     best: {},            // board key -> best score
+    heat: 0,             // highest Heat level unlocked on Nightmare
+    lastHeat: 0,
     mastery: {},         // ship -> mastery XP
     loadout: {},         // ship -> { skin, ult }
     rush: {},            // difficulty -> best Boss Rush clear time (seconds)

@@ -236,6 +236,7 @@ export function drawHUD(run, ctx, cw, ch, dpr, fps) {
     bar(ctx, rx - 110 * u, pad + xpH + 116 * u, 110 * u, 3 * u, run.comboT / 1.6, col, 'rgba(255,255,255,0.1)', false);
   }
   if (run.mod) txt(ctx, run.modName || '', rx, ch - pad - 8 * u, 11 * u, '#ff4bd8', 'right');
+  if (run.heat) txt(ctx, 'HEAT ' + run.heat, rx, ch - pad - (run.mod ? 24 : 8) * u, 11 * u, '#ff7b1c', 'right');
 
   // ---- Inventory (bottom-left) ----
   const isz = 38 * u, gap = 6 * u;

@@ -1,6 +1,6 @@
 // The Run: one play session of NEON ONSLAUGHT.
 import { TAU, clamp, lerp, rand, dist2, segDist2, angleTo, RNG, hashString, SpatialHash, pick } from './util.js';
-import { ENEMIES, ARENAS, arenaById, shipById, DIFFICULTIES, PASSIVES, BOSSES, LAB, SHIPS, ENDLESS_MARKS, MODULES, RELICS, SKINS, ALT_ULT, ALT_ULT_LEVEL, ultById, masteryLevel } from './data.js';
+import { ENEMIES, ARENAS, arenaById, shipById, DIFFICULTIES, PASSIVES, BOSSES, LAB, SHIPS, ENDLESS_MARKS, MODULES, RELICS, SKINS, ALT_ULT, ALT_ULT_LEVEL, ultById, masteryLevel, heatScore, heatShards } from './data.js';
 import { WEAPONS, WEAPON_IDS, ULTS, buildOffers, fusionName, FUSION_BONUS } from './weapons.js';
 import { AI, initEnemy, Director } from './enemies.js';
 import { BOSS_AI, shardAI } from './bosses.js';
@@ -46,6 +46,7 @@ export class Run {
       if (skin && skin.color || alt) this.ship = { ...this.ship, color: skin && skin.color ? skin.color : this.ship.color, ult: alt || this.ship.ult };
     }
     this.diff = DIFFICULTIES[opts.difficulty] || DIFFICULTIES.normal;
+    this.heat = opts.difficulty === 'nightmare' && opts.mode !== 'daily' ? Math.max(0, Math.min(10, opts.heat | 0)) : 0;
     this.mod = opts.mode === 'daily' ? opts.mod || null : null; // modifiers belong to the Daily Challenge only
     this.W = this.arena.w; this.H = this.arena.h;
     const seed = opts.seed !== undefined ? opts.seed : (Math.random() * 2 ** 32) >>> 0;
@@ -72,7 +73,7 @@ export class Run {
     this.breakdown = { kills: 0, bosses: 0, victory: 0, time: 0, health: 0 };
     this.warning = 0; this.pendingBoss = null;
     this.levelQueue = 0;
-    this.rerolls = (Save.data.lab.reroll || 0) + 1;
+    this.rerolls = this.heat >= 7 ? 0 : (Save.data.lab.reroll || 0) + 1;
     this.camX = this.W / 2; this.camY = this.H / 2;
     this.hpScale = 1;
     // each arena further along the campaign is a step tougher (Neon Grid is the baseline)
@@ -86,7 +87,7 @@ export class Run {
     this.director = new Director(this);
     this.createPlayer();
     this.view = null;
-    this.endless = { next: 120, idx: 0 };
+    this.endless = { next: 120, idx: 0, ev: 180, evIdx: Math.floor(Math.random() * 4) };
     Audio.music(this.mode === 'bossrush' ? 'boss' : this.arena.music);
     Audio.setIntensity(0);
     if (this.mode === 'bossrush') {
@@ -153,7 +154,7 @@ export class Run {
     st.crit = 0.05 + (sh.crit || 0) + 0.05 * this.plv('lens');
     st.critDmg = 1.75 + 0.15 * this.plv('lens');
     st.area = (sh.area || 1) * (1 + 0.1 * this.plv('amp'));
-    st.dashCd = 1.7 * (sh.dashCd || 1) * (1 - 0.1 * this.plv('capacitor'));
+    st.dashCd = 1.7 * (sh.dashCd || 1) * (1 - 0.1 * this.plv('capacitor')) * (this.heat >= 9 ? 1.3 : 1);
     st.dashMax = 1 + L('dash');
     st.ultRate = (1 + 0.15 * this.plv('capacitor')) * (1 + 0.1 * L('ult')) * (this.mod === 'overcharge' ? 2 : 1);
     st.regen = this.mod === 'vampire' ? 0 : 0.35 * this.plv('nanobots') + (this.diff.regen || 0);
@@ -240,6 +241,7 @@ export class Run {
     const ramp = (this.diff.ramp || 1) * this.arenaTier - 1, late = Math.max(0, t - 90) / 60;
     let m = (1 + t / 60 * 0.55 + Math.pow(t / 60, 2) * 0.16 + ramp * 0.35 * late * late) * this.diff.hp;
     if (this.mode === 'endless' && t > 300) m *= 1 + Math.pow((t - 300) / 120, 1.5) * 0.5;
+    if (this.heat >= 1) m *= 1.15;
     if (this.mod === 'swarm') m *= 0.7;
     if (this.mod === 'giants') m *= 1.6;
     return m;
@@ -269,7 +271,7 @@ export class Run {
     const hp = def.hp * this.hpScale * (elite ? 6 : 1) * (o.hpMult || 1) * (this.hasRelic('r_idol') ? 1.15 : 1);
     const e = {
       id: EID++, type, def, x, y, vx: 0, vy: 0, kx: 0, ky: 0, r: def.r * sz, hp, maxHp: hp,
-      speed: def.speed * (1 + Math.min(this.time, 400) / 900) * (this.mod === 'speed' ? 1.3 : 1) * (elite ? 0.9 : 1) * rand(0.92, 1.08),
+      speed: def.speed * (1 + Math.min(this.time, 400) / 900) * (this.mod === 'speed' ? 1.3 : 1) * (elite ? 0.9 : 1) * (this.heat >= 10 ? 1.15 : 1) * rand(0.92, 1.08),
       dmg: def.dmg * (elite ? 1.5 : 1), color: def.color, shape: def.shape, angle: Math.random() * TAU, flash: 0,
       elite, shield: 0, burn: 0, burnT: 0, burnAcc: 0, stun: 0, hitT: {}, spawnT: o.extra && o.extra.noSpawnAnim ? 0 : 0.45,
       seed: Math.random(), fade: 1, xp: def.xp * (elite ? 8 : 1) * (giants ? 1.5 : 1), score: def.score * (elite ? 10 : 1),
@@ -301,6 +303,7 @@ export class Run {
     let hp = def.hp * (def.final ? BOSS_HP_FINAL_DIFF(this.diff) : 1 + (BOSS_HP_FINAL_DIFF(this.diff) - 1) * 0.5);
     if (!def.final && this.mode !== 'bossrush') hp *= (0.75 + this.time / 220);
     if (this.mode === 'endless') hp *= 1 + this.endless.idx * 0.45;
+    if (this.heat >= 6) hp *= 1.25;
     if (this.mode === 'bossrush') hp *= 0.3 + this.rushIdx * 0.2;
     if (this.mod === 'glass') hp *= 1.3;
     const b = {
@@ -353,7 +356,7 @@ export class Run {
     return b;
   }
   enemyShot(x, y, a, speed, o = {}) {
-    const sp = speed * this.diff.bullet * (this.mod === 'bullethell' ? 0.8 : 1) * (this.mod === 'speed' ? 1.2 : 1);
+    const sp = speed * this.diff.bullet * (this.mod === 'bullethell' ? 0.8 : 1) * (this.mod === 'speed' ? 1.2 : 1) * (this.heat >= 2 ? 1.15 : 1);
     const b = { x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, r: o.r || 7, dmg: o.dmg || 12, color: o.color || '#ff3d5a', life: o.life || 6, shape: o.shape || 'orb', len: o.len || 0, homing: o.homing || 0, orbit: o.orbit || null, dead: false, a };
     this.enemyBullets.push(b);
     return b;
@@ -528,7 +531,8 @@ export class Run {
     const tt = Math.min(this.time, 600);
     // the extra late-run damage only kicks in as the clock climbs (ramp is 1 on Normal)
     const late = Math.max(0, tt - 90) / 210;
-    const scale = this.diff.dmg * (1 + (this.arenaTier - 1) * 0.5) * (1 + tt / 400 + ((this.diff.ramp || 1) * this.arenaTier - 1) * 0.6 * late * late);
+    const heatD = this.heat >= 5 ? 1.2 : 1;
+    const scale = this.diff.dmg * (1 + (this.arenaTier - 1) * 0.5) * (1 + tt / 400 + ((this.diff.ramp || 1) * this.arenaTier - 1) * 0.6 * late * late) * heatD;
     const d = Math.max(1, Math.round(dmg * scale * (this.hasRelic('r_glass') ? 1.25 : 1) - P.st.armor));
     P.hp -= d;
     P.invuln = 0.75;
@@ -583,7 +587,7 @@ export class Run {
     if (this.combo > this.maxCombo) this.maxCombo = this.combo;
     const cm = this.comboMult;
     if (cm > this.maxComboMult) this.maxComboMult = cm;
-    const pts = Math.round(e.score * cm * this.diff.score * (this.hasRelic('r_idol') ? 1.5 : 1));
+    const pts = Math.round(e.score * cm * this.diff.score * (this.hasRelic('r_idol') ? 1.5 : 1) * heatScore(this.heat));
     this.score += pts; this.breakdown.kills += pts;
     // kills made by your ultimate (including its burn) do not charge the next one
     if (this.src !== 'ult') this.gainUlt(0.9 * P.st.ultRate * (e.elite ? 5 : 1));
@@ -648,7 +652,7 @@ export class Run {
       if (fightT <= 30) this.fastFinal = true;
     }
     if (!b.hurtDuring) { pts = Math.round(pts * 1.5); this.flawlessBoss = true; this.banners.push({ text: 'FLAWLESS', sub: 'NO DAMAGE TAKEN  ×1.5', color: '#ffe23d', t: 0, life: 2, small: true }); }
-    pts = Math.round(pts * this.diff.score);
+    pts = Math.round(pts * this.diff.score * heatScore(this.heat));
     this.score += pts; this.breakdown.bosses += pts;
     this.fx.texts.add(b.x, b.y - 80, '+' + pts.toLocaleString(), '#ffe23d', 28, 2, -40);
     // big death fx
@@ -881,10 +885,10 @@ export class Run {
     }
     const labS = 1 + 0.1 * (Save.data.lab.shards || 0);
     let shards = this.kills / 40 + this.bossKills * 20 + (this.finalKilled ? 50 : 0) + (won ? 80 : 0) + this.coins + (this.mode === 'endless' ? this.time / 8 : 0);
-    shards *= this.diff.shards * labS * (this.mode === 'daily' ? 1.5 : 1) * (this.hasRelic('r_idol') ? 1.5 : 1);
+    shards *= this.diff.shards * labS * (this.mode === 'daily' ? 1.5 : 1) * (this.hasRelic('r_idol') ? 1.5 : 1) * heatShards(this.heat);
     shards = Math.round(shards);
     const summary = {
-      mode: this.mode, arena: this.arena.id, ship: this.ship.id, difficulty: this.diff.id, mod: this.mod, won, reason: this.reason || (won ? 'victory' : 'destroyed'),
+      mode: this.mode, arena: this.arena.id, ship: this.ship.id, difficulty: this.diff.id, mod: this.mod, heat: this.heat, won, reason: this.reason || (won ? 'victory' : 'destroyed'),
       time: this.time, score, kills: this.kills, level: P.level, maxCombo: this.maxCombo, maxComboMult: this.maxComboMult, evolutions: this.evolutions,
       weapons: P.weapons.length, weaponList: P.weapons.map((w) => ({ id: w.id, level: w.level, evo: w.evo, fused: w.fused, fname: w.fname })), passiveList: P.passives.map((p) => ({ ...p })), modList: Object.entries(P.mods).map(([id, n]) => ({ id, n })), relics: [...P.relics],
       bossesKilled: this.bossKills, flawlessBoss: this.flawlessBoss, fastFinal: this.fastFinal, hpFrac: P.hp / P.st.maxHp, epics: this.epics,
@@ -984,6 +988,31 @@ export class Run {
       this.endless.idx++;
       this.endless.next += 120;
     }
+    // Endless events: a special phase every 2 minutes from 3:00, between the boss arrivals
+    if (this.mode === 'endless' && this.time >= this.endless.ev && !this.warning) {
+      this.endless.ev += 120;
+      const kind = ['elites', 'twin', 'dark', 'swarm'][this.endless.evIdx++ % 4];
+      const P = this.player;
+      if (kind === 'elites') {
+        const pool = this.director.available(this.time).filter((t) => t !== 'swarmer' && t !== 'spawner');
+        for (let k = 0; k < 6 + Math.floor(this.time / 300); k++) { const p = this.spawnPoint(); this.spawnEnemy(pool[k % pool.length], p.x, p.y, { elite: true }); }
+        this.banners.push({ text: 'ELITE WAVE', sub: 'ELITES INBOUND · THEY DROP CHESTS', color: '#ffe23d', t: 0, life: 2.6 });
+      } else if (kind === 'twin') {
+        const minis = ['juggernaut', 'carrier', 'weaver', 'sentinels'];
+        const a = Math.floor(Math.random() * 4), b = (a + 1 + Math.floor(Math.random() * 3)) % 4;
+        this.spawnBoss(minis[a], false); this.spawnBoss(minis[b], false);
+        this.banners.push({ text: 'TWIN THREAT', sub: 'TWO MINI-BOSSES AT ONCE', color: '#ff2b55', t: 0, life: 2.6 });
+      } else if (kind === 'dark') {
+        this.darkT = 25;
+        this.banners.push({ text: 'BLACKOUT', sub: 'THE LIGHTS ARE OUT FOR 25 SECONDS', color: '#9aa6c0', t: 0, life: 2.6 });
+      } else {
+        this.swarmT = 20;
+        this.banners.push({ text: 'SWARM', sub: 'SPAWN RATE TRIPLED FOR 20 SECONDS', color: '#ff3df2', t: 0, life: 2.6 });
+      }
+      Audio.play('warning');
+    }
+    if (this.darkT > 0) this.darkT -= dt;
+    if (this.swarmT > 0) this.swarmT -= dt;
     if (this.mode === 'bossrush' && !this.boss && !this.warning && this.state === 'play' && this.rushIdx < this.rushOrder.length) {
       this.rushGap -= dt;
       if (this.rushGap <= 0 && this.levelQueue === 0) { this.startBossWarning(this.rushOrder[this.rushIdx], true); this.rushGap = 1e9; }
@@ -1408,7 +1437,7 @@ export class Run {
     switch (g.type) {
       case 'xp': this.gainXp(g.value); Audio.play('xp', Math.min(24, this.combo / 6)); break;
       case 'coin': this.coins += 1; Audio.play('coin'); break;
-      case 'heal': this.heal(P.st.maxHp * 0.35); break;
+      case 'heal': this.heal(P.st.maxHp * (this.heat >= 3 ? 0.2 : 0.35)); break;
       case 'coins': this.coins += g.n || 3; Audio.play('coin'); this.fx.texts.add(P.x, P.y - 24, '+' + (g.n || 3), '#ffd23b', 15, 0.9); break;
       case 'magnet': for (const o of this.pickups) if (o.type === 'xp' || o.type === 'coin') o.mag = true; Audio.play('shield'); this.announce('MAGNET', '#c03dff'); break;
       case 'bomb':
@@ -1666,6 +1695,15 @@ export class Run {
     ctx.globalCompositeOperation = 'source-over';
     if (GFX.bloom) { if (!this.bloom) this.bloom = new Bloom(); this.bloom.apply(ctx, ctx.canvas, cw, ch, this.boss && this.boss.final ? 0.7 : 0.55); }
     if (GFX.vignette) vignette(ctx, cw, ch, 0.5);
+    if (this.darkT > 0) {
+      // blackout: only a pool of light around the ship
+      const [sx, sy] = view.toScreen(P.x, P.y), k = Math.min(1, this.darkT, (25 - this.darkT) * 2);
+      const R = 300 * view.z;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      const g = ctx.createRadialGradient(sx, sy, R * 0.35, sx, sy, R);
+      g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, `rgba(0,0,6,${0.86 * k})`);
+      ctx.fillStyle = g; ctx.fillRect(0, 0, cw, ch);
+    }
     this.fx.texts.draw(view);
     if (this.state !== 'dying' && this.state !== 'ended') this.drawAim(view, dpr);
     ctx.setTransform(1, 0, 0, 1, 0, 0);

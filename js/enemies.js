@@ -275,7 +275,7 @@ export class Director {
   rate(t) {
     const r = this.run;
     let base = 1.3 + t * 0.045 + Math.pow(t / 60, 2) * 0.55;
-    base *= r.diff.spawn;
+    base *= r.diff.spawn * (r.heat >= 8 ? 1.2 : 1) * (r.swarmT > 0 ? 3 : 1);
     if (r.mod === 'swarm') base *= 1.5;
     if (r.mode === 'endless') base *= 1 + Math.max(0, t - 300) / 400;
     if (r.boss && r.boss.final) base *= 0.35;
@@ -311,7 +311,7 @@ export class Director {
     // Elites
     this.eliteT -= dt;
     if (this.eliteT <= 0 && r.mode !== 'bossrush') {
-      const mult = r.diff.elite * (r.mod === 'elite' ? 3 : 1);
+      const mult = r.diff.elite * (r.mod === 'elite' ? 3 : 1) * (r.heat >= 4 ? 2 : 1);
       this.eliteT = Math.max(6, rand(26, 36) / mult);
       const pos = r.spawnPoint();
       const choices = avail.filter((x) => x !== 'swarmer');

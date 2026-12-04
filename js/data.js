@@ -256,3 +256,19 @@ export const ALT_ULT_LEVEL = 5;
 export const ALT_ULT = { vanguard: 'overdrive', striker: 'phase', bulwark: 'nova', phantom: 'timestop', engineer: 'tempest', pyro: 'nova', storm: 'singularity', graviton: 'timestop', spectre: 'phase', glitch: 'spectrum' };
 export const ultById = (id) => { for (const s of SHIPS) if (s.ult.id === id) return s.ult; return null; };
 export const masteryXpFor = (r) => Math.round((r.kills / 10 + r.bossesKilled * 40 + (r.won ? 150 : 0) + r.time / 6) * ({ normal: 1, hard: 1.5, nightmare: 2 }[r.difficulty] || 1));
+
+// Heat: stackable extra rules on Nightmare, unlocked one level at a time by winning on the level below.
+export const HEAT = [
+  'Enemies have 15% more HP.',
+  'Enemy bullets fly 15% faster.',
+  'Medkits restore 20% hull instead of 35%.',
+  'Elite enemies appear twice as often.',
+  'Enemies hit 20% harder.',
+  'Bosses have 25% more HP.',
+  'No rerolls.',
+  'Enemies spawn 20% faster.',
+  'Your dash recharges 30% slower.',
+  'Enemies move 15% faster.',
+];
+export const heatScore = (h) => 1 + 0.15 * h;
+export const heatShards = (h) => 1 + 0.1 * h;
