@@ -9,7 +9,7 @@ import { UI, parseChallenge } from './ui.js';
 import { WarpGrid, View, Particles, setRenderScale, GFX } from './fx.js';
 import { enemySprite, shipSprite } from './art.js';
 import { drawStars, Bloom, vignette } from './backdrop.js';
-import { ACHIEVEMENTS, SHIPS, ENEMIES, BOSSES, PASSIVES, MODIFIERS, arenaById , ENDLESS_MARKS, masteryXpFor, masteryLevel } from './data.js';
+import { ACHIEVEMENTS, SHIPS, ENEMIES, BOSSES, PASSIVES, MODIFIERS, arenaById , ENDLESS_MARKS, masteryXpFor, masteryLevel, masteryPrestige } from './data.js';
 import { WEAPONS } from './weapons.js';
 import { boardKey } from './leaderboard.js';
 import { Missions } from './missions.js';
@@ -246,6 +246,8 @@ const App = {
       r.masteryXp = masteryXpFor(r);
       s.mastery[r.ship] = before + r.masteryXp;
       r.masteryFrom = masteryLevel(before); r.masteryTo = masteryLevel(s.mastery[r.ship]);
+      const p0 = masteryPrestige(before), p1 = masteryPrestige(s.mastery[r.ship]);
+      if (p1 > p0) { r.prestigeTo = p1; r.prestigeShards = (p1 - p0) * 100; s.shards += r.prestigeShards; s.totalShards += r.prestigeShards; }
     }
     st.bestCombo = Math.max(st.bestCombo, r.maxCombo);
     if (r.won) {

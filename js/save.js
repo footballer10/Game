@@ -20,7 +20,10 @@ function defaults() {
     lastHeat: 0,
     mastery: {},         // ship -> mastery XP
     loadout: {},         // ship -> { skin, ult }
-    suspended: null,     // a saved Endless run to resume
+    suspended: null,
+    labOC: {},           // Lab overclock tiers past max
+    paints: {},          // shard-bought paint jobs
+     // a saved Endless run to resume
     rush: {},            // difficulty -> best Boss Rush clear time (seconds)
     endless: {},         // difficulty -> best Endless survival time (seconds)
     history: [],         // recent runs

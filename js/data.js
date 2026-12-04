@@ -150,6 +150,11 @@ export const LAB = [
   { id: 'luck', name: 'Lucky Circuit', desc: '+10% luck (better upgrade rarity, more drops)', max: 5, base: 90, per: 0.1 },
 ];
 export const labCost = (u, lvl) => Math.round(u.base * Math.pow(1.65, lvl));
+// Overclock: once a stat upgrade is maxed, push it 5 tiers further at half effect and steep cost
+export const LAB_OC = ['dmg', 'hp', 'speed', 'pickup', 'xp', 'shards', 'ult', 'luck'];
+export const OC_MAX = 5;
+export const ocCost = (u, k) => Math.round(labCost(u, u.max + k) * 2);
+export const labLevel = (s, id) => (s.lab[id] || 0) + 0.5 * ((s.labOC || {})[id] || 0);
 
 export const MODIFIERS = [
   { id: 'glass', name: 'GLASS CANNON', desc: 'You deal double damage but have half HP.' },
@@ -244,12 +249,24 @@ export const RELICS = {
 export const MASTERY_MAX = 10;
 export const masteryNeed = (lvl) => 150 * lvl * (lvl + 1) / 2; // total XP to reach level lvl+1 from 1
 export function masteryLevel(xp) { let l = 1; while (l < MASTERY_MAX && xp >= masteryNeed(l)) l++; return l; }
+// past level 10, every PRESTIGE_XP more earns a prestige rank: +2% shards on that ship (max +30%), 100 shards, and titles
+export const PRESTIGE_XP = 3000;
+export const masteryPrestige = (xp) => Math.max(0, Math.floor((xp - masteryNeed(MASTERY_MAX - 1)) / PRESTIGE_XP));
+export const prestigeShardBonus = (p) => Math.min(0.3, 0.02 * p);
+export const PRESTIGE_TITLES = [[1, 'Veteran'], [3, 'Ace'], [5, 'Elite'], [10, 'Legend'], [20, 'Mythic']];
+export const prestigeTitle = (p) => { let t = ''; for (const [n, name] of PRESTIGE_TITLES) if (p >= n) t = name; return t; };
+export const skinOk = (k, ml, paints) => k.cost ? !!(paints && paints[k.id]) : k.lvl <= ml;
 export const SKINS = [
   { id: 'default', name: 'Factory', lvl: 1 },
   { id: 'ember', name: 'Ember', lvl: 2, color: '#ff6a3d' },
   { id: 'toxic', name: 'Toxic', lvl: 3, color: '#9dff3d' },
   { id: 'ghost', name: 'Ghost', lvl: 7, color: '#e8f0ff' },
   { id: 'gold', name: 'Gold', lvl: 10, color: '#ffd23b' },
+  // paint jobs bought with shards; once bought they work on every ship
+  { id: 'crimson', name: 'Crimson', lvl: 0, cost: 1500, color: '#ff2448' },
+  { id: 'chrome', name: 'Chrome', lvl: 0, cost: 3000, color: '#cfd8e6' },
+  { id: 'abyss', name: 'Abyss', lvl: 0, cost: 5000, color: '#6a4dff' },
+  { id: 'solar', name: 'Solar', lvl: 0, cost: 8000, color: '#ffae00' },
 ];
 export const ALT_ULT_LEVEL = 5;
 // second ultimate per ship, borrowed from another ship's kit

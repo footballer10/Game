@@ -1,6 +1,6 @@
 // The Run: one play session of NEON ONSLAUGHT.
 import { TAU, clamp, lerp, rand, dist2, segDist2, angleTo, RNG, hashString, SpatialHash, pick } from './util.js';
-import { ENEMIES, ARENAS, arenaById, shipById, DIFFICULTIES, PASSIVES, BOSSES, LAB, SHIPS, ENDLESS_MARKS, MODULES, RELICS, SKINS, ALT_ULT, ALT_ULT_LEVEL, ultById, masteryLevel, heatScore, heatShards } from './data.js';
+import { ENEMIES, ARENAS, arenaById, shipById, DIFFICULTIES, PASSIVES, BOSSES, LAB, SHIPS, ENDLESS_MARKS, MODULES, RELICS, SKINS, ALT_ULT, ALT_ULT_LEVEL, ultById, masteryLevel, masteryPrestige, prestigeShardBonus, skinOk, labLevel, heatScore, heatShards } from './data.js';
 import { WEAPONS, WEAPON_IDS, ULTS, buildOffers } from './weapons.js';
 import { FUSIONS } from './fusions.js';
 import { AI, initEnemy, Director } from './enemies.js';
@@ -42,7 +42,7 @@ export class Run {
     {
       // mastery loadout: skin colour and (from mastery 5) the alternate ultimate
       const lo = (Save.data.loadout || {})[this.ship.id] || {}, ml = masteryLevel((Save.data.mastery || {})[this.ship.id] || 0);
-      const skin = SKINS.find((k) => k.id === lo.skin && k.lvl <= ml);
+      const skin = SKINS.find((k) => k.id === lo.skin && skinOk(k, ml, Save.data.paints));
       const alt = lo.ult === 'alt' && ml >= ALT_ULT_LEVEL ? ultById(ALT_ULT[this.ship.id]) : null;
       if (skin && skin.color || alt) this.ship = { ...this.ship, color: skin && skin.color ? skin.color : this.ship.color, ult: alt || this.ship.ult };
     }
@@ -199,7 +199,7 @@ export class Run {
   xpFor(L) { return Math.round(6 + L * 5 + L * L * 0.75); }
   plv(id) { const p = this.player.passives.find((q) => q.id === id); return p ? p.level : 0; }
   recompute(initial = false) {
-    const P = this.player, sh = this.ship.stats, lab = Save.data.lab, L = (id) => lab[id] || 0;
+    const P = this.player, sh = this.ship.stats, L = (id) => labLevel(Save.data, id);
     const b = P.buffs;
     const st = {};
     const glass = this.mod === 'glass';
@@ -859,6 +859,7 @@ export class Run {
   }
   chooseRelic(i) {
     const id = this.relicOffers && this.relicOffers[i];
+    if (i === -1) { this.heal(this.player.st.maxHp * 0.25); this.coins += 20; Audio.play('coin'); }
     if (id) {
       this.player.relics.push(id);
       if (id === 'r_phoenix') this.player.revives++;
@@ -947,7 +948,7 @@ export class Run {
       score = won ? Math.max(1000, Math.round(600000 - this.time * 1000)) : 0;
       this.breakdown = { rushTime: this.time };
     }
-    const labS = 1 + 0.1 * (Save.data.lab.shards || 0);
+    const labS = (1 + 0.1 * labLevel(Save.data, 'shards')) * (1 + prestigeShardBonus(masteryPrestige((Save.data.mastery || {})[this.ship.id] || 0)));
     let shards = this.kills / 40 + this.bossKills * 20 + (this.finalKilled ? 50 : 0) + (won ? 80 : 0) + this.coins + (this.mode === 'endless' ? this.time / 8 : 0);
     shards *= this.diff.shards * labS * (this.mode === 'daily' ? 1.5 : 1) * (this.hasRelic('r_idol') ? 1.5 : 1) * heatShards(this.heat);
     shards = Math.round(shards);

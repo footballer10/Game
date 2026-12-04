@@ -1,5 +1,5 @@
 // DOM-based menus and overlays.
-import { ARENAS, SHIPS, DIFFICULTIES, DIFF_ORDER, PASSIVES, ENEMIES, BOSSES, LAB, labCost, ACHIEVEMENTS, MODIFIERS, TIPS, shipById, arenaById, ENDLESS_MARKS, MODULES, RELICS, HEAT, heatScore, heatShards, SKINS, ALT_ULT, ALT_ULT_LEVEL, ultById, masteryLevel, masteryNeed, MASTERY_MAX } from './data.js';
+import { ARENAS, SHIPS, DIFFICULTIES, DIFF_ORDER, PASSIVES, ENEMIES, BOSSES, LAB, labCost, ACHIEVEMENTS, MODIFIERS, TIPS, shipById, arenaById, ENDLESS_MARKS, MODULES, RELICS, HEAT, heatScore, heatShards, SKINS, ALT_ULT, ALT_ULT_LEVEL, ultById, masteryLevel, masteryNeed, MASTERY_MAX, masteryPrestige, prestigeTitle, prestigeShardBonus, PRESTIGE_XP, skinOk, LAB_OC, OC_MAX, ocCost } from './data.js';
 import { WEAPONS, WEAPON_IDS } from './weapons.js';
 import { FUSIONS } from './fusions.js';
 import { Save } from './save.js';
@@ -50,7 +50,7 @@ function spriteURL(shape, color, r, size = 96, rot = -Math.PI / 2, opts) {
 const mLevel = (id) => masteryLevel((Save.data.mastery || {})[id] || 0);
 function equipped(sh) {
   const lo = (Save.data.loadout || {})[sh.id] || {}, ml = mLevel(sh.id);
-  const skin = SKINS.find((k) => k.id === lo.skin && k.lvl <= ml);
+  const skin = SKINS.find((k) => k.id === lo.skin && skinOk(k, ml, Save.data.paints));
   const alt = lo.ult === 'alt' && ml >= ALT_ULT_LEVEL ? ultById(ALT_ULT[sh.id]) : null;
   return { ...sh, color: skin && skin.color ? skin.color : sh.color, ult: alt || sh.ult };
 }
@@ -60,9 +60,12 @@ function masteryBlock(sh) {
   const lo0 = ml > 1 ? masteryNeed(ml - 1) : 0, hi = masteryNeed(ml);
   const pct = ml >= MASTERY_MAX ? 100 : (xp - lo0) / (hi - lo0) * 100;
   const alt = ultById(ALT_ULT[sh.id]);
-  return `<h3 class="mt">MASTERY · LV ${ml}/${MASTERY_MAX}</h3>
-    <div class="mbar2"><b style="width:${pct.toFixed(1)}%;background:${sh.color}"></b></div><div class="hint">${ml >= MASTERY_MAX ? 'Fully mastered.' : `${Math.round(xp - lo0)} / ${Math.round(hi - lo0)} XP to level ${ml + 1}. Earn XP by flying this ship; harder difficulties give more.`}</div>
-    <div class="skins">${SKINS.map((k) => { const ok = k.lvl <= ml, on = (lo.skin || 'default') === k.id; const c = k.color || sh.color; return `<button class="skin ${on ? 'on' : ''}" ${ok ? `data-skin="${k.id}"` : 'disabled'} title="${k.name}${ok ? '' : ' · mastery ' + k.lvl}" style="--kc:${c}"><img src="${shipImg({ ...sh, color: c }, 48)}">${ok ? '' : `<span>${k.lvl}</span>`}</button>`; }).join('')}</div>
+  const pr = masteryPrestige(xp), full = masteryNeed(MASTERY_MAX - 1);
+  const ppct = ml >= MASTERY_MAX ? ((xp - full) % PRESTIGE_XP) / PRESTIGE_XP * 100 : pct;
+  const paints = Save.data.paints || {};
+  return `<h3 class="mt">MASTERY · LV ${ml}/${MASTERY_MAX}${pr ? ` <span class="prest">★${pr} ${prestigeTitle(pr).toUpperCase()}</span>` : ''}</h3>
+    <div class="mbar2"><b style="width:${(ml >= MASTERY_MAX ? ppct : pct).toFixed(1)}%;background:${ml >= MASTERY_MAX ? '#ffd23b' : sh.color}"></b></div><div class="hint">${ml >= MASTERY_MAX ? `Prestige ${pr + 1}: ${Math.round((xp - full) % PRESTIGE_XP)} / ${PRESTIGE_XP} XP. Each prestige pays 100 shards and adds +2% shards on this ship (now +${Math.round(prestigeShardBonus(pr) * 100)}%).` : `${Math.round(xp - lo0)} / ${Math.round(hi - lo0)} XP to level ${ml + 1}. Earn XP by flying this ship; harder difficulties give more.`}</div>
+    <div class="skins">${SKINS.map((k) => { const ok = skinOk(k, ml, paints), on = (lo.skin || 'default') === k.id; const c = k.color || sh.color; const afford = k.cost && Save.data.shards >= k.cost; return `<button class="skin ${on ? 'on' : ''} ${k.cost ? 'paid' : ''}" ${ok ? `data-skin="${k.id}"` : k.cost ? `data-buyskin="${k.id}" ${afford ? '' : 'disabled'}` : 'disabled'} title="${k.name}${ok ? '' : k.cost ? ' · ' + fmtNum(k.cost) + ' shards (all ships)' : ' · mastery ' + k.lvl}" style="--kc:${c}"><img src="${shipImg({ ...sh, color: c }, 48)}">${ok ? '' : k.cost ? `<span class="cost">${(k.cost / 1000).toFixed(k.cost % 1000 ? 1 : 0)}K</span>` : `<span>${k.lvl}</span>`}</button>`; }).join('')}</div>
     <div class="ultpick">
       <button class="${lo.ult !== 'alt' ? 'on' : ''}" data-ult="main"><b>${sh.ult.name}</b><span>${escapeHtml(sh.ult.desc)}</span></button>
       <button class="${lo.ult === 'alt' ? 'on' : ''}" ${ml >= ALT_ULT_LEVEL ? 'data-ult="alt"' : 'disabled'}><b>${alt.name}</b><span>${ml >= ALT_ULT_LEVEL ? escapeHtml(alt.desc) : 'Unlocks at mastery ' + ALT_ULT_LEVEL + '.'}</span></button>
@@ -526,6 +529,7 @@ export const UI = {
       </div>`);
       backTo(() => UI.title());
       click('[data-ship]', (e, el) => { cur = el.dataset.ship; Audio.play('select'); render(); });
+      click('[data-buyskin]', (e, el) => { const k = SKINS.find((x) => x.id === el.dataset.buyskin); if (!k || s.shards < k.cost) return; if (!confirm(`Buy the ${k.name} paint job for ${k.cost} shards? It works on every ship.`)) return; s.shards -= k.cost; (s.paints || (s.paints = {}))[k.id] = true; const L = s.loadout || (s.loadout = {}); L[ship.id] = { ...(L[ship.id] || {}), skin: k.id }; Save.save(); Audio.play('coin'); render(); });
       click('[data-skin]', (e, el) => { const L = s.loadout || (s.loadout = {}); L[ship.id] = { ...(L[ship.id] || {}), skin: el.dataset.skin }; Save.save(); Audio.play('select'); render(); });
       click('[data-ult]', (e, el) => { const L = s.loadout || (s.loadout = {}); L[ship.id] = { ...(L[ship.id] || {}), ult: el.dataset.ult }; Save.save(); Audio.play('select'); render(); });
       click('[data-buy]', () => {
@@ -547,16 +551,17 @@ export const UI = {
       const s = Save.data;
       set(`<div class="screen dim">
         ${topbar('RESEARCH LAB')}
-        <div class="hint" style="margin-bottom:14px">Permanent upgrades that apply to every ship in every run.</div>
+        <div class="hint" style="margin-bottom:14px">Permanent upgrades that apply to every ship in every run. Max out a stat upgrade to unlock Overclock tiers.</div>
         <div class="lab-grid">${LAB.map((u) => {
           const lv = s.lab[u.id] || 0;
           const max = lv >= u.max;
           const cost = labCost(u, lv);
-          return `<div class="lab ${max ? 'max' : ''}">
-            <div class="flex"><div class="ln">${u.name.toUpperCase()}</div><span class="sp"></span><span class="hint">${lv}/${u.max}</span></div>
+          const canOC = LAB_OC.includes(u.id), oc = (s.labOC || {})[u.id] || 0, occ = ocCost(u, oc);
+          return `<div class="lab ${max ? 'max' : ''} ${oc ? 'oc' : ''}">
+            <div class="flex"><div class="ln">${u.name.toUpperCase()}</div><span class="sp"></span><span class="hint">${lv}/${u.max}${oc ? ` <b class="occ">+${oc} OC</b>` : ''}</span></div>
             <div class="ld">${escapeHtml(u.desc)}${u.max > 1 ? ' per tier' : ''}</div>
-            <div class="tiers">${Array.from({ length: u.max }, (_, i) => `<i class="${i < lv ? 'on' : ''}"></i>`).join('')}</div>
-            ${max ? '<button class="btn small" disabled>MAXED</button>' : `<button class="btn small gold" data-buy="${u.id}" ${s.shards >= cost ? '' : 'disabled'}>UPGRADE · ${SH} ${fmtNum(cost)}</button>`}
+            <div class="tiers">${Array.from({ length: u.max }, (_, i) => `<i class="${i < lv ? 'on' : ''}"></i>`).join('')}${canOC && max ? Array.from({ length: OC_MAX }, (_, i) => `<i class="ocp ${i < oc ? 'on' : ''}"></i>`).join('') : ''}</div>
+            ${!max ? `<button class="btn small gold" data-buy="${u.id}" ${s.shards >= cost ? '' : 'disabled'}>UPGRADE · ${SH} ${fmtNum(cost)}</button>` : canOC && oc < OC_MAX ? `<button class="btn small ocb" data-oc="${u.id}" ${s.shards >= occ ? '' : 'disabled'}>OVERCLOCK (half effect) · ${SH} ${fmtNum(occ)}</button>` : `<button class="btn small" disabled>${canOC ? 'FULLY OVERCLOCKED' : 'MAXED'}</button>`}
           </div>`;
         }).join('')}</div>
         <div class="mt"><button class="btn small danger" data-refund>REFUND ALL (free)</button></div>
@@ -572,11 +577,18 @@ export const UI = {
         App.checkAchievements(null);
         render();
       });
+      click('[data-oc]', (e, el) => {
+        const u = LAB.find((x) => x.id === el.dataset.oc);
+        const oc = (s.labOC || {})[u.id] || 0, cost = ocCost(u, oc);
+        if (s.shards < cost || oc >= OC_MAX || (s.lab[u.id] || 0) < u.max) return;
+        s.shards -= cost; (s.labOC || (s.labOC = {}))[u.id] = oc + 1;
+        Save.save(); Audio.play('levelup'); render();
+      });
       click('[data-refund]', () => {
         if (!confirm('Refund every Lab upgrade? You get all Shards back.')) return;
         let total = 0;
-        for (const u of LAB) { const lv = s.lab[u.id] || 0; for (let i = 0; i < lv; i++) total += labCost(u, i); }
-        s.lab = {}; s.shards += total; Save.save(); Audio.play('coin'); render();
+        for (const u of LAB) { const lv = s.lab[u.id] || 0; for (let i = 0; i < lv; i++) total += labCost(u, i); const oc = (s.labOC || {})[u.id] || 0; for (let k = 0; k < oc; k++) total += ocCost(u, k); }
+        s.lab = {}; s.labOC = {}; s.shards += total; Save.save(); Audio.play('coin'); render();
       });
     };
     render();
@@ -651,7 +663,7 @@ export const UI = {
       body = Object.keys(FUSIONS).map((id) => {
         const F = FUSIONS[id], known = cf[id];
         return `<div class="cx ${known ? '' : 'unknown'}"><span class="fic2"><img src="${wIcon(F.a, true)}"><img src="${wIcon(F.b, true)}"></span><div><div class="cn" style="color:${F.color}">${known ? F.name : '???'}</div><div class="cd">${known ? escapeHtml(F.desc) : 'Not yet fused.'}</div>
-          <div class="evo"><span class="muted">Recipe: ${WEAPONS[F.a].evo.name} + ${WEAPONS[F.b].evo.name} (both evolved)</span></div></div></div>`;
+          <div class="evo"><span class="muted">Recipe: ${WEAPONS[F.a].name} + ${WEAPONS[F.b].name} (one evolved, the other at LV 5)</span></div></div></div>`;
       }).join('');
     } else if (tab === 'enemies') {
       body = Object.keys(ENEMIES).map((id) => {
@@ -775,7 +787,8 @@ export const UI = {
     } else if (o.type === 'fusion') {
       const F = FUSIONS[o.fusion];
       color = F.color; img = wIcon(o.id, true); name = F.name; type = 'WEAPON FUSION';
-      desc = `${F.desc} Replaces ${WEAPONS[o.id].evo.name} and ${WEAPONS[o.b].evo.name}, freeing a weapon slot.`;
+      const wn = (id) => { const x = P.weapons.find((q) => q.id === id); return x && x.evo ? WEAPONS[id].evo.name : WEAPONS[id].name.toUpperCase(); };
+      desc = `${F.desc} Replaces ${wn(o.id)} and ${wn(o.b)}, freeing a weapon slot.`;
       lvl = `<span class="fus"><img src="${wIcon(o.id, true)}">+<img src="${wIcon(o.b, true)}"></span>`;
     } else if (o.type === 'mod') {
       const M = MODULES[o.id], cur = P.mods[o.id] || 0;
@@ -842,11 +855,14 @@ export const UI = {
       <div class="cards">${opts.map((id, i) => { const R = RELICS[id]; return `<div class="card relic-card" data-card="${i}" style="--cc:${R.color};animation-delay:${i * 0.06}s">
         <span class="key">${i + 1}</span><div class="cimg"><img src="${rIcon(id)}"></div><div class="ct">RELIC</div><div class="cn">${R.name.toUpperCase()}</div>
         <div class="rel-up">▲ ${escapeHtml(R.up)}</div><div class="rel-down">▼ ${escapeHtml(R.down)}</div></div>`; }).join('')}</div>
+      <div class="lvl-actions"><button class="btn" data-skip>SKIP · REPAIR 25% HULL + 20 SHARDS <span class="kbd">S</span></button></div>
       ${run.player.relics.length ? `<div class="build mt tipped" style="justify-content:center">${relicItems(run.player.relics)}</div>` : ''}
     </div>`);
     const choose = (i) => { if (!opts[i]) return; UI.clear(); run.chooseRelic(i); };
+    const skip = () => { UI.clear(); run.chooseRelic(-1); };
     click('[data-card]', (e, el) => choose(+el.dataset.card));
-    setKeys((e) => { const n = parseInt(e.key, 10); if (n >= 1 && n <= opts.length) { choose(n - 1); return true; } return e.key === 'Escape' || e.code === 'Space'; });
+    click('[data-skip]', skip);
+    setKeys((e) => { const n = parseInt(e.key, 10); if (n >= 1 && n <= opts.length) { choose(n - 1); return true; } if (e.key === 's' || e.key === 'S') { skip(); return true; } return e.key === 'Escape' || e.code === 'Space'; });
     UI._padCards = { count: opts.length, choose };
   },
   // gamepad navigation for cards
@@ -983,6 +999,7 @@ export const UI = {
           ${dmgBreakdown(r)}
           <h3 class="mt">BUILD</h3>
           <div class="build">${r.weaponList.map((w) => w.fusion && FUSIONS[w.fusion] ? `<div class="it fused" title="${FUSIONS[w.fusion].name}"><img src="${wIcon(w.id, true)}"><img class="f2" src="${wIcon(w.fused, true)}"><i>F</i></div>` : `<div class="it ${w.evo ? 'evo' : ''}" title="${w.evo ? WEAPONS[w.id].evo.name : WEAPONS[w.id].name}"><img src="${wIcon(w.id, w.evo)}"><i>${w.level}</i></div>`).join('')}${r.passiveList.map((p) => `<div class="it" title="${PASSIVES[p.id].name}"><img src="${pIcon(p.id)}"><i>${p.level}</i></div>`).join('')}${modItems(r.modList || [])}${relicItems(r.relics)}</div>
+          ${r.prestigeTo ? `<div class="mres"><span class="gold">★ PRESTIGE ${r.prestigeTo}${prestigeTitle(r.prestigeTo) ? ' · ' + prestigeTitle(r.prestigeTo).toUpperCase() : ''}</span> · +${r.prestigeShards} shards</div>` : ''}
           ${r.masteryXp ? `<div class="mres"><b>${escapeHtml(shipById(r.ship).name)} MASTERY</b> +${r.masteryXp} XP${r.masteryTo > r.masteryFrom ? ` · <span class="gold">LEVEL ${r.masteryTo}!</span> ${SKINS.filter((k) => k.lvl > r.masteryFrom && k.lvl <= r.masteryTo).map((k) => `New skin: ${k.name}.`).join(' ')}${r.masteryFrom < ALT_ULT_LEVEL && r.masteryTo >= ALT_ULT_LEVEL ? ' Second ultimate unlocked in the Hangar.' : ''}` : ` · LV ${r.masteryTo}`}</div>` : ''}
           ${newAchs.length || unlockedShips.length || r.rushBest || r.heatUnlocked || (r.newMarks && r.newMarks.length) ? '<h3 class="mt">UNLOCKED</h3>' : ''}
           ${r.won && r.mode === 'bossrush' && r.rushBest ? `<div class="ach-pop"><span class="gold">${ico('trophy')}</span><div><b>${r.rushFirst ? 'BOSS RUSH CLEARED' : 'NEW BOSS RUSH RECORD'} · ${DIFFICULTIES[r.difficulty].name}</b><div class="muted">All five bosses in ${fmtTime(r.time)}. Marked on the Launch Bay.</div></div></div>` : ''}

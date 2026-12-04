@@ -629,3 +629,11 @@ b, strong { font-weight: 700; }
 .cx .fic2 { position: relative; flex: 0 0 auto; width: 56px; height: 56px; }
 .cx .fic2 img { position: absolute; width: 38px !important; height: 38px !important; }
 .cx .fic2 img:first-child { left: 0; top: 0; } .cx .fic2 img:last-child { right: 0; bottom: 0; }
+/* prestige + paints + overclock */
+.prest { color: #ffd23b; font-size: .8em; letter-spacing: .08em; margin-left: 8px; }
+.skins .skin.paid span.cost { inset: auto 0 0 0; background: #ffd23b; color: #120c00; font-size: 10px; }
+.skins .skin.paid:disabled { opacity: .55; }
+.lab .tiers i.ocp { background: rgba(255,59,212,.18); }
+.lab .tiers i.ocp.on, .lab.max .tiers i.ocp.on { background: #ff3bd4; }
+.lab .occ { color: #ff3bd4; }
+.btn.ocb { border-color: #ff3bd4; color: #ff9bf0; }

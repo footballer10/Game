@@ -699,10 +699,11 @@ export function buildOffers(run, count, rng, PASSIVES, opts = {}) {
     }
   }
   // fusion: two evolved weapons merge into one slot (+30% damage), freeing a slot for a new weapon
-  const evolved = P.weapons.filter((w) => w.evo && !w.fusion);
-  if (evolved.length >= 2 && !opts.ownedOnly) {
+  // a pair qualifies once one weapon is evolved and its partner is at max level
+  const ready = P.weapons.filter((w) => !w.fusion && (w.evo || w.level >= 5));
+  if (ready.length >= 2 && !opts.ownedOnly) {
     const recipes = [];
-    for (let i = 0; i < evolved.length; i++) for (let j = i + 1; j < evolved.length; j++) { const f = fusionOf(evolved[i].id, evolved[j].id); if (f) recipes.push(f); }
+    for (let i = 0; i < ready.length; i++) for (let j = i + 1; j < ready.length; j++) { if (!ready[i].evo && !ready[j].evo) continue; const f = fusionOf(ready[i].id, ready[j].id); if (f) recipes.push(f); }
     // offer up to two different recipes so you choose which fusion to make
     for (let k = 0; k < 2 && recipes.length; k++) {
       const f = recipes.splice(Math.floor(rng.next() * recipes.length), 1)[0];
