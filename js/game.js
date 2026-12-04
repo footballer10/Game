@@ -266,7 +266,7 @@ export class Run {
     this.bosses.push(b);
     this.boss = b;
     this.discover('bosses', id);
-    this.banners.push({ text: def.name, sub: def.title, color: def.color, t: 0, life: 3, big: true });
+    this.banners.push({ text: def.name, sub: final ? def.title : def.desc, color: def.color, color2: def.color2, t: 0, life: 3.2, intro: true, bossId: id, tag: final ? (id === 'omega' ? 'TRUE FINAL BOSS' : 'FINAL BOSS') : this.mode === 'bossrush' ? 'BOSS ' + ((this.rushIdx || 0) + 1) : 'MINI-BOSS' });
     this.grid.impulse(x, y, 1600, 600);
     this.shake(0.5);
     if (final) Audio.music('boss');

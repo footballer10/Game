@@ -1,6 +1,7 @@
 // In-game heads-up display drawn on the canvas in screen space.
 import { TAU, clamp, fmtTime, fmtTimeMs, rgba } from './util.js';
 import { drawIcon } from './fx.js';
+import { bossPortrait } from './bossart.js';
 import { WEAPONS } from './weapons.js';
 import { PASSIVES, BOSSES } from './data.js';
 import { Input } from './input.js';
@@ -297,7 +298,9 @@ export function drawHUD(run, ctx, cw, ch, dpr, fps) {
     const fadeIn = Math.min(1, b.t * 6), fadeOut = Math.min(1, (b.life - b.t) * 3);
     const a = fadeIn * fadeOut;
     ctx.globalAlpha = a;
-    if (b.warn) {
+    if (b.intro) {
+      drawBossIntro(ctx, b, cw, ch, u);
+    } else if (b.warn) {
       const flick = Math.floor(b.t * 6) % 2 ? 1 : 0.6;
       ctx.fillStyle = `rgba(255,20,60,${0.18 * flick})`; ctx.fillRect(0, ch * 0.36, cw, ch * 0.2);
       ctx.fillStyle = '#ff2b55';
@@ -361,4 +364,35 @@ export function drawHUD(run, ctx, cw, ch, dpr, fps) {
   }
 
   if (Save.data.settings.showFps) txt(ctx, `${fps} FPS  ${run.enemies.length}E ${run.bullets.length}B ${run.enemyBullets.length}EB ${run.fx.particles.list.length}P`, pad, ch - 8 * u, 10 * u, '#888');
+}
+
+// ---- boss intro card: a slab slides in from the left with the boss portrait, tag, name and title ----
+const introImgs = new Map();
+function introImg(b) {
+  let im = introImgs.get(b.bossId);
+  if (!im) { im = new Image(); im.src = bossPortrait(b.bossId, b.color, b.color2, 256); introImgs.set(b.bossId, im); }
+  return im.complete && im.naturalWidth ? im : null;
+}
+function drawBossIntro(ctx, b, cw, ch, u) {
+  const tIn = Math.min(1, b.t / 0.35), ease = 1 - Math.pow(1 - tIn, 3);
+  const out = Math.max(0, (b.t - (b.life - 0.4)) / 0.4);
+  const H = 150 * u, y = ch * 0.36 - H / 2, slide = (1 - ease) * -cw + out * cw;
+  ctx.save();
+  ctx.translate(slide, 0);
+  // slab with a skewed leading edge
+  ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(cw * 0.78, y); ctx.lineTo(cw * 0.78 - 40 * u, y + H); ctx.lineTo(0, y + H); ctx.closePath();
+  const g = ctx.createLinearGradient(0, 0, cw * 0.78, 0);
+  g.addColorStop(0, 'rgba(4,4,16,0.92)'); g.addColorStop(1, 'rgba(4,4,16,0.55)');
+  ctx.fillStyle = g; ctx.fill();
+  ctx.fillStyle = b.color; ctx.fillRect(0, y, cw * 0.78, 3 * u); ctx.fillRect(0, y + H - 3 * u, cw * 0.78 - 40 * u, 3 * u);
+  // portrait
+  const im = introImg(b), ps = H * 1.25, px = cw * 0.5 - 300 * u;
+  if (im) { ctx.globalAlpha *= 0.95; ctx.drawImage(im, px - ps / 2, y + H / 2 - ps / 2, ps, ps); ctx.globalAlpha /= 0.95; }
+  const tx = px + ps * 0.45;
+  stxt(ctx, b.tag, tx, y + 30 * u, 13 * u, b.tag.includes('FINAL') ? '#ff2b55' : '#ffd23b', 'left', 700, 4 * u);
+  ctx.shadowColor = b.color; ctx.shadowBlur = 26;
+  txt(ctx, b.text, tx, y + H * 0.54, 54 * u * (1 + Math.max(0, 0.12 - (b.t - 0.3)) * 3), b.color, 'left', 700);
+  ctx.shadowBlur = 0;
+  if (b.sub) stxt(ctx, b.tag.includes('FINAL') ? b.sub.toUpperCase() : b.sub, tx, y + H - 26 * u, 15 * u, '#ffffff', 'left', 600, 4 * u);
+  ctx.restore();
 }
