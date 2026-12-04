@@ -1,5 +1,5 @@
 // DOM-based menus and overlays.
-import { ARENAS, SHIPS, DIFFICULTIES, DIFF_ORDER, PASSIVES, ENEMIES, BOSSES, LAB, labCost, ACHIEVEMENTS, MODIFIERS, TIPS, shipById, arenaById, ENDLESS_MARKS, MODULES } from './data.js';
+import { ARENAS, SHIPS, DIFFICULTIES, DIFF_ORDER, PASSIVES, ENEMIES, BOSSES, LAB, labCost, ACHIEVEMENTS, MODIFIERS, TIPS, shipById, arenaById, ENDLESS_MARKS, MODULES, RELICS } from './data.js';
 import { WEAPONS, WEAPON_IDS } from './weapons.js';
 import { Save } from './save.js';
 import { Audio } from './audio.js';
@@ -63,6 +63,8 @@ function arenaThumb(a) {
 function bakeThumb(key, make) { if (!imgCache.has(key)) imgCache.set(key, make()); return imgCache.get(key); }
 const mIcon = (id) => iconURL('m', MODULES[id].icon, MODULES[id].color);
 const modItems = (list) => list.map(({ id, n }) => `<div class="it mod" title="${MODULES[id].name}"><img src="${mIcon(id)}"><i>×${n}</i></div>`).join('');
+const rIcon = (id) => iconURL('m', RELICS[id].icon, RELICS[id].color);
+const relicItems = (list) => (list || []).map((id) => `<div class="it relic" tabindex="0" data-tip="${escapeHtml(`${RELICS[id].name.toUpperCase()} (RELIC)\n▲ ${RELICS[id].up}\n▼ ${RELICS[id].down}`)}"><img src="${rIcon(id)}"></div>`).join('');
 const bossImg = (id) => withScale(1.5, () => bossPortrait(id, BOSSES[id].color, undefined, 160));
 
 function set(html) {
@@ -138,7 +140,7 @@ function dmgBreakdown(r) {
   const evo = Object.fromEntries((r.weaponList || []).map((w) => [w.id, w.evo]));
   const meta = (k) => {
     const W = WEAPONS[k];
-    const name = W ? (evo[k] ? W.evo.name : W.name) : k === 'ult' ? 'Ultimate: ' + (r.ultName || '') : k === 'ram' ? 'Hull Ram' : k === 'meteor' ? 'Meteor Shower' : k === 'volatile' ? 'Volatile blasts' : k === 'fusion' ? 'Fusion' : 'Passives & other';
+    const name = W ? (evo[k] ? W.evo.name : W.name) : k === 'ult' ? 'Ultimate: ' + (r.ultName || '') : k === 'ram' ? 'Hull Ram' : k === 'meteor' ? 'Meteor Shower' : k === 'volatile' ? 'Volatile blasts' : k === 'fusion' ? 'Fusion' : k === 'relic' ? 'Relics' : 'Passives & other';
     const col = W ? (evo[k] ? '#ffe23d' : W.color) : k === 'ult' ? '#ffe23d' : k === 'ram' ? '#3dff9e' : k === 'meteor' ? '#ff9a3d' : k === 'volatile' ? '#ff7b1c' : '#9aa6c0';
     const icon = W ? `<img src="${wIcon(k, evo[k])}">` : `<span class="di">${ico(k === 'ult' ? 'bolt' : k === 'ram' ? 'ram' : 'dot')}</span>`;
     return { name, col, icon };
@@ -786,6 +788,21 @@ export const UI = {
     };
     render(offers);
   },
+  relics(opts) {
+    const run = App.run;
+    set(`<div class="screen overlay">
+      <div class="lvl-title" style="color:#ff9a3d">BOSS RELIC</div>
+      <div class="lvl-sub">CHOOSE ONE · IT LASTS THE WHOLE RUN</div>
+      <div class="cards">${opts.map((id, i) => { const R = RELICS[id]; return `<div class="card relic-card" data-card="${i}" style="--cc:${R.color};animation-delay:${i * 0.06}s">
+        <span class="key">${i + 1}</span><div class="cimg"><img src="${rIcon(id)}"></div><div class="ct">RELIC</div><div class="cn">${R.name.toUpperCase()}</div>
+        <div class="rel-up">▲ ${escapeHtml(R.up)}</div><div class="rel-down">▼ ${escapeHtml(R.down)}</div></div>`; }).join('')}</div>
+      ${run.player.relics.length ? `<div class="build mt tipped" style="justify-content:center">${relicItems(run.player.relics)}</div>` : ''}
+    </div>`);
+    const choose = (i) => { if (!opts[i]) return; UI.clear(); run.chooseRelic(i); };
+    click('[data-card]', (e, el) => choose(+el.dataset.card));
+    setKeys((e) => { const n = parseInt(e.key, 10); if (n >= 1 && n <= opts.length) { choose(n - 1); return true; } return e.key === 'Escape' || e.code === 'Space'; });
+    UI._padCards = { count: opts.length, choose };
+  },
   // gamepad navigation for cards
   padNav() {
     const pad = Input.pad;
@@ -858,7 +875,7 @@ export const UI = {
     set(`<div class="screen overlay">
       <h2 class="big-title">PAUSED</h2>
       <div class="muted mt">${arenaById(run.arena.id).name} · ${DIFFICULTIES[run.diff.id].name} · ${fmtTime(run.time)} · LV ${P.level} · ${fmtNum(run.score)} pts</div>
-      <div class="build mt tipped" style="justify-content:center">${P.weapons.map((w) => `<div class="it ${w.evo ? 'evo' : ''}" tabindex="0" data-tip="${escapeHtml(UI.weaponTip(run, w))}"><img src="${wIcon(w.id, w.evo)}"><i>${w.level}</i></div>`).join('')}${P.passives.map((p) => `<div class="it" tabindex="0" data-tip="${escapeHtml(`${PASSIVES[p.id].name.toUpperCase()} · LV ${p.level}/${PASSIVES[p.id].max}\n${PASSIVES[p.id].desc}`)}"><img src="${pIcon(p.id)}"><i>${p.level}</i></div>`).join('')}${Object.entries(P.mods).map(([id, n]) => `<div class="it mod" tabindex="0" data-tip="${escapeHtml(`${MODULES[id].name.toUpperCase()} · ×${n}/${MODULES[id].max}\n${MODULES[id].desc}`)}"><img src="${mIcon(id)}"><i>×${n}</i></div>`).join('')}</div>
+      <div class="build mt tipped" style="justify-content:center">${P.weapons.map((w) => `<div class="it ${w.evo ? 'evo' : ''}" tabindex="0" data-tip="${escapeHtml(UI.weaponTip(run, w))}"><img src="${wIcon(w.id, w.evo)}"><i>${w.level}</i></div>`).join('')}${P.passives.map((p) => `<div class="it" tabindex="0" data-tip="${escapeHtml(`${PASSIVES[p.id].name.toUpperCase()} · LV ${p.level}/${PASSIVES[p.id].max}\n${PASSIVES[p.id].desc}`)}"><img src="${pIcon(p.id)}"><i>${p.level}</i></div>`).join('')}${Object.entries(P.mods).map(([id, n]) => `<div class="it mod" tabindex="0" data-tip="${escapeHtml(`${MODULES[id].name.toUpperCase()} · ×${n}/${MODULES[id].max}\n${MODULES[id].desc}`)}"><img src="${mIcon(id)}"><i>×${n}</i></div>`).join('')}${relicItems(P.relics)}</div>
       <div class="menu mt" style="margin-top:28px">
         <button class="btn primary" data-resume data-primary>RESUME</button>
         <button class="btn" data-build>VIEW BUILD</button>
@@ -917,7 +934,7 @@ export const UI = {
           <div class="statgrid">${box(fmtTime(r.time), 'Time')}${box(fmtNum(r.kills), 'Kills')}${box('LV ' + r.level, 'Level')}${box(fmtNum(r.maxCombo), 'Best combo')}${box(r.bossesKilled, 'Bosses')}${box(fmtNum(r.damage), 'Damage')}</div>
           ${dmgBreakdown(r)}
           <h3 class="mt">BUILD</h3>
-          <div class="build">${r.weaponList.map((w) => `<div class="it ${w.evo ? 'evo' : ''}" title="${w.evo ? WEAPONS[w.id].evo.name : WEAPONS[w.id].name}"><img src="${wIcon(w.id, w.evo)}"><i>${w.level}</i></div>`).join('')}${r.passiveList.map((p) => `<div class="it" title="${PASSIVES[p.id].name}"><img src="${pIcon(p.id)}"><i>${p.level}</i></div>`).join('')}${modItems(r.modList || [])}</div>
+          <div class="build">${r.weaponList.map((w) => `<div class="it ${w.evo ? 'evo' : ''}" title="${w.evo ? WEAPONS[w.id].evo.name : WEAPONS[w.id].name}"><img src="${wIcon(w.id, w.evo)}"><i>${w.level}</i></div>`).join('')}${r.passiveList.map((p) => `<div class="it" title="${PASSIVES[p.id].name}"><img src="${pIcon(p.id)}"><i>${p.level}</i></div>`).join('')}${modItems(r.modList || [])}${relicItems(r.relics)}</div>
           ${newAchs.length || unlockedShips.length || r.rushBest || (r.newMarks && r.newMarks.length) ? '<h3 class="mt">UNLOCKED</h3>' : ''}
           ${r.won && r.mode === 'bossrush' && r.rushBest ? `<div class="ach-pop"><span class="gold">${ico('trophy')}</span><div><b>${r.rushFirst ? 'BOSS RUSH CLEARED' : 'NEW BOSS RUSH RECORD'} · ${DIFFICULTIES[r.difficulty].name}</b><div class="muted">All five bosses in ${fmtTime(r.time)}. Marked on the Launch Bay.</div></div></div>` : ''}
           ${(r.newMarks || []).map(([t, b]) => `<div class="ach-pop"><span class="gold">${ico('star')}</span><div><b>ENDLESS ${t / 60}:00 MILESTONE · ${DIFFICULTIES[r.difficulty].name}</b> <span class="gold">+${SH}${b}</span><div class="muted">Survived ${t / 60} minutes in Endless.</div></div></div>`).join('')}

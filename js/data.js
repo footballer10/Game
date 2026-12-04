@@ -219,3 +219,19 @@ export const TIPS = [
   'The Daily Challenge lets you try ships you have not unlocked yet.',
   'Beat an arena on Normal to unlock Hard difficulty.',
 ];
+
+// Boss relics: after a boss kill (that does not end the run) you choose one of three. Each has a trade-off.
+export const RELICS = {
+  r_glass:    { name: 'Glass Heart', color: '#ff3d7a', icon: 'm_glass', up: '+40% damage', down: 'You take 25% more damage' },
+  r_overclock:{ name: 'Redline Core', color: '#ffae00', icon: 'overclock', up: '+30% fire rate', down: '-15% move speed' },
+  r_blood:    { name: 'Blood Pact', color: '#ff2b55', icon: 'm_leech', up: 'Every kill heals 0.3 hull', down: 'No passive regeneration' },
+  r_spikes:   { name: 'Spiked Hull', color: '#3dff9e', icon: 'm_armor', up: '+2 armor, ramming enemies hurts them', down: '-10% move speed' },
+  r_idol:     { name: 'Golden Idol', color: '#ffd23b', icon: 'shards', up: '+50% score and shards', down: 'Enemies have 15% more HP' },
+  r_phoenix:  { name: 'Phoenix Feather', color: '#ff9a3d', icon: 'heal', up: 'One extra revive this run', down: '-20% max hull' },
+  r_battery:  { name: 'Storm Battery', color: '#7f9bff', icon: 'capacitor', up: 'Ultimate charges 40% faster', down: '-10% damage' },
+  r_magnet:   { name: 'Singularity Lens', color: '#b44bff', icon: 'magnet', up: '+150% pickup range, +20% XP', down: '-1 armor' },
+  r_berserk:  { name: 'Berserker Chip', color: '#ff5a1f', icon: 'power', up: 'Up to +60% damage as your hull drops', down: '-15% max hull' },
+  r_phase:    { name: 'Phase Coil', color: '#22e4ff', icon: 'thrusters', up: '+1 dash charge, dashes release a shockwave', down: '-10% max hull' },
+  r_reaper:   { name: 'Reaper Protocol', color: '#c03dff', icon: 'lens', up: 'Non-boss enemies under 15% HP are destroyed', down: '-10% fire rate' },
+  r_titan:    { name: 'Titan Frame', color: '#9aa6c0', icon: 'plating', up: '+60 max hull, +1 armor', down: '-12% move speed, -10% area' },
+};

@@ -1,6 +1,6 @@
 // The Run: one play session of NEON ONSLAUGHT.
 import { TAU, clamp, lerp, rand, dist2, segDist2, angleTo, RNG, hashString, SpatialHash, pick } from './util.js';
-import { ENEMIES, ARENAS, arenaById, shipById, DIFFICULTIES, PASSIVES, BOSSES, LAB, SHIPS, ENDLESS_MARKS, MODULES } from './data.js';
+import { ENEMIES, ARENAS, arenaById, shipById, DIFFICULTIES, PASSIVES, BOSSES, LAB, SHIPS, ENDLESS_MARKS, MODULES, RELICS } from './data.js';
 import { WEAPONS, WEAPON_IDS, ULTS, buildOffers } from './weapons.js';
 import { AI, initEnemy, Director } from './enemies.js';
 import { BOSS_AI, shardAI } from './bosses.js';
@@ -108,7 +108,7 @@ export class Run {
       x: this.W / 2, y: this.H / 2, vx: 0, vy: 0, r: 13, ship: s, aim: 0, mx: this.W / 2 + 100, my: this.H / 2,
       weapons: [], passives: [], mods: {}, level: 1, xp: 0, xpNext: 0, ult: 0, invuln: 1.0, dashing: 0, dashVx: 0, dashVy: 0,
       dashT: 0, fireMult: 1, buffs: {}, ex: 0, ey: 0, kickX: 0, kickY: 0, trail: [], hurtT: 0, focus: false,
-      revives: Save.data.lab.revive ? 1 : 0, hp: 1, st: {}, tilt: 0,
+      relics: [], revives: Save.data.lab.revive ? 1 : 0, hp: 1, st: {}, tilt: 0,
     };
     P.kick = (amt) => { P.kickX -= Math.cos(P.aim) * amt; P.kickY -= Math.sin(P.aim) * amt; };
     P.buff = (id, dur) => { P.buffs[id] = dur; this.recompute(); };
@@ -159,15 +159,27 @@ export class Run {
     st.crit += 0.04 * M('m_crit'); st.critDmg += 0.1 * M('m_crit');
     st.speed *= 1 + 0.05 * M('m_speed'); st.dashCd *= 1 - 0.08 * M('m_speed');
     st.leech = 0.08 * M('m_leech');
+    const R = (id) => (P.relics || []).includes(id);
+    if (R('r_glass')) st.dmg *= 1.4;
+    if (R('r_overclock')) { st.fireRate *= 1.3; st.speed *= 0.85; }
+    if (R('r_blood')) { st.regen = 0; st.leech += 0.3; }
+    if (R('r_spikes')) { st.armor += 2; st.speed *= 0.9; }
+    if (R('r_phoenix')) st.maxHp = Math.round(st.maxHp * 0.8);
+    if (R('r_battery')) { st.ultRate *= 1.4; st.dmg *= 0.9; }
+    if (R('r_magnet')) { st.pickup *= 2.5; st.armor -= 1; }
+    if (R('r_berserk')) st.maxHp = Math.round(st.maxHp * 0.85);
+    if (R('r_phase')) { st.dashMax += 1; st.maxHp = Math.round(st.maxHp * 0.9); }
+    if (R('r_reaper')) st.fireRate *= 0.9;
+    if (R('r_titan')) { st.maxHp += 60; st.armor += 1; st.speed *= 0.88; st.area *= 0.9; }
     st.projSpeed = 1 + 0.12 * this.plv('velocity');
     st.duration = 1 + 0.1 * this.plv('velocity');
     st.extra = this.plv('splitter');
     st.pierce = this.plv('conductor');
     st.chain = 2 * this.plv('conductor');
     st.luck = (sh.luck || 0) + 0.1 * L('luck');
-    st.xp = 1 + 0.06 * L('xp');
+    st.xp = (1 + 0.06 * L('xp')) * ((P.relics || []).includes('r_magnet') ? 1.2 : 1);
     st.burn = sh.burn || 1;
-    st.ram = sh.ram || 0;
+    st.ram = sh.ram || ((P.relics || []).includes('r_spikes') ? 1 : 0);
     const oldMax = P.st.maxHp || st.maxHp;
     P.st = st;
     if (!initial && st.maxHp > oldMax) P.hp += st.maxHp - oldMax;
@@ -247,7 +259,7 @@ export class Run {
     const elite = !!o.elite;
     const giants = this.mod === 'giants';
     const sz = (elite ? 1.5 : 1) * (giants ? 1.45 : 1) * (o.scale || 1);
-    const hp = def.hp * this.hpScale * (elite ? 6 : 1) * (o.hpMult || 1);
+    const hp = def.hp * this.hpScale * (elite ? 6 : 1) * (o.hpMult || 1) * (this.hasRelic('r_idol') ? 1.15 : 1);
     const e = {
       id: EID++, type, def, x, y, vx: 0, vy: 0, kx: 0, ky: 0, r: def.r * sz, hp, maxHp: hp,
       speed: def.speed * (1 + Math.min(this.time, 400) / 900) * (this.mod === 'speed' ? 1.3 : 1) * (elite ? 0.9 : 1) * rand(0.92, 1.08),
@@ -432,6 +444,7 @@ export class Run {
     const P = this.player, st = P.st;
     const crit = o.crit !== undefined ? o.crit : (P.buffs.phase > 0 || Math.random() < st.crit);
     let amt = amount * (crit ? st.critDmg : 1) * (e.dazed ? 1.5 : 1) * (this.src === this.sigWeapon ? SIG_BONUS : 1);
+    if (this.hasRelic('r_berserk')) amt *= 1 + 0.6 * clamp(1 - P.hp / st.maxHp, 0, 1);
     if (e.boss) {
       // leaky-bucket damage cap so huge builds cannot delete bosses instantly
       const cap = e.maxHp * (e.bossId === 'omega' ? 0.032 : e.final ? 0.04 : 0.07) * (e.final ? this.diff.bossCap || 1 : 1);
@@ -444,6 +457,7 @@ export class Run {
       if (amt <= 0) { e.flash = 0.05; return 0; }
     }
     e.hp -= amt;
+    if (!e.boss && e.hp > 0 && e.hp < e.maxHp * 0.15 && this.hasRelic('r_reaper')) { amt += e.hp; e.hp = 0; }
     e.flash = 0.08;
     this.damageDealt += amt;
     this.dmgBySrc[this.src] = (this.dmgBySrc[this.src] || 0) + amt;
@@ -506,7 +520,7 @@ export class Run {
     // the extra late-run damage only kicks in as the clock climbs (ramp is 1 on Normal)
     const late = Math.max(0, tt - 90) / 210;
     const scale = this.diff.dmg * (1 + (this.arenaTier - 1) * 0.5) * (1 + tt / 400 + ((this.diff.ramp || 1) * this.arenaTier - 1) * 0.6 * late * late);
-    const d = Math.max(1, Math.round(dmg * scale - P.st.armor));
+    const d = Math.max(1, Math.round(dmg * scale * (this.hasRelic('r_glass') ? 1.25 : 1) - P.st.armor));
     P.hp -= d;
     P.invuln = 0.75;
     P.hurtT = 0.3;
@@ -560,7 +574,7 @@ export class Run {
     if (this.combo > this.maxCombo) this.maxCombo = this.combo;
     const cm = this.comboMult;
     if (cm > this.maxComboMult) this.maxComboMult = cm;
-    const pts = Math.round(e.score * cm * this.diff.score);
+    const pts = Math.round(e.score * cm * this.diff.score * (this.hasRelic('r_idol') ? 1.5 : 1));
     this.score += pts; this.breakdown.kills += pts;
     // kills made by your ultimate (including its burn) do not charge the next one
     if (this.src !== 'ult') this.gainUlt(0.9 * P.st.ultRate * (e.elite ? 5 : 1));
@@ -644,6 +658,7 @@ export class Run {
       this.dropPickup('chest', b.x, b.y, { big: true });
       if (this.mod !== 'vampire') this.dropPickup('heal', b.x + rand(-40, 40), b.y + rand(-40, 40), { life: 40 });
       this.dropXp(b.x, b.y, b.xp * (1 + this.time / 240) * P.st.xp + 40, 12);
+      if (Object.keys(RELICS).some((id) => !P.relics.includes(id))) { this.relicQueue = (this.relicQueue || 0) + 1; this.relicT = 1.6; }
     }
     for (let i = 0; i < (b.final ? 20 : 8); i++) this.dropPickup('coin', b.x + rand(-80, 80), b.y + rand(-80, 80));
     if (b.final && (this.mode === 'main' || this.mode === 'daily')) {
@@ -738,6 +753,29 @@ export class Run {
     this.currentOffers = null;
     this.resumeAfterMenu();
   }
+  hasRelic(id) { return this.player.relics.includes(id); }
+  openRelics() {
+    const P = this.player;
+    this.relicQueue--;
+    const pool = Object.keys(RELICS).filter((id) => !P.relics.includes(id));
+    const opts = [];
+    while (opts.length < 3 && pool.length) opts.push(pool.splice(Math.floor(this.offerRng.next() * pool.length), 1)[0]);
+    this.relicOffers = opts;
+    this.state = 'relic';
+    Audio.play('evolve'); Audio.muffle(true);
+    this.hooks.onRelic && this.hooks.onRelic(opts);
+  }
+  chooseRelic(i) {
+    const id = this.relicOffers && this.relicOffers[i];
+    if (id) {
+      this.player.relics.push(id);
+      if (id === 'r_phoenix') this.player.revives++;
+      this.recompute();
+      Audio.play('select');
+    }
+    this.relicOffers = null;
+    this.resumeAfterMenu();
+  }
   resumeAfterMenu() {
     if (this.levelQueue > 0) { this.openLevelUp(); return; }
     this.state = 'play';
@@ -819,12 +857,12 @@ export class Run {
     }
     const labS = 1 + 0.1 * (Save.data.lab.shards || 0);
     let shards = this.kills / 40 + this.bossKills * 20 + (this.finalKilled ? 50 : 0) + (won ? 80 : 0) + this.coins + (this.mode === 'endless' ? this.time / 8 : 0);
-    shards *= this.diff.shards * labS * (this.mode === 'daily' ? 1.5 : 1);
+    shards *= this.diff.shards * labS * (this.mode === 'daily' ? 1.5 : 1) * (this.hasRelic('r_idol') ? 1.5 : 1);
     shards = Math.round(shards);
     const summary = {
       mode: this.mode, arena: this.arena.id, ship: this.ship.id, difficulty: this.diff.id, mod: this.mod, won, reason: this.reason || (won ? 'victory' : 'destroyed'),
       time: this.time, score, kills: this.kills, level: P.level, maxCombo: this.maxCombo, maxComboMult: this.maxComboMult, evolutions: this.evolutions,
-      weapons: P.weapons.length, weaponList: P.weapons.map((w) => ({ id: w.id, level: w.level, evo: w.evo })), passiveList: P.passives.map((p) => ({ ...p })), modList: Object.entries(P.mods).map(([id, n]) => ({ id, n })),
+      weapons: P.weapons.length, weaponList: P.weapons.map((w) => ({ id: w.id, level: w.level, evo: w.evo })), passiveList: P.passives.map((p) => ({ ...p })), modList: Object.entries(P.mods).map(([id, n]) => ({ id, n })), relics: [...P.relics],
       bossesKilled: this.bossKills, flawlessBoss: this.flawlessBoss, fastFinal: this.fastFinal, hpFrac: P.hp / P.st.maxHp, epics: this.epics,
       shards, damage: Math.round(this.damageDealt), dmgBySrc: this.dmgBySrc, dmgBoss: this.dmgBoss, dmgTime: [...this.dmgTime, { t: Math.round(this.time), d: { ...this.dmgBySrc } }], ultName: this.ship.ult.name, eliteKills: this.eliteKills, breakdown: this.breakdown, seed: this.seed, daily: this.opts.daily || null,
       discovered: [...this.discovered], challenge: this.opts.challenge || null, dashes: this.dashCount, ults: this.ultCount,
@@ -836,7 +874,7 @@ export class Run {
   update(rawDt) {
     const dt = Math.min(rawDt, 1 / 30);
     this.realTime += dt;
-    if (this.state === 'paused' || this.state === 'levelup' || this.state === 'chest' || this.state === 'ended') {
+    if (this.state === 'paused' || this.state === 'levelup' || this.state === 'chest' || this.state === 'relic' || this.state === 'ended') {
       this.fx.texts.update(0);
       return;
     }
@@ -897,6 +935,7 @@ export class Run {
     Audio.setIntensity(this.mode === 'bossrush' ? 3 : t < 20 ? 0 : t < 75 ? 1 : t < 150 ? 2 : 3);
     // level up
     if (playing && this.levelQueue > 0 && !this.warning) this.openLevelUp();
+    else if (playing && this.relicQueue > 0 && !this.warning && (this.relicT -= dt) <= 0) this.openRelics();
   }
 
   updateTimeline(dt) {
@@ -981,6 +1020,7 @@ export class Run {
       P.dashVx = dx / l * 1150; P.dashVy = dy / l * 1150;
       P.dashing = 0.17; P.invuln = Math.max(P.invuln, 0.3);
       P.dashCharges--;
+      if (this.hasRelic('r_phase')) { this.src = 'relic'; this.explode(P.x, P.y, 150 * P.st.area, P.st.dmg * 45, '#22e4ff', { knock: 500, noSound: true }); this.src = 'other'; }
       Save.data.stats.dashes++; this.dashCount++;
       Audio.play('dash');
       this.grid.impulse(P.x, P.y, 600, 180);

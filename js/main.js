@@ -140,6 +140,7 @@ const App = {
     const run = new Run(opts, {
       onLevelUp: (offers) => UI.levelUp(offers),
       onChest: (items) => UI.chest(items),
+      onRelic: (opts) => UI.relics(opts),
       onEnd: (summary) => this.onEnd(summary),
     });
     if (run.mod) run.modName = (MODIFIERS.find((m) => m.id === opts.mod) || {}).name;
