@@ -320,7 +320,7 @@ export class Run {
     this.banners.push({ text: def.name, sub: final ? def.title : def.desc, color: def.color, color2: def.color2, t: 0, life: 3.2, intro: true, bossId: id, tag: final ? (id === 'omega' ? 'TRUE FINAL BOSS' : 'FINAL BOSS') : this.mode === 'bossrush' ? 'BOSS ' + ((this.rushIdx || 0) + 1) : 'MINI-BOSS' });
     this.grid.impulse(x, y, 1600, 600);
     this.shake(0.5);
-    if (final) Audio.music('boss');
+    if (final) Audio.music(id === 'omega' || id === 'architect' ? 'omega' : 'boss');
     return b;
   }
   startBossWarning(id, final) {
@@ -331,6 +331,8 @@ export class Run {
     Audio.play('warning');
   }
   bossPhase(b, text) {
+    b.musicPhase = (b.musicPhase || 0) + 1;
+    if (b.final || this.mode === 'bossrush') Audio.setBossPhase(Math.min(3, b.musicPhase));
     this.banners.push({ text, sub: BOSSES[b.bossId].name, color: b.color, t: 0, life: 2 });
     b.invulnT = 1.2;
     this.clearBullets(b.x, b.y, 2000);
@@ -683,6 +685,7 @@ export class Run {
       if (this.rushIdx >= this.rushOrder.length) this.victory();
       else { this.rushGap = 3; this.levelQueue += 5; this.heal(P.st.maxHp * 0.4); }
     }
+    if (b.final || this.mode === 'bossrush') Audio.setBossPhase(0);
     if (b.final || this.mode === 'bossrush') Audio.music(this.mode === 'bossrush' ? 'boss' : this.arena.music);
   }
   dropXp(x, y, v, n = 1) {
@@ -960,7 +963,11 @@ export class Run {
     this.hurtA = Math.max(0, this.hurtA - dt * 1.5);
     // music intensity
     const t = this.time;
-    Audio.setIntensity(this.mode === 'bossrush' ? 3 : t < 20 ? 0 : t < 75 ? 1 : t < 150 ? 2 : 3);
+    // music follows the action: crowd size, combo and bosses can push it above the clock-based level
+    const byTime = t < 20 ? 0 : t < 75 ? 1 : t < 150 ? 2 : 3;
+    const byAction = this.bosses.length ? 3 : this.enemies.length > 160 || this.combo > 100 ? 3 : this.enemies.length > 80 || this.combo > 40 ? 2 : this.enemies.length > 25 ? 1 : 0;
+    Audio.setIntensity(this.mode === 'bossrush' ? 3 : Math.max(byTime, byAction));
+    Audio.setDanger(this.state === 'play' && this.player.hp < this.player.st.maxHp * 0.3);
     // level up
     if (playing && this.levelQueue > 0 && !this.warning) this.openLevelUp();
     else if (playing && this.relicQueue > 0 && !this.warning && (this.relicT -= dt) <= 0) this.openRelics();

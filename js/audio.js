@@ -136,17 +136,18 @@ const PROG = {
   mainframe: { root: 43, bpm: 128, chords: [[0, 'm'], [10, 'M'], [8, 'M'], [10, 'M']] },
   core: { root: 41, bpm: 134, chords: [[0, 'm'], [8, 'M'], [10, 'M'], [7, 'M']] },
   boss: { root: 40, bpm: 140, chords: [[0, 'm'], [0, 'm'], [1, 'M'], [10, 'M']] },
+  omega: { root: 38, bpm: 146, chords: [[0, 'm'], [1, 'M'], [5, 'm'], [3, 'M']] },
 };
 
 const Music = {
-  track: null, prog: null, step: 0, nextTime: 0, timer: null, intensity: 0, boss: false,
+  track: null, prog: null, step: 0, nextTime: 0, timer: null, intensity: 0, boss: false, phase: 0, danger: false,
   start(name) {
     if (!ctx) return;
     if (this.track === name) return;
     this.stop();
     this.track = name;
     this.prog = PROG[name] || PROG.grid;
-    this.step = 0;
+    this.step = 0; this.phase = 0;
     this.nextTime = ctx.currentTime + 0.08;
     this.timer = setInterval(() => this.tick(), 25);
   },
@@ -154,7 +155,7 @@ const Music = {
   setIntensity(i) { this.intensity = i; },
   tick() {
     if (!ctx || ctx.state !== 'running') return;
-    const stepDur = 60 / this.prog.bpm / 4;
+    const stepDur = 60 / (this.prog.bpm + (this.phase || 0) * 6) / 4;
     delay.delayTime.setTargetAtTime(stepDur * 3, ctx.currentTime, 0.1);
     while (this.nextTime < ctx.currentTime + 0.15) {
       this.play(this.step, this.nextTime, stepDur);
@@ -164,11 +165,12 @@ const Music = {
   },
   play(step, t, sd) {
     const p = this.prog, I = this.track === 'menu' ? -1 : this.intensity;
-    const isBoss = this.track === 'boss';
+    const isBoss = this.track === 'boss' || this.track === 'omega';
+    const ph = isBoss ? this.phase : 0;
     const bar = Math.floor(step / 16) % p.chords.length;
     const s = step % 16;
     const [deg, q] = p.chords[bar];
-    const root = p.root + deg;
+    const root = p.root + deg + ph * 2; // each boss phase lifts the key
     const tri = q === 'm' ? [0, 3, 7] : [0, 4, 7];
     const mb = musicBus;
     // Pad (every bar)
@@ -210,6 +212,11 @@ const Music = {
     } else if (I >= 1 && s % 4 === 2) {
       noise(t, 0.03, 0.03, { bus: mb, type: 'highpass', freq: 8000 });
     }
+    // low hull: heartbeat under everything
+    if (this.danger && (s === 0 || s === 3)) osc('sine', s === 0 ? 62 : 52, t, 0.22, 0.22, { bus: mb, freqEnd: 34 });
+    // boss phases add layers: counter-melody, then double-time kick and crash
+    if (ph >= 2 && s % 2 === 0) osc('triangle', mtof(root + 48 + arpNotes[(s / 2 + 3) % arpNotes.length]), t, sd * 0.8, 0.014, { bus: mb, filter: 4200 });
+    if (ph >= 3) { if (s % 2 === 0) osc('sine', 140, t, 0.18, 0.24, { bus: mb, freqEnd: 42 }); if (s === 0) noise(t, 0.5, 0.06, { bus: mb, type: 'highpass', freq: 5000 }); }
     // Lead hook at top intensity
     if ((I >= 3 || isBoss) && (s === 0 || s === 3 || s === 6 || s === 10)) {
       const leadSeq = [tri[2] + 12, tri[1] + 12, tri[0] + 12, tri[1] + 12];
@@ -238,6 +245,8 @@ export const Audio = {
   music(name) { init(); Music.start(name); },
   stopMusic() { Music.stop(); },
   setIntensity(i) { Music.setIntensity(i); },
+  setBossPhase(n) { Music.phase = n; },
+  setDanger(on) { Music.danger = on; },
   get track() { return Music.track; },
   applySettings() {
     if (!ctx) return;
