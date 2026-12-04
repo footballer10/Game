@@ -142,7 +142,7 @@ const App = {
       onChest: (items) => UI.chest(items),
       onEnd: (summary) => this.onEnd(summary),
     });
-    if (opts.mod) run.modName = (MODIFIERS.find((m) => m.id === opts.mod) || {}).name;
+    if (run.mod) run.modName = (MODIFIERS.find((m) => m.id === opts.mod) || {}).name;
     run.tutorial = !Save.data.seenTutorial;
     this.run = run;
     document.body.classList.add('in-run');

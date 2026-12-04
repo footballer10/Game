@@ -39,7 +39,7 @@ export class Run {
     this.arena = arenaById(opts.arena);
     this.ship = shipById(opts.ship);
     this.diff = DIFFICULTIES[opts.difficulty] || DIFFICULTIES.normal;
-    this.mod = opts.mod || null;
+    this.mod = opts.mode === 'daily' ? opts.mod || null : null; // modifiers belong to the Daily Challenge only
     this.W = this.arena.w; this.H = this.arena.h;
     const seed = opts.seed !== undefined ? opts.seed : (Math.random() * 2 ** 32) >>> 0;
     this.seed = seed;
