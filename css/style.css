@@ -574,3 +574,12 @@ b, strong { font-weight: 700; }
 .dleg { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; }
 .dleg span { color: var(--dc); font-weight: 600; }
 .dleg i { display: inline-block; width: 12px; height: 3px; background: var(--dc); margin-right: 6px; vertical-align: 3px; }
+.card .cpv { margin-top: 8px; display: flex; flex-direction: column; gap: 3px; font-size: 13px; border-top: 1px solid rgba(255,255,255,.08); padding-top: 7px; }
+.card .cpv div { display: flex; justify-content: space-between; gap: 8px; }
+.card .cpv span { color: var(--muted, #8a93b8); }
+.card .cpv b { font-family: var(--mono); color: #3dff9e; font-weight: 600; white-space: nowrap; }
+.card .cpv s { color: #8a93b8; text-decoration: none; }
+.tipped .it { position: relative; cursor: help; }
+.tipped .it:hover::after, .tipped .it:focus::after { content: attr(data-tip); position: absolute; left: 50%; bottom: calc(100% + 10px); transform: translateX(-50%); width: 250px; white-space: pre-line; text-align: left; background: #0a0b20; border: 1px solid rgba(255,255,255,.18); padding: 9px 11px; font: 500 13px/1.45 var(--body, sans-serif); color: #e6ebff; z-index: 20; pointer-events: none; box-shadow: 0 6px 24px rgba(0,0,0,.6); }
+.tipped .it:first-child:hover::after, .tipped .it:first-child:focus::after { left: 0; transform: none; }
+.tipped .it:last-child:hover::after, .tipped .it:last-child:focus::after { left: auto; right: 0; transform: none; }

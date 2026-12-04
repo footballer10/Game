@@ -173,6 +173,35 @@ export class Run {
     if (!initial && st.maxHp > oldMax) P.hp += st.maxHp - oldMax;
     P.hp = Math.min(P.hp, st.maxHp);
   }
+  // Exact before/after numbers for a level-up card. Returns [[label, from, to], ...].
+  previewOffer(o) {
+    const P = this.player, out = [];
+    const f = (v, d = 0) => (Math.round(v * 10 ** d) / 10 ** d).toLocaleString();
+    if (o.type === 'weapon' || o.type === 'evo') {
+      if (o.type === 'evo') return out;
+      const W = WEAPONS[o.id], w = P.weapons.find((x) => x.id === o.id);
+      const from = o.current ? 0 : w ? w.level : 0, to = o.current ? (w ? w.level : 1) : Math.min(5, from + (o.levels || 1));
+      const sig = this.sigWeapon === o.id ? SIG_BONUS : 1, m = P.st.dmg * sig;
+      const a = from ? W.stats(from) : null, b = W.stats(to);
+      const LBL = { dmg: ['Damage', (v) => f(v * m)], dps: ['Damage/sec', (v) => f(v * m)], cd: ['Cooldown', (v) => f(v * P.st.cdr / P.st.fireRate, 2) + 's'], n: ['Count', (v) => f(v + (P.st.extra || 0))], chains: ['Chains', f], bolts: ['Bolts', f], pierce: ['Pierce', f], rad: ['Radius', (v) => f(v * P.st.area)], width: ['Width', (v) => f(v * P.st.area)], range: ['Range', (v) => f(v * P.st.area)], len: ['Length', f], dur: ['Duration', (v) => f(v, 1) + 's'], burn: ['Burn', (v) => f(v * m)], max: ['Max mines', f], pulses: ['Pulses', f], spd: ['Spin', (v) => f(v, 1)] };
+      for (const k of Object.keys(b)) {
+        if (!LBL[k]) continue;
+        const [lab, fmt] = LBL[k], x = a ? fmt(a[k]) : null, y = fmt(b[k]);
+        if (x !== y && !(o.current && y === '0')) out.push([lab, x, y]);
+      }
+      return o.current ? out : out.slice(0, 4);
+    }
+    if (o.type !== 'passive' && o.type !== 'mod') return out;
+    const saveSt = P.st, saveHp = P.hp, savePass = P.passives.map((p) => ({ ...p })), saveMods = { ...P.mods };
+    if (o.type === 'passive') { const p = P.passives.find((x) => x.id === o.id); if (p) p.level = Math.min(5, p.level + (o.levels || 1)); else P.passives.push({ id: o.id, level: o.levels || 1 }); }
+    else P.mods[o.id] = (P.mods[o.id] || 0) + 1;
+    this.recompute(true);
+    const nx = P.st;
+    P.st = saveSt; P.hp = saveHp; P.passives = savePass; P.mods = saveMods;
+    const rows = [['dmg', 'Damage', (v) => '×' + f(v, 2)], ['fireRate', 'Fire rate', (v) => '×' + f(v, 2)], ['maxHp', 'Max hull', f], ['armor', 'Armor', f], ['speed', 'Speed', f], ['pickup', 'Pickup range', f], ['crit', 'Crit chance', (v) => f(v * 100) + '%'], ['critDmg', 'Crit damage', (v) => '×' + f(v, 2)], ['area', 'Area', (v) => '×' + f(v, 2)], ['dashCd', 'Dash recharge', (v) => f(v, 2) + 's'], ['ultRate', 'Ult charge', (v) => '×' + f(v, 2)], ['regen', 'Regen', (v) => f(v, 2) + '/s'], ['cdr', 'Cooldowns', (v) => '×' + f(v, 2)], ['projSpeed', 'Projectile speed', (v) => '×' + f(v, 2)], ['duration', 'Duration', (v) => '×' + f(v, 2)], ['extra', 'Extra projectiles', (v) => '+' + f(v)], ['pierce', 'Pierce', (v) => '+' + f(v)], ['chain', 'Chains', (v) => '+' + f(v)], ['leech', 'HP per kill', (v) => f(v, 2)]];
+    for (const [k, lab, fmt] of rows) { const x = fmt(saveSt[k] || 0), y = fmt(nx[k] || 0); if (x !== y) out.push([lab, x, y]); }
+    return out.slice(0, 4);
+  }
   addWeapon(id) {
     const P = this.player;
     const w = { id, level: 1, t: 0.2, evo: false };

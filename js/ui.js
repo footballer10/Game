@@ -743,8 +743,22 @@ export const UI = {
     const rarTag = o.rarity === 'rare' ? '<span class="rar rare">RARE +2</span>' : o.rarity === 'epic' ? '<span class="rar epic">EPIC +3</span>' : o.rarity === 'evo' ? '<span class="rar evo">EVOLVE</span>' : '';
     return `<div class="card rarity-${o.rarity}" data-card="${i}" style="--cc:${color};animation-delay:${i * 0.06}s">
       <span class="key">${i + 1}</span>${rarTag}
-      <div class="cimg"><img src="${img}"></div><div class="ct">${type}</div><div class="cn">${name}</div>${lvl ? `<div class="cl">${lvl}</div>` : ''}<div class="cd">${escapeHtml(desc)}</div>${evoHint}
+      <div class="cimg"><img src="${img}"></div><div class="ct">${type}</div><div class="cn">${name}</div>${lvl ? `<div class="cl">${lvl}</div>` : ''}<div class="cd">${escapeHtml(desc)}</div>${UI.previewRows(o, run)}${evoHint}
       ${pips ? `<div class="pips">${pips}</div>` : ''}</div>`;
+  },
+  weaponTip(run, w) {
+    const W = WEAPONS[w.id];
+    const head = (w.evo ? W.evo.name : W.name.toUpperCase()) + ` · LV ${w.level}/5` + (run.sigWeapon === w.id ? ' · SIGNATURE +50%' : '');
+    let rows = [];
+    try { rows = w.evo ? [] : run.previewOffer({ type: 'weapon', id: w.id, current: true }); } catch { rows = []; }
+    const dealt = (run.dmgBySrc || {})[w.id] || 0;
+    return [head, w.evo ? W.evo.desc : W.desc, ...rows.map(([l, , v]) => `${l}: ${v}`), `Damage dealt this run: ${Math.round(dealt).toLocaleString()}`].join('\n');
+  },
+  previewRows(o, run) {
+    let rows = [];
+    try { rows = run.previewOffer ? run.previewOffer(o) : []; } catch { rows = []; }
+    if (!rows.length) return '';
+    return `<div class="cpv">${rows.map(([l, a, b]) => `<div><span>${escapeHtml(l)}</span><b>${a === null ? '' : `<s>${escapeHtml(a)}</s> → `}${escapeHtml(b)}</b></div>`).join('')}</div>`;
   },
   levelUp(offers) {
     const run = App.run;
@@ -844,7 +858,7 @@ export const UI = {
     set(`<div class="screen overlay">
       <h2 class="big-title">PAUSED</h2>
       <div class="muted mt">${arenaById(run.arena.id).name} · ${DIFFICULTIES[run.diff.id].name} · ${fmtTime(run.time)} · LV ${P.level} · ${fmtNum(run.score)} pts</div>
-      <div class="build mt" style="justify-content:center">${P.weapons.map((w) => `<div class="it ${w.evo ? 'evo' : ''}"><img src="${wIcon(w.id, w.evo)}"><i>${w.level}</i></div>`).join('')}${P.passives.map((p) => `<div class="it"><img src="${pIcon(p.id)}"><i>${p.level}</i></div>`).join('')}${modItems(Object.entries(P.mods).map(([id, n]) => ({ id, n })))}</div>
+      <div class="build mt tipped" style="justify-content:center">${P.weapons.map((w) => `<div class="it ${w.evo ? 'evo' : ''}" tabindex="0" data-tip="${escapeHtml(UI.weaponTip(run, w))}"><img src="${wIcon(w.id, w.evo)}"><i>${w.level}</i></div>`).join('')}${P.passives.map((p) => `<div class="it" tabindex="0" data-tip="${escapeHtml(`${PASSIVES[p.id].name.toUpperCase()} · LV ${p.level}/${PASSIVES[p.id].max}\n${PASSIVES[p.id].desc}`)}"><img src="${pIcon(p.id)}"><i>${p.level}</i></div>`).join('')}${Object.entries(P.mods).map(([id, n]) => `<div class="it mod" tabindex="0" data-tip="${escapeHtml(`${MODULES[id].name.toUpperCase()} · ×${n}/${MODULES[id].max}\n${MODULES[id].desc}`)}"><img src="${mIcon(id)}"><i>×${n}</i></div>`).join('')}</div>
       <div class="menu mt" style="margin-top:28px">
         <button class="btn primary" data-resume data-primary>RESUME</button>
         <button class="btn" data-build>VIEW BUILD</button>
