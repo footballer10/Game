@@ -285,7 +285,7 @@ export class Run {
     this.mut[id] = (this.mut[id] || 0) + 1;
     this.mutCount = (this.mutCount || 0) + 1;
     const M = MUTATIONS[id], rk = this.mut[id];
-    this.banners.push({ text: 'MUTATION · ' + M.name + (rk > 1 ? ' · RANK ' + rk : ''), sub: M.desc.toUpperCase(), color: M.color, t: 0, life: 3, big: rk === 1 });
+    this.banners.push({ text: 'MUTATION · ' + M.name + (rk > 1 ? ' · RANK ' + rk : ''), sub: M.desc.toUpperCase(), color: M.color, t: 0, life: 3, small: true });
     this.flash(M.color, 0.25);
     Audio.play('warning');
   }
