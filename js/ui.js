@@ -1,5 +1,5 @@
 // DOM-based menus and overlays.
-import { ARENAS, SHIPS, DIFFICULTIES, DIFF_ORDER, PASSIVES, ENEMIES, BOSSES, LAB, labCost, ACHIEVEMENTS, MODIFIERS, TIPS, shipById, arenaById, ENDLESS_MARKS, MODULES, RELICS } from './data.js';
+import { ARENAS, SHIPS, DIFFICULTIES, DIFF_ORDER, PASSIVES, ENEMIES, BOSSES, LAB, labCost, ACHIEVEMENTS, MODIFIERS, TIPS, shipById, arenaById, ENDLESS_MARKS, MODULES, RELICS, SKINS, ALT_ULT, ALT_ULT_LEVEL, ultById, masteryLevel, masteryNeed, MASTERY_MAX } from './data.js';
 import { WEAPONS, WEAPON_IDS, fusionName } from './weapons.js';
 import { Save } from './save.js';
 import { Audio } from './audio.js';
@@ -45,7 +45,29 @@ function bakeURL(key, size, rot, make, zoom = 1) {
 function spriteURL(shape, color, r, size = 96, rot = -Math.PI / 2, opts) {
   return bakeURL(`g|${shape}|${color}|${r}|${size}|${rot}`, size, rot, () => glowSprite(shape, color, r, opts));
 }
-const shipImg = (s, size = 96) => bakeURL(`ship|${s.id}|${size}`, size, -Math.PI / 2, () => shipSprite(s.id, s.color, 22), 1.7);
+// a ship as currently equipped: chosen skin colour and ultimate
+const mLevel = (id) => masteryLevel((Save.data.mastery || {})[id] || 0);
+function equipped(sh) {
+  const lo = (Save.data.loadout || {})[sh.id] || {}, ml = mLevel(sh.id);
+  const skin = SKINS.find((k) => k.id === lo.skin && k.lvl <= ml);
+  const alt = lo.ult === 'alt' && ml >= ALT_ULT_LEVEL ? ultById(ALT_ULT[sh.id]) : null;
+  return { ...sh, color: skin && skin.color ? skin.color : sh.color, ult: alt || sh.ult };
+}
+function masteryBlock(sh) {
+  const xp = (Save.data.mastery || {})[sh.id] || 0, ml = masteryLevel(xp);
+  const lo = (Save.data.loadout || (Save.data.loadout = {}))[sh.id] || {};
+  const lo0 = ml > 1 ? masteryNeed(ml - 1) : 0, hi = masteryNeed(ml);
+  const pct = ml >= MASTERY_MAX ? 100 : (xp - lo0) / (hi - lo0) * 100;
+  const alt = ultById(ALT_ULT[sh.id]);
+  return `<h3 class="mt">MASTERY · LV ${ml}/${MASTERY_MAX}</h3>
+    <div class="mbar2"><b style="width:${pct.toFixed(1)}%;background:${sh.color}"></b></div><div class="hint">${ml >= MASTERY_MAX ? 'Fully mastered.' : `${Math.round(xp - lo0)} / ${Math.round(hi - lo0)} XP to level ${ml + 1}. Earn XP by flying this ship; harder difficulties give more.`}</div>
+    <div class="skins">${SKINS.map((k) => { const ok = k.lvl <= ml, on = (lo.skin || 'default') === k.id; const c = k.color || sh.color; return `<button class="skin ${on ? 'on' : ''}" ${ok ? `data-skin="${k.id}"` : 'disabled'} title="${k.name}${ok ? '' : ' · mastery ' + k.lvl}" style="--kc:${c}"><img src="${shipImg({ ...sh, color: c }, 48)}">${ok ? '' : `<span>${k.lvl}</span>`}</button>`; }).join('')}</div>
+    <div class="ultpick">
+      <button class="${lo.ult !== 'alt' ? 'on' : ''}" data-ult="main"><b>${sh.ult.name}</b><span>${escapeHtml(sh.ult.desc)}</span></button>
+      <button class="${lo.ult === 'alt' ? 'on' : ''}" ${ml >= ALT_ULT_LEVEL ? 'data-ult="alt"' : 'disabled'}><b>${alt.name}</b><span>${ml >= ALT_ULT_LEVEL ? escapeHtml(alt.desc) : 'Unlocks at mastery ' + ALT_ULT_LEVEL + '.'}</span></button>
+    </div>`;
+}
+const shipImg = (s, size = 96) => bakeURL(`ship|${s.id}|${s.color}|${size}`, size, -Math.PI / 2, () => shipSprite(s.id, s.color, 22), 1.7);
 const wIcon = (id, evo) => iconURL('w', id, evo ? '#ffe23d' : WEAPONS[id].color);
 const pIcon = (id) => iconURL('p', id, PASSIVES[id].color);
 const enemyImg = (id) => bakeURL(`en|${id}`, 72, 0, () => enemySprite(id, ENEMIES[id].color, 18), 1.35);
@@ -380,12 +402,12 @@ export const UI = {
             <div class="hint mt">Unlock more ships in the HANGAR with Shards, or by earning awards.</div>
           </div>
           <div class="panel col detail" style="--sc:${ship.color}">
-            <div class="flex"><img src="${shipImg(ship, 72)}" style="width:72px;height:72px"><div><div class="dn" style="color:${ship.color}">${ship.name}</div><div class="hint">${escapeHtml(ship.perk)}</div></div></div>
+            <div class="flex"><img src="${shipImg(equipped(ship), 72)}" style="width:72px;height:72px"><div><div class="dn" style="color:${ship.color}">${ship.name} <span class="mchip">M${mLevel(ship.id)}</span></div><div class="hint">${escapeHtml(ship.perk)}</div></div></div>
             <div class="dd">${escapeHtml(ship.desc)}</div>
             <div class="statrow"><span>HULL</span><div class="statbar"><i style="width:${ship.stats.hp / 1.65}%"></i></div><b>${ship.stats.hp}</b></div>
             <div class="statrow"><span>SPEED</span><div class="statbar"><i style="width:${ship.stats.speed / 3.3}%"></i></div><b>${ship.stats.speed}</b></div>
             <div class="kv">${wid === 'random' ? '<div style="width:34px;height:34px;display:grid;place-items:center;font-size:24px">?</div>' : `<img src="${wIcon(wid)}">`}<div><b>${wid === 'random' ? 'RANDOM WEAPON' : WEAPONS[wid].name.toUpperCase()}</b><em class="sig">SIGNATURE · +50% DMG</em><span>${wid === 'random' ? 'A different starting weapon every run.' : escapeHtml(WEAPONS[wid].desc)}</span></div></div>
-            <div class="kv"><div style="width:34px;height:34px;display:grid;place-items:center;font-size:22px;color:var(--gold)">${ico('bolt')}</div><div><b style="color:var(--gold)">ULT: ${ship.ult.name}</b><span>${escapeHtml(ship.ult.desc)}</span></div></div>
+            <div class="kv"><div style="width:34px;height:34px;display:grid;place-items:center;font-size:22px;color:var(--gold)">${ico('bolt')}</div><div><b style="color:var(--gold)">ULT: ${equipped(ship).ult.name}</b><span>${escapeHtml(equipped(ship).ult.desc)}</span></div></div>
             <h3 class="mt">DIFFICULTY</h3>
             <div class="diff-row">${DIFF_ORDER.map((d) => `<button class="diff-btn ${sel.diff === d ? 'sel' : ''}" style="--dc:${DIFFICULTIES[d].color}" data-diff="${d}" ${Unlocks.diff(d) ? '' : 'disabled'}>${DIFFICULTIES[d].name}${Unlocks.diff(d) ? '' : LOCK}</button>`).join('')}</div>
             <div class="diff-desc">${escapeHtml(DIFFICULTIES[sel.diff].desc)} ${DIFF_ORDER.filter((d) => !Unlocks.diff(d)).map((d) => `<div class="lockmsg">${DIFFICULTIES[d].name}: ${diffLockMsg[d]}</div>`).join('')}</div>
@@ -477,14 +499,14 @@ export const UI = {
             }).join('')}</div>
           </div>
           <div class="panel col detail" style="--sc:${ship.color}">
-            <img src="${shipImg(ship, 160)}" style="width:160px;height:160px;margin:0 auto">
+            <img src="${shipImg(equipped(ship), 160)}" style="width:116px;height:116px;margin:0 auto">
             <div class="dn" style="color:${ship.color};text-align:center">${ship.name}</div>
             <div class="dd" style="text-align:center">${escapeHtml(ship.desc)}</div>
             <div class="statrow"><span>HULL</span><div class="statbar"><i style="width:${ship.stats.hp / 1.65}%"></i></div><b>${ship.stats.hp}</b></div>
             <div class="statrow"><span>SPEED</span><div class="statbar"><i style="width:${ship.stats.speed / 3.3}%"></i></div><b>${ship.stats.speed}</b></div>
             <div class="hint">${escapeHtml(ship.perk)}</div>
             <div class="kv">${ship.weapon === 'random' ? '<b style="width:34px;text-align:center;font-size:22px">?</b>' : `<img src="${wIcon(ship.weapon)}">`}<div><b>${ship.weapon === 'random' ? 'RANDOM' : WEAPONS[ship.weapon].name.toUpperCase()}</b><em class="sig">SIGNATURE · +50% DMG</em><span>${ship.weapon === 'random' ? 'Random each run.' : escapeHtml(WEAPONS[ship.weapon].desc)}</span></div></div>
-            <div class="kv"><b style="width:34px;text-align:center;font-size:22px;color:var(--gold)">${ico('bolt')}</b><div><b style="color:var(--gold)">${ship.ult.name}</b><span>${escapeHtml(ship.ult.desc)}</span></div></div>
+            ${ok ? masteryBlock(ship) : `<div class="kv"><b style="width:34px;text-align:center;font-size:22px;color:var(--gold)">${ico('bolt')}</b><div><b style="color:var(--gold)">${ship.ult.name}</b><span>${escapeHtml(ship.ult.desc)}</span></div></div>`}
             <div class="launch">
               ${ok ? `<button class="btn primary" data-fly>FLY THIS SHIP${ico('arrow')}</button>`
                 : u.type === 'shards' ? `<button class="btn gold" data-buy ${s.shards >= u.cost ? '' : 'disabled'} style="width:100%">UNLOCK FOR ${SH} ${u.cost}</button>${s.shards < u.cost ? `<div class="lockmsg">You need ${u.cost - s.shards} more Shards.</div>` : ''}`
@@ -495,6 +517,8 @@ export const UI = {
       </div>`);
       backTo(() => UI.title());
       click('[data-ship]', (e, el) => { cur = el.dataset.ship; Audio.play('select'); render(); });
+      click('[data-skin]', (e, el) => { const L = s.loadout || (s.loadout = {}); L[ship.id] = { ...(L[ship.id] || {}), skin: el.dataset.skin }; Save.save(); Audio.play('select'); render(); });
+      click('[data-ult]', (e, el) => { const L = s.loadout || (s.loadout = {}); L[ship.id] = { ...(L[ship.id] || {}), ult: el.dataset.ult }; Save.save(); Audio.play('select'); render(); });
       click('[data-buy]', () => {
         if (s.shards < u.cost) return;
         s.shards -= u.cost; s.ships[ship.id] = true; Save.save();
@@ -940,6 +964,7 @@ export const UI = {
           ${dmgBreakdown(r)}
           <h3 class="mt">BUILD</h3>
           <div class="build">${r.weaponList.map((w) => `<div class="it ${w.evo ? 'evo' : ''}" title="${w.evo ? WEAPONS[w.id].evo.name : WEAPONS[w.id].name}"><img src="${wIcon(w.id, w.evo)}"><i>${w.level}</i></div>`).join('')}${r.passiveList.map((p) => `<div class="it" title="${PASSIVES[p.id].name}"><img src="${pIcon(p.id)}"><i>${p.level}</i></div>`).join('')}${modItems(r.modList || [])}${relicItems(r.relics)}</div>
+          ${r.masteryXp ? `<div class="mres"><b>${escapeHtml(shipById(r.ship).name)} MASTERY</b> +${r.masteryXp} XP${r.masteryTo > r.masteryFrom ? ` · <span class="gold">LEVEL ${r.masteryTo}!</span> ${SKINS.filter((k) => k.lvl > r.masteryFrom && k.lvl <= r.masteryTo).map((k) => `New skin: ${k.name}.`).join(' ')}${r.masteryFrom < ALT_ULT_LEVEL && r.masteryTo >= ALT_ULT_LEVEL ? ' Second ultimate unlocked in the Hangar.' : ''}` : ` · LV ${r.masteryTo}`}</div>` : ''}
           ${newAchs.length || unlockedShips.length || r.rushBest || (r.newMarks && r.newMarks.length) ? '<h3 class="mt">UNLOCKED</h3>' : ''}
           ${r.won && r.mode === 'bossrush' && r.rushBest ? `<div class="ach-pop"><span class="gold">${ico('trophy')}</span><div><b>${r.rushFirst ? 'BOSS RUSH CLEARED' : 'NEW BOSS RUSH RECORD'} · ${DIFFICULTIES[r.difficulty].name}</b><div class="muted">All five bosses in ${fmtTime(r.time)}. Marked on the Launch Bay.</div></div></div>` : ''}
           ${(r.newMarks || []).map(([t, b]) => `<div class="ach-pop"><span class="gold">${ico('star')}</span><div><b>ENDLESS ${t / 60}:00 MILESTONE · ${DIFFICULTIES[r.difficulty].name}</b> <span class="gold">+${SH}${b}</span><div class="muted">Survived ${t / 60} minutes in Endless.</div></div></div>`).join('')}

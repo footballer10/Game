@@ -1,6 +1,6 @@
 // The Run: one play session of NEON ONSLAUGHT.
 import { TAU, clamp, lerp, rand, dist2, segDist2, angleTo, RNG, hashString, SpatialHash, pick } from './util.js';
-import { ENEMIES, ARENAS, arenaById, shipById, DIFFICULTIES, PASSIVES, BOSSES, LAB, SHIPS, ENDLESS_MARKS, MODULES, RELICS } from './data.js';
+import { ENEMIES, ARENAS, arenaById, shipById, DIFFICULTIES, PASSIVES, BOSSES, LAB, SHIPS, ENDLESS_MARKS, MODULES, RELICS, SKINS, ALT_ULT, ALT_ULT_LEVEL, ultById, masteryLevel } from './data.js';
 import { WEAPONS, WEAPON_IDS, ULTS, buildOffers, fusionName, FUSION_BONUS } from './weapons.js';
 import { AI, initEnemy, Director } from './enemies.js';
 import { BOSS_AI, shardAI } from './bosses.js';
@@ -38,6 +38,13 @@ export class Run {
     this.mode = opts.mode;
     this.arena = arenaById(opts.arena);
     this.ship = shipById(opts.ship);
+    {
+      // mastery loadout: skin colour and (from mastery 5) the alternate ultimate
+      const lo = (Save.data.loadout || {})[this.ship.id] || {}, ml = masteryLevel((Save.data.mastery || {})[this.ship.id] || 0);
+      const skin = SKINS.find((k) => k.id === lo.skin && k.lvl <= ml);
+      const alt = lo.ult === 'alt' && ml >= ALT_ULT_LEVEL ? ultById(ALT_ULT[this.ship.id]) : null;
+      if (skin && skin.color || alt) this.ship = { ...this.ship, color: skin && skin.color ? skin.color : this.ship.color, ult: alt || this.ship.ult };
+    }
     this.diff = DIFFICULTIES[opts.difficulty] || DIFFICULTIES.normal;
     this.mod = opts.mode === 'daily' ? opts.mod || null : null; // modifiers belong to the Daily Challenge only
     this.W = this.arena.w; this.H = this.arena.h;

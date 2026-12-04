@@ -239,3 +239,20 @@ export const RELICS = {
   r_reaper:   { name: 'Reaper Protocol', color: '#c03dff', icon: 'lens', up: 'Non-boss enemies under 15% HP are destroyed', down: '-10% fire rate' },
   r_titan:    { name: 'Titan Frame', color: '#9aa6c0', icon: 'plating', up: '+60 max hull, +1 armor', down: '-12% move speed, -10% area' },
 };
+
+// Ship mastery: each ship earns mastery XP from its runs. Levels unlock skins and a second ultimate.
+export const MASTERY_MAX = 10;
+export const masteryNeed = (lvl) => 150 * lvl * (lvl + 1) / 2; // total XP to reach level lvl+1 from 1
+export function masteryLevel(xp) { let l = 1; while (l < MASTERY_MAX && xp >= masteryNeed(l)) l++; return l; }
+export const SKINS = [
+  { id: 'default', name: 'Factory', lvl: 1 },
+  { id: 'ember', name: 'Ember', lvl: 2, color: '#ff6a3d' },
+  { id: 'toxic', name: 'Toxic', lvl: 3, color: '#9dff3d' },
+  { id: 'ghost', name: 'Ghost', lvl: 7, color: '#e8f0ff' },
+  { id: 'gold', name: 'Gold', lvl: 10, color: '#ffd23b' },
+];
+export const ALT_ULT_LEVEL = 5;
+// second ultimate per ship, borrowed from another ship's kit
+export const ALT_ULT = { vanguard: 'overdrive', striker: 'phase', bulwark: 'nova', phantom: 'timestop', engineer: 'tempest', pyro: 'nova', storm: 'singularity', graviton: 'timestop', spectre: 'phase', glitch: 'spectrum' };
+export const ultById = (id) => { for (const s of SHIPS) if (s.ult.id === id) return s.ult; return null; };
+export const masteryXpFor = (r) => Math.round((r.kills / 10 + r.bossesKilled * 40 + (r.won ? 150 : 0) + r.time / 6) * ({ normal: 1, hard: 1.5, nightmare: 2 }[r.difficulty] || 1));

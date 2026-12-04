@@ -16,6 +16,8 @@ function defaults() {
     },
     codex: { enemies: {}, weapons: {}, passives: {}, evolutions: {}, bosses: {} },
     best: {},            // board key -> best score
+    mastery: {},         // ship -> mastery XP
+    loadout: {},         // ship -> { skin, ult }
     rush: {},            // difficulty -> best Boss Rush clear time (seconds)
     endless: {},         // difficulty -> best Endless survival time (seconds)
     history: [],         // recent runs
