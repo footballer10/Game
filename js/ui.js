@@ -1,5 +1,5 @@
 // DOM-based menus and overlays.
-import { ARENAS, SHIPS, DIFFICULTIES, DIFF_ORDER, PASSIVES, ENEMIES, BOSSES, LAB, labCost, ACHIEVEMENTS, MODIFIERS, TIPS, shipById, arenaById, ENDLESS_MARKS, MODULES, RELICS, HEAT_RULES, HEAT_MAX, heatOf, heatKey, heatScore, heatShards, SKINS, ALT_ULT, ALT_ULT_LEVEL, ultById, masteryLevel, masteryNeed, MASTERY_MAX, masteryPrestige, prestigeTitle, prestigeShardBonus, PRESTIGE_XP, skinOk, LAB_OC, OC_MAX, ocCost } from './data.js';
+import { ARENAS, SHIPS, DIFFICULTIES, DIFF_ORDER, PASSIVES, ENEMIES, BOSSES, LAB, labCost, ACHIEVEMENTS, MODIFIERS, TIPS, shipById, arenaById, ENDLESS_MARKS, MODULES, RELICS, APEX, MUTATIONS, HEAT_RULES, HEAT_MAX, heatOf, heatKey, heatScore, heatShards, SKINS, ALT_ULT, ALT_ULT_LEVEL, ultById, masteryLevel, masteryNeed, MASTERY_MAX, masteryPrestige, prestigeTitle, prestigeShardBonus, PRESTIGE_XP, skinOk, LAB_OC, OC_MAX, ocCost } from './data.js';
 import { WEAPONS, WEAPON_IDS, LB_MAX, LB_PER } from './weapons.js';
 import { FUSIONS } from './fusions.js';
 import { Save } from './save.js';
@@ -89,6 +89,7 @@ function arenaThumb(a) {
 }
 function bakeThumb(key, make) { if (!imgCache.has(key)) imgCache.set(key, make()); return imgCache.get(key); }
 const mIcon = (id) => iconURL('m', MODULES[id].icon, MODULES[id].color);
+const apexItems = (ap) => Object.entries(ap || {}).filter(([id, n]) => APEX[id] && n > 0).map(([id, n]) => `<div class="it apex" tabindex="0" data-tip="${escapeHtml(`${APEX[id].name.toUpperCase()} · RANK ${n}\n${APEX[id].desc}`)}"><img src="${iconURL('p', APEX[id].icon, APEX[id].color)}"><i>${n}</i></div>`).join('');
 const modItems = (list) => list.map(({ id, n }) => `<div class="it mod" title="${MODULES[id].name}"><img src="${mIcon(id)}"><i>×${n}</i></div>`).join('');
 const rIcon = (id) => iconURL('m', RELICS[id].icon, RELICS[id].color);
 const relicItems = (list) => (list || []).map((id) => `<div class="it relic" tabindex="0" data-tip="${escapeHtml(`${RELICS[id].name.toUpperCase()} (RELIC)\n▲ ${RELICS[id].up}\n▼ ${RELICS[id].down}`)}"><img src="${rIcon(id)}"></div>`).join('');
@@ -995,7 +996,11 @@ export const UI = {
       name = w && w.fusion ? FUSIONS[w.fusion].name : w && w.evo ? WEAPONS[o.id].evo.name : WEAPONS[o.id].name.toUpperCase();
       type = 'LIMIT BREAK'; desc = `Push this weapon past its max: +${Math.round(LB_PER * 100)}% damage per rank (now +${Math.round(LB_PER * 100 * cur)}%).`;
       lvl = `LB ${cur} → ${cur + 1}`;
-      pips = Array.from({ length: LB_MAX }, (_, k) => `<i class="${k < cur ? 'on' : k === cur ? 'new' : ''}"></i>`).join('');
+      pips = cur < LB_MAX ? Array.from({ length: LB_MAX }, (_, k) => `<i class="${k < cur ? 'on' : k === cur ? 'new' : ''}"></i>`).join('') : '';
+    } else if (o.type === 'apex') {
+      const A = APEX[o.id], cur = (P.apex || {})[o.id] || 0;
+      color = A.color; img = iconURL('p', A.icon, A.color); name = A.name.toUpperCase(); type = 'APEX UPGRADE · NO LIMIT'; desc = A.desc;
+      lvl = `RANK ${cur} → ${cur + (o.levels || 1)}`;
     } else if (o.type === 'provoke') {
       const t = run.threat || 0;
       color = '#ff2b55'; img = mIcon('m_glass'); name = 'PROVOKE'; type = 'RAISE THREAT';
@@ -1005,7 +1010,7 @@ export const UI = {
     } else {
       color = '#ffd23b'; img = iconURL('m', 'shards', '#ffd23b'); name = 'SHARD CACHE'; type = 'SUPPLY'; desc = '+15 Shards at the end of the run.';
     }
-    const rarTag = o.rarity === 'rare' ? '<span class="rar rare">RARE +2</span>' : o.rarity === 'epic' ? '<span class="rar epic">EPIC +3</span>' : o.rarity === 'evo' ? '<span class="rar evo">EVOLVE</span>' : o.rarity === 'fusion' ? '<span class="rar fusion">FUSE</span>' : o.rarity === 'limit' ? '<span class="rar limit">LIMIT</span>' : '';
+    const rarTag = o.rarity === 'rare' ? '<span class="rar rare">RARE +2</span>' : o.rarity === 'epic' ? '<span class="rar epic">EPIC +3</span>' : o.rarity === 'evo' ? '<span class="rar evo">EVOLVE</span>' : o.rarity === 'fusion' ? '<span class="rar fusion">FUSE</span>' : o.rarity === 'limit' ? '<span class="rar limit">LIMIT</span>' : o.rarity === 'apex' ? '<span class="rar apex">APEX</span>' : '';
     return `<div class="card rarity-${o.rarity}" data-card="${i}" style="--cc:${color};animation-delay:${i * 0.06}s">
       <span class="key">${i + 1}</span>${rarTag}
       <div class="cimg"><img src="${img}"></div><div class="ct">${type}</div><div class="cn">${name}</div>${lvl ? `<div class="cl">${lvl}</div>` : ''}<div class="cd">${escapeHtml(desc)}</div>${UI.previewRows(o, run)}${evoHint}
@@ -1106,9 +1111,11 @@ export const UI = {
         <h3 class="mt">PASSIVES</h3>
         ${P.passives.length ? P.passives.map((p) => `<div class="kv"><img src="${pIcon(p.id)}"><div><b style="color:${PASSIVES[p.id].color}">${PASSIVES[p.id].name.toUpperCase()} · LV ${p.level}/${PASSIVES[p.id].max}</b><span>${escapeHtml(PASSIVES[p.id].desc)}</span></div></div>`).join('') : '<div class="muted">None yet.</div>'}
         ${Object.keys(P.mods).length ? `<h3 class="mt">OVERDRIVE MODULES</h3>${Object.entries(P.mods).map(([id, n]) => `<div class="kv"><img src="${mIcon(id)}"><div><b style="color:${MODULES[id].color}">${MODULES[id].name.toUpperCase()} ×${n}/${MODULES[id].max}</b><span>${escapeHtml(MODULES[id].desc)}</span></div></div>`).join('')}` : ''}
+        ${Object.keys(P.apex || {}).length ? `<h3 class="mt">APEX UPGRADES</h3>${Object.entries(P.apex).map(([id, n]) => `<div class="kv"><img src="${iconURL('p', APEX[id].icon, APEX[id].color)}"><div><b style="color:${APEX[id].color}">${APEX[id].name.toUpperCase()} · RANK ${n}</b><span>${escapeHtml(APEX[id].desc)}</span></div></div>`).join('')}` : ''}
+        ${run.mutCount ? `<h3 class="mt">ENEMY MUTATIONS</h3>${Object.entries(run.mut).map(([id, n]) => `<div class="kv"><div style="width:34px;height:34px;display:grid;place-items:center;color:${MUTATIONS[id].color}">${ico('warn')}</div><div><b style="color:${MUTATIONS[id].color}">${MUTATIONS[id].name} · RANK ${n}</b><span>${escapeHtml(MUTATIONS[id].desc)}</span></div></div>`).join('')}` : ''}
         <h3 class="mt">STATS</h3>
         <div class="statgrid">
-          ${[['Damage', '×' + P.st.dmg.toFixed(2)], ['Fire rate', '×' + P.st.fireRate.toFixed(2)], ['Speed', Math.round(P.st.speed)], ['Max HP', P.st.maxHp], ['Armor', P.st.armor], ['Crit', Math.round(P.st.crit * 100) + '%'], ['Area', '×' + P.st.area.toFixed(2)], ['Pickup', Math.round(P.st.pickup)], ['Regen', P.st.regen.toFixed(1) + '/s']].map(([k, v]) => `<div class="statbox"><div class="v">${v}</div><div class="k">${k}</div></div>`).join('')}
+          ${[['Damage', '×' + P.st.dmg.toFixed(2)], ['Fire rate', '×' + P.st.fireRate.toFixed(2)], ['Speed', Math.round(P.st.speed)], ['Max HP', P.st.maxHp], ['Armor', P.st.armor], ['Crit', Math.round(P.st.crit * 100) + '%'], ['Area', '×' + P.st.area.toFixed(2)], ['Pickup', Math.round(P.st.pickup)], ['Regen', P.st.regen.toFixed(1) + '/s'], ['Damage taken', Math.round((P.st.dmgTaken || 1) * 100) + '%']].map(([k, v]) => `<div class="statbox"><div class="v">${v}</div><div class="k">${k}</div></div>`).join('')}
         </div>
       </div>
       <div class="res-actions"><button class="btn primary" data-back data-primary>BACK</button></div>
@@ -1127,6 +1134,7 @@ export const UI = {
       else if (o.type === 'evo') { color = '#ffe23d'; name = WEAPONS[o.id].evo.name; img = wIcon(o.id, true); lvl = 'EVOLVED!'; }
       else if (o.type === 'mod') { color = MODULES[o.id].color; name = MODULES[o.id].name; img = mIcon(o.id); lvl = o.from ? `×${o.from} → ×${o.to}` : '×' + (run.player.mods[o.id] || 1); }
       else if (o.type === 'limit') { color = '#ff2b55'; const w = run.player.weapons.find((x) => x.id === o.id); name = 'Limit Break · ' + (w && w.fusion ? FUSIONS[w.fusion].name : WEAPONS[o.id].name); img = wIcon(o.id, true); lvl = `LB ${o.from} → ${o.to}`; }
+      else if (o.type === 'apex') { color = APEX[o.id].color; name = APEX[o.id].name; img = iconURL('p', APEX[o.id].icon, APEX[o.id].color); lvl = `RANK ${o.from} → ${o.to}`; }
       else if (o.type === 'heal') { color = '#3dff9e'; name = 'Nano Repair'; img = iconURL('m', 'heal', '#3dff9e'); lvl = '+30% HP'; }
       else { color = '#ffd23b'; name = 'Shard Cache'; img = iconURL('m', 'shards', '#ffd23b'); lvl = '+15'; }
       return { color, name, img, lvl };
@@ -1148,7 +1156,8 @@ export const UI = {
     set(`<div class="screen overlay">
       <h2 class="big-title">PAUSED</h2>
       <div class="muted mt">${arenaById(run.arena.id).name} · ${DIFFICULTIES[run.diff.id].name} · ${fmtTime(run.time)} · LV ${P.level} · ${fmtNum(run.score)} pts</div>
-      <div class="build mt tipped" style="justify-content:center">${P.weapons.map((w) => `<div class="it ${w.evo ? 'evo' : ''} ${w.fused ? 'fused' : ''}" tabindex="0" data-tip="${escapeHtml(UI.weaponTip(run, w))}"><img src="${wIcon(w.id, w.evo)}">${w.fused ? `<img class="f2" src="${wIcon(w.fused, true)}">` : ''}<i>${w.fused ? 'F' : w.level}</i></div>`).join('')}${P.passives.map((p) => `<div class="it" tabindex="0" data-tip="${escapeHtml(`${PASSIVES[p.id].name.toUpperCase()} · LV ${p.level}/${PASSIVES[p.id].max}\n${PASSIVES[p.id].desc}`)}"><img src="${pIcon(p.id)}"><i>${p.level}</i></div>`).join('')}${Object.entries(P.mods).map(([id, n]) => `<div class="it mod" tabindex="0" data-tip="${escapeHtml(`${MODULES[id].name.toUpperCase()} · ×${n}/${MODULES[id].max}\n${MODULES[id].desc}`)}"><img src="${mIcon(id)}"><i>×${n}</i></div>`).join('')}${relicItems(P.relics)}</div>
+      <div class="build mt tipped" style="justify-content:center">${P.weapons.map((w) => `<div class="it ${w.evo ? 'evo' : ''} ${w.fused ? 'fused' : ''}" tabindex="0" data-tip="${escapeHtml(UI.weaponTip(run, w))}"><img src="${wIcon(w.id, w.evo)}">${w.fused ? `<img class="f2" src="${wIcon(w.fused, true)}">` : ''}<i>${w.fused ? 'F' : w.level}</i></div>`).join('')}${P.passives.map((p) => `<div class="it" tabindex="0" data-tip="${escapeHtml(`${PASSIVES[p.id].name.toUpperCase()} · LV ${p.level}/${PASSIVES[p.id].max}\n${PASSIVES[p.id].desc}`)}"><img src="${pIcon(p.id)}"><i>${p.level}</i></div>`).join('')}${Object.entries(P.mods).map(([id, n]) => `<div class="it mod" tabindex="0" data-tip="${escapeHtml(`${MODULES[id].name.toUpperCase()} · ×${n}/${MODULES[id].max}\n${MODULES[id].desc}`)}"><img src="${mIcon(id)}"><i>×${n}</i></div>`).join('')}${relicItems(P.relics)}${apexItems(P.apex)}</div>
+      ${run.mutCount ? `<div class="mt muted" style="font-size:13px">ENEMY MUTATIONS: ${Object.entries(run.mut).map(([id, n]) => `<b style="color:${MUTATIONS[id].color}" title="${escapeHtml(MUTATIONS[id].desc)}">${MUTATIONS[id].name}${n > 1 ? ' ' + n : ''}</b>`).join(' · ')}</div>` : ''}
       <div class="menu mt" style="margin-top:28px">
         <button class="btn primary" data-resume data-primary>RESUME</button>
         <button class="btn" data-build>VIEW BUILD</button>
@@ -1210,7 +1219,7 @@ export const UI = {
           <div class="statgrid">${box(fmtTime(r.time), 'Time')}${box(fmtNum(r.kills), 'Kills')}${box('LV ' + r.level, 'Level')}${box(fmtNum(r.maxCombo), 'Best combo')}${box(r.bossesKilled, 'Bosses')}${box(fmtNum(r.damage), 'Damage')}</div>
           ${dmgBreakdown(r)}
           <h3 class="mt">BUILD</h3>
-          <div class="build">${r.weaponList.map((w) => w.fusion && FUSIONS[w.fusion] ? `<div class="it fused" title="${FUSIONS[w.fusion].name}"><img src="${wIcon(w.id, true)}"><img class="f2" src="${wIcon(w.fused, true)}"><i>F</i></div>` : `<div class="it ${w.evo ? 'evo' : ''}" title="${w.evo ? WEAPONS[w.id].evo.name : WEAPONS[w.id].name}"><img src="${wIcon(w.id, w.evo)}"><i>${w.level}</i></div>`).join('')}${r.passiveList.map((p) => `<div class="it" title="${PASSIVES[p.id].name}"><img src="${pIcon(p.id)}"><i>${p.level}</i></div>`).join('')}${modItems(r.modList || [])}${relicItems(r.relics)}</div>
+          <div class="build">${r.weaponList.map((w) => w.fusion && FUSIONS[w.fusion] ? `<div class="it fused" title="${FUSIONS[w.fusion].name}"><img src="${wIcon(w.id, true)}"><img class="f2" src="${wIcon(w.fused, true)}"><i>F</i></div>` : `<div class="it ${w.evo ? 'evo' : ''}" title="${w.evo ? WEAPONS[w.id].evo.name : WEAPONS[w.id].name}"><img src="${wIcon(w.id, w.evo)}"><i>${w.level}</i></div>`).join('')}${r.passiveList.map((p) => `<div class="it" title="${PASSIVES[p.id].name}"><img src="${pIcon(p.id)}"><i>${p.level}</i></div>`).join('')}${modItems(r.modList || [])}${relicItems(r.relics)}${apexItems(r.apex)}</div>
           ${r.prestigeTo ? `<div class="mres"><span class="gold">★ PRESTIGE ${r.prestigeTo}${prestigeTitle(r.prestigeTo) ? ' · ' + prestigeTitle(r.prestigeTo).toUpperCase() : ''}</span> · +${r.prestigeShards} shards</div>` : ''}
           ${r.masteryXp ? `<div class="mres"><b>${escapeHtml(shipById(r.ship).name)} MASTERY</b> +${r.masteryXp} XP${r.masteryTo > r.masteryFrom ? ` · <span class="gold">LEVEL ${r.masteryTo}!</span> ${SKINS.filter((k) => k.lvl > r.masteryFrom && k.lvl <= r.masteryTo).map((k) => `New skin: ${k.name}.`).join(' ')}${r.masteryFrom < ALT_ULT_LEVEL && r.masteryTo >= ALT_ULT_LEVEL ? ' Second ultimate unlocked in the Hangar.' : ''}` : ` · LV ${r.masteryTo}`}</div>` : ''}
           ${newAchs.length || unlockedShips.length || r.rushBest || r.heatUnlocked || r.heatRecord || (r.heatSkins && r.heatSkins.length) || (r.newMarks && r.newMarks.length) ? '<h3 class="mt">UNLOCKED</h3>' : ''}

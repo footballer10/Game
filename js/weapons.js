@@ -2,7 +2,7 @@
 import { TAU, rand, clamp, dist2, segDist2, angleDiff } from './util.js';
 import { glowSprite, dotSprite } from './fx.js';
 import { Audio } from './audio.js';
-import { MODULES } from './data.js';
+import { MODULES, APEX } from './data.js';
 import { FUSIONS, FUSION_IDS, fusionOf } from './fusions.js';
 
 const lv = (arr, l) => arr[Math.min(l, arr.length) - 1];
@@ -739,24 +739,24 @@ export function buildOffers(run, count, rng, PASSIVES, opts = {}) {
   // build complete: Limit Break your weapons and optionally Provoke a higher Threat for score
   const done = !pool.length;
   const provokeOk = !opts.ownedOnly && (run.mode === 'endless' || run.mode === 'gauntlet') && (run.threat || 0) < THREAT_MAX;
+  const mods = Object.keys(MODULES).filter((id) => (P.mods[id] || 0) < MODULES[id].max && !(run.mod === 'vampire' && id === 'm_leech'));
+  const takeMod = () => out.push({ type: 'mod', id: mods.splice(Math.floor(rng.next() * mods.length), 1)[0] });
+  const apex = Object.keys(APEX);
+  const takeApex = () => out.push({ type: 'apex', id: apex.splice(Math.floor(rng.next() * apex.length), 1)[0] });
   if (out.length < count && done) {
-    const lbs = P.weapons.filter((w) => (w.evo || w.fusion || w.level >= 5) && (w.lb || 0) < LB_MAX);
-    let k = opts.ownedOnly ? count : 2;
-    while (k-- > 0 && lbs.length && out.length < count) out.push({ type: 'limit', id: lbs.splice(Math.floor(rng.next() * lbs.length), 1)[0].id });
-    if (provokeOk && out.length < count && rng.next() < 0.45) out.push({ type: 'provoke', id: 'provoke' });
+    // build complete: a mix that always makes you stronger. Limit Break (no cap) pushes a weapon,
+    // a module if any are left, Apex upgrades for every stat, and sometimes Provoke for score.
+    const lbs = P.weapons.filter((w) => w.evo || w.fusion || w.level >= 5);
+    if (lbs.length && rng.next() < (opts.ownedOnly ? 0.5 : 0.75)) out.push({ type: 'limit', id: lbs[Math.floor(rng.next() * lbs.length)].id });
+    if (out.length < count && mods.length && rng.next() < 0.5) takeMod();
+    if (provokeOk && out.length < count && rng.next() < 0.3) out.push({ type: 'provoke', id: 'provoke' });
+    if (out.length < count && !opts.ownedOnly && P.hp < P.st.maxHp * 0.4 && rng.next() < 0.5) out.push({ type: 'heal', id: 'heal' });
+    while (out.length < count && apex.length) takeApex();
   }
-  // build full or maxed: fill with overdrive modules (stackable, some with trade-offs)
-  if (out.length < count) {
-    const mods = Object.keys(MODULES).filter((id) => (P.mods[id] || 0) < MODULES[id].max && !(run.mod === 'vampire' && id === 'm_leech'));
-    while (out.length < count && mods.length) {
-      const id = mods.splice(Math.floor(rng.next() * mods.length), 1)[0];
-      out.push({ type: 'mod', id });
-    }
-  }
-  // fillers
-  const fillers = [{ type: 'heal', id: 'heal' }, provokeOk && !out.some((o) => o.type === 'provoke') ? { type: 'provoke', id: 'provoke' } : { type: 'shards', id: 'shards' }];
-  let fi = 0;
-  while (out.length < count) out.push({ ...fillers[fi++ % 2] });
+  // slots full but some upgrades left: top up with modules, then Apex upgrades
+  while (out.length < count && mods.length) takeMod();
+  while (out.length < count && apex.length) takeApex();
+  while (out.length < count) out.push({ type: 'heal', id: 'heal' });
   // rarity
   const luck = st.luck * (run.mod === 'lucky' ? 3 : 1);
   for (const o of out) {
@@ -772,6 +772,11 @@ export function buildOffers(run, count, rng, PASSIVES, opts = {}) {
     if (o.type === 'evo') o.rarity = 'evo';
     if (o.type === 'fusion') o.rarity = 'fusion';
     if (o.type === 'limit') o.rarity = 'limit';
+    if (o.type === 'apex') {
+      const r = rng.next();
+      o.rarity = r < 0.035 * (1 + luck * 2) ? 'epic' : r < 0.14 * (1 + luck) ? 'rare' : 'apex';
+      o.levels = o.rarity === 'epic' ? 3 : o.rarity === 'rare' ? 2 : 1;
+    }
   }
   return out;
 }

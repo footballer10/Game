@@ -1,6 +1,6 @@
 // The Run: one play session of NEON ONSLAUGHT.
 import { TAU, clamp, lerp, rand, dist2, segDist2, angleTo, RNG, hashString, SpatialHash, pick } from './util.js';
-import { ENEMIES, ARENAS, arenaById, shipById, DIFFICULTIES, PASSIVES, BOSSES, LAB, SHIPS, ENDLESS_MARKS, MODULES, RELICS, SKINS, ALT_ULT, ALT_ULT_LEVEL, ultById, masteryLevel, masteryPrestige, prestigeShardBonus, skinOk, labLevel, heatScore, heatShards, HEAT_RULES, heatOf } from './data.js';
+import { APEX, MUTATIONS, ENEMIES, ARENAS, arenaById, shipById, DIFFICULTIES, PASSIVES, BOSSES, LAB, SHIPS, ENDLESS_MARKS, MODULES, RELICS, SKINS, ALT_ULT, ALT_ULT_LEVEL, ultById, masteryLevel, masteryPrestige, prestigeShardBonus, skinOk, labLevel, heatScore, heatShards, HEAT_RULES, heatOf } from './data.js';
 import { WEAPONS, WEAPON_IDS, ULTS, buildOffers, THREAT_MAX, LB_MAX, LB_PER } from './weapons.js';
 import { FUSIONS } from './fusions.js';
 import { AI, initEnemy, Director } from './enemies.js';
@@ -34,6 +34,8 @@ export const AFFIXES = {
   splinter: { name: 'SPLINTER', color: '#c08bff', desc: 'Bursts into a ring of bullets on death.' },
 };
 const AFFIX_IDS = Object.keys(AFFIXES);
+const hasAffix = (e, a) => e.affix === a || e.affix2 === a;
+const MUT_IDS = Object.keys(MUTATIONS);
 
 const COMBO_MILESTONES = { 25: ['KILLING SPREE', '#3dff9e'], 50: ['RAMPAGE', '#ffe23d'], 100: ['UNSTOPPABLE', '#ffae00'], 200: ['GODLIKE', '#ff2b55'], 400: ['NEON LEGEND', '#ff2bd6'], 800: ['BEYOND LEGEND', '#00f0ff'] };
 
@@ -135,6 +137,7 @@ export class Run {
       time: this.time, realTime: this.realTime, score: this.score, kills: this.kills, maxCombo: this.maxCombo, maxComboMult: this.maxComboMult,
       coins: this.coins, eliteKills: this.eliteKills, bossKills: this.bossKills, evolutions: this.evolutions, epics: this.epics,
       dashCount: this.dashCount, ultCount: this.ultCount, fusions: this.fusions || 0, rerolls: this.rerolls, threat: this.threat, maxThreat: this.maxThreat,
+      mut: { ...(this.mut || {}) }, mutCount: this.mutCount || 0, apexTotal: this.apexTotal || 0,
       levelQueue: this.levelQueue + (this.state === 'levelup' ? 1 : 0),
       relicQueue: (this.relicQueue || 0) + (this.state === 'relic' ? 1 : 0),
       breakdown: { ...this.breakdown }, damageDealt: this.damageDealt, dmgBySrc: { ...this.dmgBySrc }, dmgBoss: { ...this.dmgBoss }, dmgTime: this.dmgTime.slice(-90),
@@ -145,13 +148,14 @@ export class Run {
       player: {
         hp: P.hp, level: P.level, xp: P.xp, xpNext: P.xpNext, ult: P.ult, revives: P.revives,
         weapons: P.weapons.map((w) => ({ id: w.id, level: w.level, evo: !!w.evo, fused: w.fused || null, fusion: w.fusion || null, lb: w.lb || 0 })),
-        passives: P.passives.map((p) => ({ id: p.id, level: p.level })), mods: { ...P.mods }, relics: [...P.relics],
+        passives: P.passives.map((p) => ({ id: p.id, level: p.level })), mods: { ...P.mods }, relics: [...P.relics], apex: { ...P.apex },
       },
     };
   }
   applySnapshot(s) {
     const P = this.player;
-    for (const k of ['time', 'realTime', 'score', 'kills', 'maxCombo', 'maxComboMult', 'coins', 'eliteKills', 'bossKills', 'evolutions', 'epics', 'dashCount', 'ultCount', 'fusions', 'rerolls', 'levelQueue', 'damageDealt', 'threat', 'maxThreat']) if (s[k] !== undefined) this[k] = s[k];
+    for (const k of ['time', 'realTime', 'score', 'kills', 'maxCombo', 'maxComboMult', 'coins', 'eliteKills', 'bossKills', 'evolutions', 'epics', 'dashCount', 'ultCount', 'fusions', 'rerolls', 'levelQueue', 'damageDealt', 'threat', 'maxThreat', 'mutCount', 'apexTotal']) if (s[k] !== undefined) this[k] = s[k];
+    this.mut = { ...(s.mut || {}) };
     if (s.breakdown) this.breakdown = { ...this.breakdown, ...s.breakdown };
     this.dmgBySrc = s.dmgBySrc || {}; this.dmgBoss = s.dmgBoss || {}; this.dmgTime = s.dmgTime || [];
     this.dmgSnapT = this.time;
@@ -166,6 +170,7 @@ export class Run {
     P.passives = sp.passives.map((p) => ({ ...p }));
     P.mods = { ...sp.mods };
     P.relics = [...sp.relics];
+    P.apex = { ...(sp.apex || {}) };
     this.updateLb();
     P.level = sp.level; P.xp = sp.xp; P.xpNext = sp.xpNext; P.ult = sp.ult; P.revives = sp.revives;
     this.recompute();
@@ -242,7 +247,7 @@ export class Run {
       x: this.W / 2 + off, y: this.H / 2, vx: 0, vy: 0, r: 13, ship: s, aim: 0, mx: this.W / 2 + 100, my: this.H / 2,
       weapons: [], passives: [], mods: {}, level: 1, xp: 0, xpNext: 0, ult: 0, invuln: 1.0, dashing: 0, dashVx: 0, dashVy: 0,
       dashT: 0, fireMult: 1, buffs: {}, ex: 0, ey: 0, kickX: 0, kickY: 0, trail: [], hurtT: 0, focus: false,
-      relics: [], revives: (cfg.prof.lab || {}).revive ? 1 : 0, hp: 1, st: {}, tilt: 0,
+      relics: [], apex: {}, revives: (cfg.prof.lab || {}).revive ? 1 : 0, hp: 1, st: {}, tilt: 0,
     };
     P.rerolls = this.hx('fate') ? 0 : ((cfg.prof.lab || {}).reroll || 0) + 1;
     P.kick = (amt) => { P.kickX -= Math.cos(P.aim) * amt; P.kickY -= Math.sin(P.aim) * amt; };
@@ -267,6 +272,31 @@ export class Run {
   }
   xpFor(L) { return Math.round(6 + L * 5 + L * L * 0.75); }
   hx(id) { return (this.heatCfg && this.heatCfg[id]) || 0; }
+  mutRank(id) { return (this.mut && this.mut[id]) || 0; }
+  // Endless and Gauntlet: enemies keep evolving. New mutations first, then existing ones rank up.
+  addMutation() {
+    this.mut = this.mut || {};
+    const fresh = MUT_IDS.filter((id) => !this.mut[id]);
+    const pool = fresh.length ? fresh : MUT_IDS;
+    const id = pool[Math.floor(this.offerRng.next() * pool.length)];
+    this.mut[id] = (this.mut[id] || 0) + 1;
+    this.mutCount = (this.mutCount || 0) + 1;
+    const M = MUTATIONS[id], rk = this.mut[id];
+    this.banners.push({ text: 'MUTATION · ' + M.name + (rk > 1 ? ' · RANK ' + rk : ''), sub: M.desc.toUpperCase(), color: M.color, t: 0, life: 3, big: rk === 1 });
+    this.flash(M.color, 0.25);
+    Audio.play('warning');
+  }
+  updateMutations() {
+    // Endless: the first mutation at 7:00, then one every 90 seconds
+    if (this.mode === 'endless') {
+      const due = this.time >= 420 ? 1 + Math.floor((this.time - 420) / 90) : 0;
+      while ((this.mutCount || 0) < due) this.addMutation();
+    } else if (this.mode === 'gauntlet') {
+      // Gauntlet: one at the start of each stage from stage 3, plus one 2:30 into each stage from stage 4
+      const due = Math.max(0, this.gStage - 1) + Math.max(0, this.gStage - 3) + (this.gStage >= 3 && this.time >= 150 ? 1 : 0);
+      while ((this.mutCount || 0) < due) this.addMutation();
+    }
+  }
   plv(id) { const p = this.player.passives.find((q) => q.id === id); return p ? p.level : 0; }
   recompute(initial = false) {
     const P = this.player, sh = this.ship.stats, L = (id) => labLevel(P.prof, id);
@@ -317,6 +347,11 @@ export class Run {
     st.xp = (1 + 0.06 * L('xp')) * ((P.relics || []).includes('r_magnet') ? 1.2 : 1) * (this.hx('starved') ? 0.85 : 1);
     st.burn = sh.burn || 1;
     st.ram = sh.ram || ((P.relics || []).includes('r_spikes') ? 1 : 0);
+    st.dmgTaken = 1;
+    for (const id in P.apex || {}) if (APEX[id] && P.apex[id] > 0) APEX[id].apply(st, P.apex[id]);
+    // crit chance past 100% turns into crit damage
+    if (st.crit > 1) { st.critDmg += (st.crit - 1) * 2; st.crit = 1; }
+    st.maxHp = Math.round(st.maxHp);
     const oldMax = P.st.maxHp || st.maxHp;
     P.st = st;
     if (!initial && st.maxHp > oldMax) P.hp += st.maxHp - oldMax;
@@ -340,14 +375,15 @@ export class Run {
       }
       return o.current ? out : out.slice(0, 4);
     }
-    if (o.type !== 'passive' && o.type !== 'mod') return out;
-    const saveSt = P.st, saveHp = P.hp, savePass = P.passives.map((p) => ({ ...p })), saveMods = { ...P.mods };
+    if (o.type !== 'passive' && o.type !== 'mod' && o.type !== 'apex') return out;
+    const saveSt = P.st, saveHp = P.hp, savePass = P.passives.map((p) => ({ ...p })), saveMods = { ...P.mods }, saveApex = { ...P.apex };
     if (o.type === 'passive') { const p = P.passives.find((x) => x.id === o.id); if (p) p.level = Math.min(5, p.level + (o.levels || 1)); else P.passives.push({ id: o.id, level: o.levels || 1 }); }
+    else if (o.type === 'apex') P.apex[o.id] = (P.apex[o.id] || 0) + (o.levels || 1);
     else P.mods[o.id] = (P.mods[o.id] || 0) + 1;
     this.recompute(true);
     const nx = P.st;
-    P.st = saveSt; P.hp = saveHp; P.passives = savePass; P.mods = saveMods;
-    const rows = [['dmg', 'Damage', (v) => '×' + f(v, 2)], ['fireRate', 'Fire rate', (v) => '×' + f(v, 2)], ['maxHp', 'Max hull', f], ['armor', 'Armor', f], ['speed', 'Speed', f], ['pickup', 'Pickup range', f], ['crit', 'Crit chance', (v) => f(v * 100) + '%'], ['critDmg', 'Crit damage', (v) => '×' + f(v, 2)], ['area', 'Area', (v) => '×' + f(v, 2)], ['dashCd', 'Dash recharge', (v) => f(v, 2) + 's'], ['ultRate', 'Ult charge', (v) => '×' + f(v, 2)], ['regen', 'Regen', (v) => f(v, 2) + '/s'], ['cdr', 'Cooldowns', (v) => '×' + f(v, 2)], ['projSpeed', 'Projectile speed', (v) => '×' + f(v, 2)], ['duration', 'Duration', (v) => '×' + f(v, 2)], ['extra', 'Extra projectiles', (v) => '+' + f(v)], ['pierce', 'Pierce', (v) => '+' + f(v)], ['chain', 'Chains', (v) => '+' + f(v)], ['leech', 'HP per kill', (v) => f(v, 2)]];
+    P.st = saveSt; P.hp = saveHp; P.passives = savePass; P.mods = saveMods; P.apex = saveApex;
+    const rows = [['dmg', 'Damage', (v) => '×' + f(v, 2)], ['fireRate', 'Fire rate', (v) => '×' + f(v, 2)], ['maxHp', 'Max hull', f], ['armor', 'Armor', f], ['speed', 'Speed', f], ['pickup', 'Pickup range', f], ['crit', 'Crit chance', (v) => f(v * 100) + '%'], ['critDmg', 'Crit damage', (v) => '×' + f(v, 2)], ['area', 'Area', (v) => '×' + f(v, 2)], ['dashCd', 'Dash recharge', (v) => f(v, 2) + 's'], ['ultRate', 'Ult charge', (v) => '×' + f(v, 2)], ['regen', 'Regen', (v) => f(v, 2) + '/s'], ['cdr', 'Cooldowns', (v) => '×' + f(v, 2)], ['projSpeed', 'Projectile speed', (v) => '×' + f(v, 2)], ['duration', 'Duration', (v) => '×' + f(v, 2)], ['extra', 'Extra projectiles', (v) => '+' + f(v)], ['pierce', 'Pierce', (v) => '+' + f(v)], ['chain', 'Chains', (v) => '+' + f(v)], ['leech', 'HP per kill', (v) => f(v, 2)], ['dmgTaken', 'Damage taken', (v) => Math.round(v * 100) + '%']];
     for (const [k, lab, fmt] of rows) { const x = fmt(saveSt[k] || 0), y = fmt(nx[k] || 0); if (x !== y) out.push([lab, x, y]); }
     return out.slice(0, 4);
   }
@@ -374,6 +410,7 @@ export class Run {
     if (this.mode === 'gauntlet') m *= gHp(this.gStage);
     m *= 1 + 0.2 * this.threat;
     if (this.multi) m *= 1.5;
+    m *= (1 + 0.3 * this.mutRank('hardened')) * (1 + 0.2 * this.mutRank('colossal'));
     if (this.mod === 'swarm') m *= 0.7;
     if (this.mod === 'giants') m *= 1.6;
     return m;
@@ -400,11 +437,11 @@ export class Run {
     if (!def) return null;
     const elite = !!o.elite;
     const giants = this.mod === 'giants';
-    const sz = (elite ? 1.5 : 1) * (giants ? 1.45 : 1) * (o.scale || 1);
+    const sz = (elite ? 1.5 : 1) * (giants ? 1.45 : 1) * (o.scale || 1) * (1 + 0.12 * Math.min(4, this.mutRank('colossal')));
     const hp = def.hp * this.hpScale * (elite ? 6 : 1) * (o.hpMult || 1) * (this.hasRelic('r_idol') ? 1.15 : 1);
     const e = {
       id: EID++, type, def, x, y, vx: 0, vy: 0, kx: 0, ky: 0, r: def.r * sz, hp, maxHp: hp,
-      speed: def.speed * (1 + Math.min(this.time, 400) / 900) * (this.mod === 'speed' ? 1.3 : 1) * (elite ? 0.9 : 1) * (this.hx('swift') ? 1.12 : 1) * rand(0.92, 1.08),
+      speed: def.speed * (1 + Math.min(this.time, 400) / 900) * (1 + 0.1 * Math.min(6, this.mutRank('frenzied'))) * (this.mod === 'speed' ? 1.3 : 1) * (elite ? 0.9 : 1) * (this.hx('swift') ? 1.12 : 1) * rand(0.92, 1.08),
       dmg: def.dmg * (elite ? 1.5 : 1), color: def.color, shape: def.shape, angle: Math.random() * TAU, flash: 0,
       elite, shield: 0, burn: 0, burnT: 0, burnAcc: 0, stun: 0, hitT: {}, spawnT: o.extra && o.extra.noSpawnAnim ? 0 : 0.45,
       seed: Math.random(), fade: 1, xp: def.xp * (elite ? 8 : 1) * (giants ? 1.5 : 1), score: def.score * (elite ? 10 : 1),
@@ -413,8 +450,16 @@ export class Run {
     if (o.extra) Object.assign(e, o.extra);
     if (elite) {
       e.affix = o.affix || pick(AFFIX_IDS);
-      if (e.affix === 'swift') { e.speed *= 1.6; e.hp = e.maxHp = e.hp * 0.7; }
-      if (e.affix === 'warden') e.wardT = 1.5;
+      // Champions mutation: every elite carries a second affix
+      if (this.mutRank('champions')) e.affix2 = pick(AFFIX_IDS.filter((a) => a !== e.affix));
+      if (hasAffix(e, 'swift')) { e.speed *= 1.6; e.hp = e.maxHp = e.hp * 0.7; }
+      if (hasAffix(e, 'warden')) e.wardT = 1.5;
+    }
+    if (this.mutCount && !e.child) {
+      const sr = this.mutRank('shielded');
+      if (sr) e.shield = e.maxHp * 0.2 * sr;
+      const gr = this.mutRank('gunners');
+      if (gr && type !== 'shard' && Math.random() < Math.min(0.5, 0.08 * gr)) { e.gunner = true; e.gunT = rand(1.5, 3.5); }
     }
     initEnemy(e);
     if (type === 'shard') e.t = rand(0.8, 1.6);
@@ -442,6 +487,7 @@ export class Run {
     if (this.mode === 'gauntlet') hp *= gHp(this.gStage);
     hp *= 1 + 0.12 * this.threat;
     if (this.multi) hp *= 1.6;
+    hp *= 1 + 0.3 * this.mutRank('hardened');
     const b = {
       id: EID++, type: 'boss', bossId: id, def: { ...def, score: final ? 25000 : 5000, xp: final ? 0 : 60 }, boss: true, final: !!final,
       x, y, vx: 0, vy: 0, kx: 0, ky: 0, r: ai.r, hp, maxHp: hp, color: def.color, heavy: true, hitT: {}, flash: 0, shield: 0,
@@ -675,7 +721,7 @@ export class Run {
     // Endless keeps getting meaner past 10:00 instead of flatlining
     const heatD = (1 + 0.2 * this.hx('dmg')) * (this.mode === 'gauntlet' ? gDmg(this.gStage) : 1) * (1 + 0.04 * this.threat) * (this.mode === 'endless' ? 1 + Math.max(0, this.time - 600) / 900 : 1);
     const scale = this.diff.dmg * (1 + (this.arenaTier - 1) * 0.5) * (1 + tt / 400 + ((this.diff.ramp || 1) * this.arenaTier - 1) * 0.6 * late * late) * heatD;
-    const d = Math.max(1, Math.round(dmg * scale * (this.hasRelic('r_glass') ? 1.25 : 1) - P.st.armor));
+    const d = Math.max(1, Math.round(dmg * scale * (this.hasRelic('r_glass') ? 1.25 : 1) * (P.st.dmgTaken || 1) * (1 + 0.2 * this.mutRank('brutal')) - P.st.armor));
     P.hp -= d;
     this.thHits++;
     P.invuln = 0.75;
@@ -760,12 +806,14 @@ export class Run {
     Audio.play('explode', big ? 0.8 : 0.3);
     if (e.elite) {
       this.shake(0.2); this.dropPickup('chest', e.x, e.y);
-      if (e.affix === 'volatile') this.addWarnZone(e.x, e.y, 150, 0.75, e.dmg * 1.2, '#ff7b1c', 'volatile');
-      else if (e.affix === 'splinter') {
+      if (hasAffix(e, 'volatile')) this.addWarnZone(e.x, e.y, 150, 0.75, e.dmg * 1.2, '#ff7b1c', 'volatile');
+      if (hasAffix(e, 'splinter')) {
         const n = this.diff.id === 'normal' ? 10 : 14, a0 = Math.random() * TAU;
         for (let i = 0; i < n; i++) this.enemyShot(e.x, e.y, a0 + (i / n) * TAU, 175, { dmg: e.dmg * 0.6, color: '#c08bff', r: 7 });
       }
     }
+    // Unstable mutation: some enemies leave a blast zone
+    if (!e.elite && !e.boss && !e.child && this.mutRank('volatile') && Math.random() < Math.min(0.3, 0.06 * this.mutRank('volatile'))) this.addWarnZone(e.x, e.y, 70, 0.9, e.dmg * 0.8, '#ff7b1c', 'volatile');
     // XP drop
     const xpv = e.xp * (1 + this.time / 240) * P.st.xp * (this.diff.xp || 1) * (this.surge && this.surge.kind === 'xp' ? 2 : 1);
     if (xpv > 0) this.dropXp(e.x, e.y, xpv);
@@ -952,7 +1000,14 @@ export class Run {
       if (P.hp > P.st.maxHp) P.hp = P.st.maxHp;
     } else if (o.type === 'limit') {
       const w = P.weapons.find((x) => x.id === o.id);
-      if (w) { w.lb = Math.min(LB_MAX, (w.lb || 0) + 1); this.updateLb(); this.flash('#ff2b55', 0.25); Audio.play('evolve'); }
+      if (w) { w.lb = (w.lb || 0) + 1; this.updateLb(); this.flash('#ff2b55', 0.25); Audio.play('evolve'); }
+    } else if (o.type === 'apex') {
+      P.apex[o.id] = (P.apex[o.id] || 0) + (o.levels || 1);
+      this.apexTotal = (this.apexTotal || 0) + (o.levels || 1);
+      this.recompute();
+      if (o.id === 'a_hull') this.heal(15 * (o.levels || 1));
+      this.flash(APEX[o.id].color, 0.2);
+      Audio.play('evolve');
     } else if (o.type === 'provoke') {
       if (this.threat < THREAT_MAX) { this.threat++; this.maxThreat = Math.max(this.maxThreat, this.threat); this.thT = THREAT_WINDOW; }
       const b = Math.round(5000 * this.diff.score * this.threat);
@@ -1077,7 +1132,7 @@ export class Run {
       const pick1 = offers[0];
       if (!pick1) break;
       used.add(pick1.type + ':' + pick1.id);
-      const lvOf = () => pick1.type === 'mod' ? (P.mods[pick1.id] || 0) : pick1.type === 'limit' ? ((P.weapons.find((x) => x.id === pick1.id) || {}).lb || 0) : ((pick1.type === 'weapon' ? P.weapons : P.passives).find((x) => x.id === pick1.id) || { level: 0 }).level;
+      const lvOf = () => pick1.type === 'mod' ? (P.mods[pick1.id] || 0) : pick1.type === 'apex' ? (P.apex[pick1.id] || 0) : pick1.type === 'limit' ? ((P.weapons.find((x) => x.id === pick1.id) || {}).lb || 0) : ((pick1.type === 'weapon' ? P.weapons : P.passives).find((x) => x.id === pick1.id) || { level: 0 }).level;
       pick1.from = lvOf();
       this.applyOffer(pick1);
       pick1.to = lvOf();
@@ -1085,7 +1140,7 @@ export class Run {
     }
     if (this.multi) {
       // co-op: chests never stop the action; the opener's upgrades are announced instead
-      const name = (o) => o.type === 'weapon' ? WEAPONS[o.id].name : o.type === 'passive' ? PASSIVES[o.id].name : o.type === 'evo' ? WEAPONS[o.id].evo.name : o.type === 'mod' ? MODULES[o.id].name : o.type === 'limit' ? 'Limit Break' : o.type === 'heal' ? 'Repair' : 'Shards';
+      const name = (o) => o.type === 'weapon' ? WEAPONS[o.id].name : o.type === 'passive' ? PASSIVES[o.id].name : o.type === 'evo' ? WEAPONS[o.id].evo.name : o.type === 'mod' ? MODULES[o.id].name : o.type === 'limit' ? 'Limit Break' : o.type === 'apex' ? APEX[o.id].name : o.type === 'heal' ? 'Repair' : 'Shards';
       this.banners.push({ text: P.name + ' OPENED A CHEST', sub: items.map(name).join(' · ').toUpperCase(), color: COOP_COLORS[P.idx], t: 0, life: 2.6, small: true });
       Audio.play('chest');
       return;
@@ -1195,6 +1250,7 @@ export class Run {
       bossesKilled: this.bossKills, flawlessBoss: this.flawlessBoss, fastFinal: this.fastFinal, hpFrac: P.hp / P.st.maxHp, epics: this.epics,
       shards, damage: Math.round(this.damageDealt), dmgBySrc: this.dmgBySrc, dmgBoss: this.dmgBoss, dmgTime: [...this.dmgTime, { t: Math.round(this.time), d: { ...this.dmgBySrc } }], ultName: this.ship.ult.name, eliteKills: this.eliteKills, breakdown: this.breakdown, seed: this.seed, daily: this.opts.daily || null,
       discovered: [...this.discovered], challenge: this.opts.challenge || null, dashes: this.dashCount, ults: this.ultCount,
+      apex: { ...(P.apex || {}) }, mutations: { ...(this.mut || {}) },
       coop: this.multi ? { local: this.local, players: this.players.map((Q) => ({ name: Q.name, ship: Q.ship.id, color: Q.ship.color, damage: Math.round(Q.dmgDealt || 0), kills: Q.kills || 0, weapons: Q.weapons.map((w) => ({ id: w.id, evo: w.evo, fusion: w.fusion, fname: w.fname })) })) } : null,
     };
     this.hook('onEnd', summary);
@@ -1237,7 +1293,7 @@ export class Run {
       this.markT = this.time;
     }
     if (this.stageT > 0 && this.state === 'play' && !this.relicQueue && !this.levelQueue) { this.stageT -= dt; if (this.stageT <= 0) this.nextStage(); }
-    if (playing && !(this.stageT > 0)) { this.director.update(gdt, this.time); this.updateThreat(gdt); }
+    if (playing && !(this.stageT > 0)) { this.director.update(gdt, this.time); this.updateThreat(gdt); this.updateMutations(); }
     if (playing) this.updateSurge(gdt);
     this.hazards.update(gdt);
     // world time scale for enemies
@@ -1514,11 +1570,24 @@ export class Run {
         }
       }
       if (e.stun > 0) e.stun -= edt;
-      if (e.affix === 'warden') {
+      // mutations: regeneration and return fire
+      if (this.mutCount && !e.boss) {
+        const rg = this.mutRank('regenerating');
+        if (rg && e.hp < e.maxHp) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.015 * rg * edt);
+        if (e.gunner && e.spawnT <= 0 && e.stun <= 0) {
+          e.gunT -= edt;
+          if (e.gunT <= 0) {
+            e.gunT = Math.max(1.4, 3.6 - 0.25 * this.mutRank('gunners')) * rand(0.85, 1.15);
+            const T = this.nearestPlayer(e.x, e.y);
+            if (T && dist2(e.x, e.y, T.x, T.y) < 700 * 700) this.enemyShot(e.x, e.y, angleTo(e.x, e.y, T.x, T.y), 190, { dmg: e.dmg * 0.55, color: '#ffae00', r: 6 });
+          }
+        }
+      }
+      if (hasAffix(e, 'warden')) {
         e.wardT -= edt;
         if (e.wardT <= 0) { e.wardT = 5; e.shield = Math.max(e.shield, e.maxHp * 0.25); this.fx.particles.ring(e.x, e.y, '#3dfff2', e.r * 2.2, 0.4, 4); }
       }
-      if (e.affix === 'swift' && Math.random() < 0.4) this.fx.particles.add(e.x, e.y, 0, 0, 0.25, e.r * 0.45, '#22e4ff', 0, 0.9);
+      if (hasAffix(e, 'swift') && Math.random() < 0.4) this.fx.particles.add(e.x, e.y, 0, 0, 0.25, e.r * 0.45, '#22e4ff', 0, 0.9);
       const frost = this.hazards.frost.length ? this.hazards.speedFactorAt(e.x, e.y) : 1;
       const dt = edt * frost;
       if (dt > 0 && e.stun <= 0) {
@@ -1981,7 +2050,9 @@ export class Run {
         ctx.font = `700 ${Math.round(10 * view.z)}px "JetBrains Mono", monospace`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.strokeText(AFFIXES[e.affix].name, sx, sy);
         ctx.fillStyle = AFFIXES[e.affix].color; ctx.fillText(AFFIXES[e.affix].name, sx, sy);
+        if (AFFIXES[e.affix2]) { const y2 = sy + 12 * view.z; ctx.strokeText(AFFIXES[e.affix2].name, sx, y2); ctx.fillStyle = AFFIXES[e.affix2].color; ctx.fillText(AFFIXES[e.affix2].name, sx, y2); }
       }
+      if (e.gunner) view.sprite(dotSprite('#ffae00', 4 + 2 * Math.max(0, 1 - e.gunT)), e.x, e.y - e.r - 6, 0);
       if (e.burnT > 0 && Math.random() < 0.3) this.fx.particles.add(e.x + rand(-e.r, e.r) * 0.6, e.y + rand(-e.r, e.r) * 0.6, 0, -50, 0.3, 3, e.plasma ? '#4bd2ff' : '#ff7b1c', 0, 0.95);
       if (e.stun > 0) view.sprite(dotSprite('#b8c6ff', 4), e.x + Math.cos(this.time * 10) * e.r, e.y - e.r, 0);
       ctx.globalAlpha = 1;

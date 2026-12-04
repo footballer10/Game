@@ -3,7 +3,7 @@ import { TAU, clamp, fmtTime, fmtTimeMs, rgba } from './util.js';
 import { drawIcon } from './fx.js';
 import { bossPortrait } from './bossart.js';
 import { WEAPONS } from './weapons.js';
-import { PASSIVES, BOSSES } from './data.js';
+import { PASSIVES, BOSSES, MUTATIONS } from './data.js';
 import { Input } from './input.js';
 import { Save } from './save.js';
 
@@ -268,6 +268,16 @@ export function drawHUD(run, ctx, cw, ch, dpr, fps) {
     txt(ctx, `THREAT ${run.threat}`, rx, ty2, 14 * u, col, 'right', 700, 'middle', MONO);
     txt(ctx, `+${run.threat * 10}% SCORE`, rx, ty2 + 16 * u, 9 * u, 'rgba(255,170,170,0.6)', 'right', 600, 'middle', MONO);
   }
+  if (run.mutCount) {
+    // active enemy mutations, newest ranks shown with their level
+    let my = pad + xpH + (run.combo > 1 ? 134 : 78) * u + (run.threat > 0 ? 36 : 0) * u;
+    txt(ctx, `MUTATIONS ${run.mutCount}`, rx, my, 10 * u, 'rgba(214,226,255,0.55)', 'right', 600, 'middle', MONO);
+    for (const id in run.mut) {
+      my += 13 * u;
+      const M = MUTATIONS[id];
+      txt(ctx, M.name + (run.mut[id] > 1 ? ' ' + run.mut[id] : ''), rx, my, 10 * u, M.color, 'right', 700, 'middle', MONO);
+    }
+  }
 
   // ---- Inventory (bottom-left) ----
   const isz = 38 * u, gap = 6 * u;
@@ -283,6 +293,7 @@ export function drawHUD(run, ctx, cw, ch, dpr, fps) {
     ctx.drawImage(icon('w', w.id, w.evo ? '#ffe23d' : WEAPONS[w.id].color, 64), x + 3 * u, iy + 3 * u, isz - 6 * u, isz - 6 * u);
     if (w.fused) { ctx.fillStyle = 'rgba(6,8,15,0.9)'; ctx.fillRect(x + isz * 0.5, iy, isz * 0.5, isz * 0.5); ctx.drawImage(icon('w', w.fused, '#ff9bf0', 64), x + isz * 0.52, iy + 1 * u, isz * 0.46, isz * 0.46); }
     for (let l = 0; l < 5; l++) { ctx.fillStyle = l < (w.lb || 0) ? '#ff2b55' : l < w.level ? (w.evo ? '#ffe23d' : '#ffffff') : 'rgba(255,255,255,0.15)'; ctx.fillRect(x + 3 * u + l * (isz - 6 * u) / 5, iy + isz - 4 * u, (isz - 6 * u) / 5 - 1.5 * u, 2.5 * u); }
+    if ((w.lb || 0) > 5) txt(ctx, 'LB' + w.lb, x + isz - 3 * u, iy + 8 * u, 9 * u, '#ff2b55', 'right', 700, 'middle', MONO);
   }
   iy += isz + gap;
   const psz = 30 * u;

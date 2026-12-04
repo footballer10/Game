@@ -280,6 +280,7 @@ export class Director {
     if (r.mode === 'endless') base *= 1 + Math.max(0, t - 300) / 400;
     base *= 1 + 0.08 * (r.threat || 0);
     if (r.multi) base *= 1.35;
+    base *= 1 + 0.2 * r.mutRank('swarming');
     if (r.boss && r.boss.final) base *= 0.35;
     else if (r.boss) base *= 0.55;
     if (r.mode === 'bossrush') base = r.boss ? 0.9 : 2.5;
@@ -313,7 +314,7 @@ export class Director {
     // Elites
     this.eliteT -= dt;
     if (this.eliteT <= 0 && r.mode !== 'bossrush') {
-      const mult = r.diff.elite * (r.mod === 'elite' ? 3 : 1) * (1 + r.hx('elites')) * (1 + 0.2 * (r.threat || 0));
+      const mult = r.diff.elite * (r.mod === 'elite' ? 3 : 1) * (1 + r.hx('elites')) * (1 + 0.2 * (r.threat || 0)) * (1 + 0.4 * r.mutRank('champions'));
       this.eliteT = Math.max(6, rand(26, 36) / mult);
       const pos = r.spawnPoint();
       const choices = avail.filter((x) => x !== 'swarmer');

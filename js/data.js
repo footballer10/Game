@@ -135,6 +135,38 @@ export const MODULES = {
   m_bulwark: { name: 'Bulwark', color: '#3dc8ff', icon: 'm_bulwark', max: 3, desc: '+35 max HP and +1 armor, but -6% damage.' },
 };
 
+// Apex upgrades: offered once your build is complete. No cap, so a finished build keeps growing in every stat.
+// Some stats taper after 10 ranks so the game stays playable, but every rank still helps.
+const taper = (n, a, b) => a * Math.min(n, 10) + b * Math.max(0, n - 10);
+export const APEX = {
+  a_dmg: { name: 'Overcharge', color: '#ff3d5a', icon: 'power', desc: '+6% damage.', apply: (st, n) => { st.dmg *= 1 + 0.06 * n; } },
+  a_rate: { name: 'Rapid Cycle', color: '#ffe23d', icon: 'overclock', desc: '+5% fire rate (+2% after rank 10).', apply: (st, n) => { st.fireRate *= 1 + taper(n, 0.05, 0.02); } },
+  a_hull: { name: 'Hull Expansion', color: '#3dff9e', icon: 'plating', desc: '+15 max hull.', apply: (st, n) => { st.maxHp += 15 * n; } },
+  a_plate: { name: 'Reactive Plating', color: '#7fe0ff', icon: 'm_armor', desc: 'Take 4% less damage from every hit (stacks multiplicatively).', apply: (st, n) => { st.dmgTaken *= Math.pow(0.96, n); } },
+  a_area: { name: 'Field Amplifier', color: '#ff4bd8', icon: 'amp', desc: '+5% area (+1.5% after rank 10).', apply: (st, n) => { st.area *= 1 + taper(n, 0.05, 0.015); } },
+  a_crit: { name: 'Precision Core', color: '#ff9a3d', icon: 'lens', desc: '+2% crit chance and +8% crit damage. Crit chance past 100% becomes crit damage.', apply: (st, n) => { st.crit += 0.02 * n; st.critDmg += 0.08 * n; } },
+  a_speed: { name: 'Vector Thrust', color: '#3dfff2', icon: 'thrusters', desc: '+3% move speed (+1% after rank 10) and 4% faster dash recharge.', apply: (st, n) => { st.speed *= 1 + taper(n, 0.03, 0.01); st.dashCd *= Math.pow(0.96, n); } },
+  a_regen: { name: 'Nanoforge', color: '#9dff3d', icon: 'nanobots', desc: '+0.3 hull repaired per second.', apply: (st, n) => { st.regen += 0.3 * n; } },
+  a_ult: { name: 'Capacitor Bank', color: '#b34dff', icon: 'capacitor', desc: '+8% ultimate charge and 3% shorter weapon cooldowns.', apply: (st, n) => { st.ultRate *= 1 + 0.08 * n; st.cdr *= Math.pow(0.97, n); } },
+  a_reach: { name: 'Gravity Well', color: '#3dc8ff', icon: 'magnet', desc: '+10% pickup range and +4% XP.', apply: (st, n) => { st.pickup *= 1 + 0.1 * n; st.xp *= 1 + 0.04 * n; } },
+  a_ballistic: { name: 'Ballistics', color: '#ffffff', icon: 'velocity', desc: '+6% projectile speed and duration, and +1 pierce every 2 ranks.', apply: (st, n) => { st.projSpeed *= 1 + 0.06 * n; st.duration *= 1 + 0.06 * n; st.pierce += Math.floor(n / 2); } },
+};
+
+// Mutations: in Endless and Gauntlet the enemies keep evolving too. Each new mutation is announced;
+// once all are active they rank up, so the pressure never stops climbing.
+export const MUTATIONS = {
+  hardened: { name: 'HARDENED', color: '#7fe0ff', desc: 'Enemies and bosses have +30% health per rank.' },
+  brutal: { name: 'BRUTAL', color: '#ff3d5e', desc: 'Enemies hit 20% harder per rank.' },
+  frenzied: { name: 'FRENZIED', color: '#22e4ff', desc: 'Enemies move 10% faster per rank.' },
+  swarming: { name: 'SWARMING', color: '#ff4bd8', desc: 'Enemies arrive 20% faster per rank.' },
+  shielded: { name: 'SHIELDED', color: '#3dfff2', desc: 'Enemies spawn with a shield worth 20% of their health per rank.' },
+  regenerating: { name: 'REGENERATING', color: '#3dff9e', desc: 'Enemies repair 1.5% of their health per second per rank.' },
+  gunners: { name: 'GUNNERS', color: '#ffae00', desc: 'Some enemies fire at you every few seconds. More of them each rank.' },
+  volatile: { name: 'UNSTABLE', color: '#ff7b1c', desc: 'Fallen enemies can leave a blast zone behind. More often each rank.' },
+  champions: { name: 'CHAMPIONS', color: '#ffe23d', desc: 'More elites (+40% per rank), and each one carries two affixes.' },
+  colossal: { name: 'COLOSSAL', color: '#c08bff', desc: 'Enemies are 12% bigger with +20% health per rank.' },
+};
+
 export const LAB = [
   { id: 'dmg', name: 'Weapon Calibration', desc: '+5% damage', max: 5, base: 60, per: 0.05 },
   { id: 'hp', name: 'Hull Reinforcement', desc: '+10 max HP', max: 5, base: 50, per: 10 },

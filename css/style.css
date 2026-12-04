@@ -555,6 +555,7 @@ b, strong { font-weight: 700; }
 .mk .pips em { font-style: normal; font-family: var(--mono); font-size: 10px; width: 20px; text-align: center; padding: 1px 0; border: 1px solid var(--hair2); color: var(--dim); }
 .mk .pips em.on { background: var(--dc); border-color: var(--dc); color: #05060b; font-weight: 700; }
 .build .it.mod { border-style: dashed; }
+.build .it.apex { border-color: #c9a6ff; box-shadow: inset 0 0 10px rgba(185,140,255,.25); }
 .kv em.sig { display:block; font-style:normal; font-size:12px !important; font-weight:600; letter-spacing:.1em; color:var(--gold); margin:2px 0; }
 .dr { grid-template-columns: 22px 150px 1fr 40px 52px; }
 .dr.dhd { font-family: var(--mono); font-size: 10px; letter-spacing: .1em; color: var(--muted, #8a93b8); }
@@ -663,6 +664,8 @@ b, strong { font-weight: 700; }
 /* endgame: limit break and threat */
 .card.rarity-limit { border-color: #ff2b55; box-shadow: 0 0 30px rgba(255,43,85,.25); }
 .rar.limit { background: #ff2b55; color: #1a0006; }
+.card.rarity-apex { border-color: #c9a6ff; box-shadow: 0 0 26px rgba(185,140,255,.22); }
+.rar.apex { background: linear-gradient(90deg, #c9a6ff, #7fe0ff); color: #12051f; }
 
 /* ---------- Co-op ---------- */
 .menu .btn.coopbtn { padding: 11px 22px; border-color: #ff9a3d; color: #ff9a3d; background: rgba(255,154,61,.07); }
