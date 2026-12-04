@@ -683,6 +683,9 @@ function spawnTurret(run, x, y) {
 
 // ---------- Upgrade offer generation ----------
 // Returns array of option objects: {type:'weapon'|'passive'|'evo'|'heal'|'shards', id, levels, rarity}
+// Fusion name from two evolutions, e.g. PHOTON STORM + ANNIHILATOR -> PHOTON ANNIHILATOR
+export const fusionName = (a, b) => WEAPONS[a].evo.name.split(' ')[0] + ' ' + WEAPONS[b].evo.name.split(' ').slice(-1)[0];
+export const FUSION_BONUS = 1.3;
 export function buildOffers(run, count, rng, PASSIVES, opts = {}) {
   const P = run.player, st = P.st;
   const pool = [];
@@ -695,9 +698,16 @@ export function buildOffers(run, count, rng, PASSIVES, opts = {}) {
       if (P.passives.some((p) => p.id === ev.passive)) pool.push({ type: 'evo', id: w.id, weight: 30 });
     }
   }
+  // fusion: two evolved weapons merge into one slot (+30% damage), freeing a slot for a new weapon
+  const evolved = P.weapons.filter((w) => w.evo && !w.fused);
+  if (evolved.length >= 2 && !opts.ownedOnly) {
+    const i = Math.floor(rng.next() * evolved.length);
+    let j = Math.floor(rng.next() * (evolved.length - 1)); if (j >= i) j++;
+    pool.push({ type: 'fusion', id: evolved[i].id, b: evolved[j].id, weight: 14 });
+  }
   // chests (ownedOnly) only upgrade what you already have, so they never fill a slot you wanted for something else
   if (P.weapons.length < wslots && !opts.ownedOnly) {
-    for (const id of WEAPON_IDS) if (!P.weapons.some((w) => w.id === id)) pool.push({ type: 'weapon', id, weight: 5.5 });
+    for (const id of WEAPON_IDS) if (!P.weapons.some((w) => w.id === id || w.fused === id)) pool.push({ type: 'weapon', id, weight: 5.5 });
   }
   for (const p of P.passives) if (p.level < PASSIVES[p.id].max) pool.push({ type: 'passive', id: p.id, weight: 8 });
   if (P.passives.length < pslots && !opts.ownedOnly) {
@@ -710,7 +720,7 @@ export function buildOffers(run, count, rng, PASSIVES, opts = {}) {
   const out = [];
   const taken = new Set();
   // evolutions always shown first if available
-  for (const o of pool) if (o.type === 'evo' && out.length < count) { out.push(o); taken.add(o.type + o.id); }
+  for (const o of pool) if ((o.type === 'evo' || o.type === 'fusion') && out.length < count) { out.push(o); taken.add(o.type + o.id); }
   while (out.length < count) {
     const avail = pool.filter((o) => !taken.has(o.type + o.id));
     if (!avail.length) break;
@@ -743,6 +753,7 @@ export function buildOffers(run, count, rng, PASSIVES, opts = {}) {
       else if (owned && r < 0.14 * (1 + luck) && max - cur >= 2) { o.rarity = 'rare'; o.levels = 2; }
     }
     if (o.type === 'evo') o.rarity = 'evo';
+    if (o.type === 'fusion') o.rarity = 'fusion';
   }
   return out;
 }

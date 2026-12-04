@@ -244,11 +244,12 @@ export function drawHUD(run, ctx, cw, ch, dpr, fps) {
     const w = P.weapons[i];
     const x = ix + i * (isz + gap);
     ctx.fillStyle = 'rgba(6,8,15,0.72)'; ctx.fillRect(x, iy, isz, isz);
-    ctx.strokeStyle = w ? (w.evo ? '#ffd23b' : rgba(WEAPONS[w.id].color, 0.45)) : 'rgba(214,226,255,0.1)';
+    ctx.strokeStyle = w ? (w.fused ? '#ff3bd4' : w.evo ? '#ffd23b' : rgba(WEAPONS[w.id].color, 0.45)) : 'rgba(214,226,255,0.1)';
     ctx.lineWidth = w && w.evo ? 2 * u : 1 * u;
     ctx.strokeRect(x, iy, isz, isz);
     if (!w) continue;
     ctx.drawImage(icon('w', w.id, w.evo ? '#ffe23d' : WEAPONS[w.id].color, 64), x + 3 * u, iy + 3 * u, isz - 6 * u, isz - 6 * u);
+    if (w.fused) { ctx.fillStyle = 'rgba(6,8,15,0.9)'; ctx.fillRect(x + isz * 0.5, iy, isz * 0.5, isz * 0.5); ctx.drawImage(icon('w', w.fused, '#ff9bf0', 64), x + isz * 0.52, iy + 1 * u, isz * 0.46, isz * 0.46); }
     for (let l = 0; l < 5; l++) { ctx.fillStyle = l < w.level ? (w.evo ? '#ffe23d' : '#ffffff') : 'rgba(255,255,255,0.15)'; ctx.fillRect(x + 3 * u + l * (isz - 6 * u) / 5, iy + isz - 4 * u, (isz - 6 * u) / 5 - 1.5 * u, 2.5 * u); }
   }
   iy += isz + gap;

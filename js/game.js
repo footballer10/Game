@@ -1,7 +1,7 @@
 // The Run: one play session of NEON ONSLAUGHT.
 import { TAU, clamp, lerp, rand, dist2, segDist2, angleTo, RNG, hashString, SpatialHash, pick } from './util.js';
 import { ENEMIES, ARENAS, arenaById, shipById, DIFFICULTIES, PASSIVES, BOSSES, LAB, SHIPS, ENDLESS_MARKS, MODULES, RELICS } from './data.js';
-import { WEAPONS, WEAPON_IDS, ULTS, buildOffers } from './weapons.js';
+import { WEAPONS, WEAPON_IDS, ULTS, buildOffers, fusionName, FUSION_BONUS } from './weapons.js';
 import { AI, initEnemy, Director } from './enemies.js';
 import { BOSS_AI, shardAI } from './bosses.js';
 import { drawBoss, prewarmBoss } from './bossart.js';
@@ -444,6 +444,7 @@ export class Run {
     const P = this.player, st = P.st;
     const crit = o.crit !== undefined ? o.crit : (P.buffs.phase > 0 || Math.random() < st.crit);
     let amt = amount * (crit ? st.critDmg : 1) * (e.dazed ? 1.5 : 1) * (this.src === this.sigWeapon ? SIG_BONUS : 1);
+    if (this.fusedSet && this.fusedSet.has(this.src)) amt *= FUSION_BONUS;
     if (this.hasRelic('r_berserk')) amt *= 1 + 0.6 * clamp(1 - P.hp / st.maxHp, 0, 1);
     if (e.boss) {
       // leaky-bucket damage cap so huge builds cannot delete bosses instantly
@@ -714,6 +715,21 @@ export class Run {
   }
   applyOffer(o) {
     const P = this.player;
+    if (o.type === 'fusion') {
+      const a = P.weapons.find((x) => x.id === o.id), bi = P.weapons.findIndex((x) => x.id === o.b);
+      if (a && bi >= 0 && !a.fused) {
+        const b = P.weapons[bi];
+        P.weapons.splice(bi, 1);
+        a.fused = b.id; a.f = b; a.fname = fusionName(a.id, b.id);
+        this.fusedSet = new Set(P.weapons.filter((w) => w.fused).flatMap((w) => [w.id, w.fused]));
+        this.fusions = (this.fusions || 0) + 1;
+        this.banners.push({ text: a.fname, sub: 'WEAPONS FUSED · +30% DAMAGE · SLOT FREED', color: '#ff3bd4', t: 0, life: 2.6, big: true });
+        this.fx.particles.ring(P.x, P.y, '#ff3bd4', 600, 0.8, 24);
+        this.flash('#ff3bd4', 0.35);
+        Audio.play('evolve');
+      }
+      return;
+    }
     if (o.type === 'weapon') {
       let w = P.weapons.find((x) => x.id === o.id);
       if (!w) { w = this.addWeapon(o.id); w.level = Math.min(5, o.levels); }
@@ -862,7 +878,7 @@ export class Run {
     const summary = {
       mode: this.mode, arena: this.arena.id, ship: this.ship.id, difficulty: this.diff.id, mod: this.mod, won, reason: this.reason || (won ? 'victory' : 'destroyed'),
       time: this.time, score, kills: this.kills, level: P.level, maxCombo: this.maxCombo, maxComboMult: this.maxComboMult, evolutions: this.evolutions,
-      weapons: P.weapons.length, weaponList: P.weapons.map((w) => ({ id: w.id, level: w.level, evo: w.evo })), passiveList: P.passives.map((p) => ({ ...p })), modList: Object.entries(P.mods).map(([id, n]) => ({ id, n })), relics: [...P.relics],
+      weapons: P.weapons.length, weaponList: P.weapons.map((w) => ({ id: w.id, level: w.level, evo: w.evo, fused: w.fused, fname: w.fname })), passiveList: P.passives.map((p) => ({ ...p })), modList: Object.entries(P.mods).map(([id, n]) => ({ id, n })), relics: [...P.relics],
       bossesKilled: this.bossKills, flawlessBoss: this.flawlessBoss, fastFinal: this.fastFinal, hpFrac: P.hp / P.st.maxHp, epics: this.epics,
       shards, damage: Math.round(this.damageDealt), dmgBySrc: this.dmgBySrc, dmgBoss: this.dmgBoss, dmgTime: [...this.dmgTime, { t: Math.round(this.time), d: { ...this.dmgBySrc } }], ultName: this.ship.ult.name, eliteKills: this.eliteKills, breakdown: this.breakdown, seed: this.seed, daily: this.opts.daily || null,
       discovered: [...this.discovered], challenge: this.opts.challenge || null, dashes: this.dashCount, ults: this.ultCount,
@@ -1063,7 +1079,7 @@ export class Run {
     }
     if (spd > 60 && Math.random() < 0.25) this.grid.impulse(P.x, P.y, 40, 90);
     // weapons
-    if (this.state === 'play') for (const w of P.weapons) { this.src = w.id; WEAPONS[w.id].update(this, w, dt); }
+    if (this.state === 'play') for (const w of P.weapons) { this.src = w.id; WEAPONS[w.id].update(this, w, dt); if (w.f) { this.src = w.f.id; WEAPONS[w.f.id].update(this, w.f, dt); } }
     this.src = 'other';
   }
 
@@ -1594,7 +1610,7 @@ export class Run {
       else view.sprite(dotSprite(b.color, b.size), b.x, b.y, 0);
     }
     // player-weapon visuals
-    for (const w of P.weapons) { const W = WEAPONS[w.id]; if (W.draw) W.draw(this, w, view); }
+    for (const w of P.weapons) { const W = WEAPONS[w.id]; if (W.draw) W.draw(this, w, view); if (w.f && WEAPONS[w.f.id].draw) WEAPONS[w.f.id].draw(this, w.f, view); }
     // player
     if (this.state !== 'dying' && this.state !== 'ended') this.drawPlayer(view);
     // beams & lightning

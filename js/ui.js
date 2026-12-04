@@ -1,6 +1,6 @@
 // DOM-based menus and overlays.
 import { ARENAS, SHIPS, DIFFICULTIES, DIFF_ORDER, PASSIVES, ENEMIES, BOSSES, LAB, labCost, ACHIEVEMENTS, MODIFIERS, TIPS, shipById, arenaById, ENDLESS_MARKS, MODULES, RELICS } from './data.js';
-import { WEAPONS, WEAPON_IDS } from './weapons.js';
+import { WEAPONS, WEAPON_IDS, fusionName } from './weapons.js';
 import { Save } from './save.js';
 import { Audio } from './audio.js';
 import { Input } from './input.js';
@@ -137,7 +137,7 @@ function dmgBreakdown(r) {
   if (total < 1) return '';
   const bossTotal = Object.values(boss).reduce((a, b) => a + b, 0);
   const rows = Object.entries(src).filter(([, v]) => v / total >= 0.005).sort((a, b) => b[1] - a[1]);
-  const evo = Object.fromEntries((r.weaponList || []).map((w) => [w.id, w.evo]));
+  const evo = Object.fromEntries((r.weaponList || []).flatMap((w) => w.fused ? [[w.id, true], [w.fused, true]] : [[w.id, w.evo]]));
   const meta = (k) => {
     const W = WEAPONS[k];
     const name = W ? (evo[k] ? W.evo.name : W.name) : k === 'ult' ? 'Ultimate: ' + (r.ultName || '') : k === 'ram' ? 'Hull Ram' : k === 'meteor' ? 'Meteor Shower' : k === 'volatile' ? 'Volatile blasts' : k === 'fusion' ? 'Fusion' : k === 'relic' ? 'Relics' : 'Passives & other';
@@ -732,6 +732,10 @@ export const UI = {
     } else if (o.type === 'evo') {
       const W = WEAPONS[o.id];
       color = '#ffe23d'; img = wIcon(o.id, true); name = W.evo.name; type = 'EVOLUTION'; desc = W.evo.desc; lvl = `${W.name} + ${PASSIVES[W.evo.passive].name}`;
+    } else if (o.type === 'fusion') {
+      color = '#ff3bd4'; img = wIcon(o.id, true); name = fusionName(o.id, o.b); type = 'WEAPON FUSION';
+      desc = `Merge ${WEAPONS[o.id].evo.name} and ${WEAPONS[o.b].evo.name} into one slot. Both keep firing with +30% damage, and the freed slot can take a new weapon.`;
+      lvl = `<span class="fus"><img src="${wIcon(o.id, true)}">+<img src="${wIcon(o.b, true)}"></span>`;
     } else if (o.type === 'mod') {
       const M = MODULES[o.id], cur = P.mods[o.id] || 0;
       color = M.color; img = mIcon(o.id); name = M.name.toUpperCase(); type = 'OVERDRIVE MODULE'; desc = M.desc;
@@ -742,7 +746,7 @@ export const UI = {
     } else {
       color = '#ffd23b'; img = iconURL('m', 'shards', '#ffd23b'); name = 'SHARD CACHE'; type = 'SUPPLY'; desc = '+15 Shards at the end of the run.';
     }
-    const rarTag = o.rarity === 'rare' ? '<span class="rar rare">RARE +2</span>' : o.rarity === 'epic' ? '<span class="rar epic">EPIC +3</span>' : o.rarity === 'evo' ? '<span class="rar evo">EVOLVE</span>' : '';
+    const rarTag = o.rarity === 'rare' ? '<span class="rar rare">RARE +2</span>' : o.rarity === 'epic' ? '<span class="rar epic">EPIC +3</span>' : o.rarity === 'evo' ? '<span class="rar evo">EVOLVE</span>' : o.rarity === 'fusion' ? '<span class="rar fusion">FUSE</span>' : '';
     return `<div class="card rarity-${o.rarity}" data-card="${i}" style="--cc:${color};animation-delay:${i * 0.06}s">
       <span class="key">${i + 1}</span>${rarTag}
       <div class="cimg"><img src="${img}"></div><div class="ct">${type}</div><div class="cn">${name}</div>${lvl ? `<div class="cl">${lvl}</div>` : ''}<div class="cd">${escapeHtml(desc)}</div>${UI.previewRows(o, run)}${evoHint}
@@ -750,6 +754,7 @@ export const UI = {
   },
   weaponTip(run, w) {
     const W = WEAPONS[w.id];
+    if (w.fused) return [w.fname + ' (FUSION · +30% DAMAGE)', WEAPONS[w.id].evo.name + ' + ' + WEAPONS[w.fused].evo.name, `Damage dealt this run: ${Math.round(((run.dmgBySrc || {})[w.id] || 0) + ((run.dmgBySrc || {})[w.fused] || 0)).toLocaleString()}`].join('\n');
     const head = (w.evo ? W.evo.name : W.name.toUpperCase()) + ` · LV ${w.level}/5` + (run.sigWeapon === w.id ? ' · SIGNATURE +50%' : '');
     let rows = [];
     try { rows = w.evo ? [] : run.previewOffer({ type: 'weapon', id: w.id, current: true }); } catch { rows = []; }
@@ -875,7 +880,7 @@ export const UI = {
     set(`<div class="screen overlay">
       <h2 class="big-title">PAUSED</h2>
       <div class="muted mt">${arenaById(run.arena.id).name} · ${DIFFICULTIES[run.diff.id].name} · ${fmtTime(run.time)} · LV ${P.level} · ${fmtNum(run.score)} pts</div>
-      <div class="build mt tipped" style="justify-content:center">${P.weapons.map((w) => `<div class="it ${w.evo ? 'evo' : ''}" tabindex="0" data-tip="${escapeHtml(UI.weaponTip(run, w))}"><img src="${wIcon(w.id, w.evo)}"><i>${w.level}</i></div>`).join('')}${P.passives.map((p) => `<div class="it" tabindex="0" data-tip="${escapeHtml(`${PASSIVES[p.id].name.toUpperCase()} · LV ${p.level}/${PASSIVES[p.id].max}\n${PASSIVES[p.id].desc}`)}"><img src="${pIcon(p.id)}"><i>${p.level}</i></div>`).join('')}${Object.entries(P.mods).map(([id, n]) => `<div class="it mod" tabindex="0" data-tip="${escapeHtml(`${MODULES[id].name.toUpperCase()} · ×${n}/${MODULES[id].max}\n${MODULES[id].desc}`)}"><img src="${mIcon(id)}"><i>×${n}</i></div>`).join('')}${relicItems(P.relics)}</div>
+      <div class="build mt tipped" style="justify-content:center">${P.weapons.map((w) => `<div class="it ${w.evo ? 'evo' : ''} ${w.fused ? 'fused' : ''}" tabindex="0" data-tip="${escapeHtml(UI.weaponTip(run, w))}"><img src="${wIcon(w.id, w.evo)}">${w.fused ? `<img class="f2" src="${wIcon(w.fused, true)}">` : ''}<i>${w.fused ? 'F' : w.level}</i></div>`).join('')}${P.passives.map((p) => `<div class="it" tabindex="0" data-tip="${escapeHtml(`${PASSIVES[p.id].name.toUpperCase()} · LV ${p.level}/${PASSIVES[p.id].max}\n${PASSIVES[p.id].desc}`)}"><img src="${pIcon(p.id)}"><i>${p.level}</i></div>`).join('')}${Object.entries(P.mods).map(([id, n]) => `<div class="it mod" tabindex="0" data-tip="${escapeHtml(`${MODULES[id].name.toUpperCase()} · ×${n}/${MODULES[id].max}\n${MODULES[id].desc}`)}"><img src="${mIcon(id)}"><i>×${n}</i></div>`).join('')}${relicItems(P.relics)}</div>
       <div class="menu mt" style="margin-top:28px">
         <button class="btn primary" data-resume data-primary>RESUME</button>
         <button class="btn" data-build>VIEW BUILD</button>
