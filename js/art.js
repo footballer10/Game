@@ -109,6 +109,26 @@ const ENEMY_ART = {
     detail: (g, r, c) => { ring(g, 0, 0, r * 0.45, c, 1.3, 0.75); line(g, [[0.6, 0], [1.55, 0]], r, '#ffffff', 0.9, 0.55); },
     core: [0, 0, 0.17],
   },
+  mirror: {
+    path: (g, r) => { g.beginPath(); g.moveTo(r * 1.15, 0); g.lineTo(0, r * 0.75); g.lineTo(-r * 1.15, 0); g.lineTo(0, -r * 0.75); g.closePath(); },
+    detail: (g, r, c) => { line(g, [[1.15, 0], [-1.15, 0]], r, '#ffffff', 1.2, 0.7); line(g, [[0, 0.75], [0, -0.75]], r, '#ffffff', 1, 0.5); line(g, [[0.55, -0.38], [-0.2, 0.62]], r, '#9fd8ff', 1.4, 0.8); },
+    core: [0, 0, 0.18],
+  },
+  medic: {
+    path: (g, r) => { const a = r, b = r * 0.36; g.beginPath(); g.moveTo(b, -a); g.lineTo(b, -b); g.lineTo(a, -b); g.lineTo(a, b); g.lineTo(b, b); g.lineTo(b, a); g.lineTo(-b, a); g.lineTo(-b, b); g.lineTo(-a, b); g.lineTo(-a, -b); g.lineTo(-b, -b); g.lineTo(-b, -a); g.closePath(); },
+    detail: (g, r, c) => { ring(g, 0, 0, r * 0.55, '#ffffff', 1.2, 0.5); },
+    core: [0, 0, 0.2],
+  },
+  layer: {
+    path: (g, r) => mirrored(g, [[0.95, 0], [0.6, 0.55], [-0.2, 0.8], [-0.95, 0.55], [-0.75, 0]], r),
+    detail: (g, r, c) => { for (const [x, y] of [[-0.4, 0.35], [-0.4, -0.35]]) { ring(g, x * r, y * r, r * 0.2, '#ff3d3d', 1.4, 0.9); } line(g, [[0.85, 0], [0.2, 0]], r, '#ffffff', 1.2, 0.6); },
+    core: [0.3, 0, 0.17],
+  },
+  warden: {
+    path: (g, r) => polyPath(g, 8, r, Math.PI / 8),
+    detail: (g, r, c) => { ring(g, 0, 0, r * 0.7, c, 2, 0.8); for (let i = 0; i < 8; i++) { const a = i / 8 * TAU; disc(g, Math.cos(a) * r * 0.7, Math.sin(a) * r * 0.7, r * 0.08, '#ffffff', 0.8); } },
+    core: [0, 0, 0.26],
+  },
   spawner: {
     path: (g, r) => { g.beginPath(); const k = r * 1.0, c = r * 0.35; g.moveTo(-k + c, -k); g.lineTo(k - c, -k); g.lineTo(k, -k + c); g.lineTo(k, k - c); g.lineTo(k - c, k); g.lineTo(-k + c, k); g.lineTo(-k, k - c); g.lineTo(-k, -k + c); g.closePath(); },
     detail: (g, r, c) => {

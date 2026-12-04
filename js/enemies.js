@@ -159,6 +159,66 @@ export const AI = {
       }
     }
   },
+  mirror(run, e, dt) {
+    const P = run.player;
+    steer(e, P.x - e.x, P.y - e.y, e.speed, dt, 3);
+    e.angle += dt * 1.5;
+    e.t -= dt;
+    // damage taken builds charge; at 3 hits it fires a fast bolt back at you
+    if ((e.reflect || 0) >= 3 && e.t <= 0) {
+      e.reflect = 0; e.t = 0.9;
+      const a = angleTo(e.x, e.y, P.x, P.y);
+      run.enemyShot(e.x, e.y, a, 520, { dmg: e.dmg, color: '#ffffff', r: 7, len: 2 });
+      e.flash = 0.15;
+      Audio.play('enemyshot');
+    }
+  },
+  medic(run, e, dt) {
+    const P = run.player;
+    const d = Math.sqrt(dist2(e.x, e.y, P.x, P.y));
+    if (d > 420) steer(e, P.x - e.x, P.y - e.y, e.speed, dt, 3); else if (d < 300) steer(e, e.x - P.x, e.y - P.y, e.speed, dt, 3); else { e.vx *= 0.95; e.vy *= 0.95; }
+    e.angle += dt * 0.8;
+    e.t -= dt;
+    if (e.t <= 0) {
+      e.t = 2.4;
+      e.links = []; e.linkColor = '#5dffb0';
+      let n = 0;
+      run.queryEnemies(e.x, e.y, 260, (o) => {
+        if (o === e || o.boss || o.isPart || n >= 6 || o.hp >= o.maxHp) return;
+        o.hp = Math.min(o.maxHp, o.hp + o.maxHp * 0.2);
+        run.fx.texts.add(o.x, o.y - o.r, '+', '#5dffb0', 14, 0.5);
+        e.links.push(o); n++;
+      });
+      if (n) e.linkT = 0.5;
+    }
+    if (e.linkT > 0) e.linkT -= dt;
+  },
+  layer(run, e, dt) {
+    const P = run.player;
+    if (e.oa === undefined) { e.oa = angleTo(P.x, P.y, e.x, e.y); e.dir = e.seed > 0.5 ? 1 : -1; }
+    e.oa += dt * 0.7 * e.dir;
+    const tx = P.x + Math.cos(e.oa) * 260, ty = P.y + Math.sin(e.oa) * 260;
+    steer(e, tx - e.x, ty - e.y, e.speed, dt, 4);
+    e.angle = Math.atan2(e.vy, e.vx);
+    e.t -= dt;
+    if (e.t <= 0) {
+      e.t = rand(2.2, 3);
+      run.addWarnZone(e.x, e.y, 60, 2.2, e.dmg, '#ffb020');
+    }
+  },
+  warden(run, e, dt) {
+    const P = run.player;
+    steer(e, P.x - e.x, P.y - e.y, e.speed, dt, 1.5);
+    e.angle += dt * 0.4;
+    e.t -= dt;
+    if (e.t <= 0.5 && e.t > 0) e.flash = (Math.floor(e.t * 14) % 2) ? 0.6 : 0;
+    if (e.t <= 0 && dist2(e.x, e.y, P.x, P.y) < 800 * 800) {
+      e.t = run.diff.id === 'nightmare' ? 2.4 : 3.2;
+      const n = run.diff.id === 'normal' ? 10 : 14, a0 = e.angle;
+      for (let i = 0; i < n; i++) run.enemyShot(e.x, e.y, a0 + i / n * TAU, 190, { dmg: e.dmg, color: '#ff4b8a', r: 7 });
+      Audio.play('enemyshot');
+    }
+  },
   spawner(run, e, dt) {
     const P = run.player;
     steer(e, P.x - e.x, P.y - e.y, e.speed, dt, 1);
@@ -187,13 +247,17 @@ export function initEnemy(e) {
     case 'blinker': e.t = rand(2, 3.5); break;
     case 'sniper': e.t = rand(1.5, 3); break;
     case 'spawner': e.t = 2; break;
+    case 'mirror': e.t = 0; e.reflect = 0; break;
+    case 'medic': e.t = 1.5; break;
+    case 'layer': e.t = rand(1, 2); break;
+    case 'warden': e.t = 2.5; e.heavy = true; break;
     case 'tank': e.heavy = true; break;
     default: e.t = 0;
   }
 }
 
 // ---------- Wave director ----------
-const TYPE_WEIGHT = { drone: 10, swarmer: 5, dasher: 4, tank: 2.5, splitter: 3, shooter: 3, bomber: 3, shielder: 1.4, blinker: 3, orbiter: 3, sniper: 1.4, spawner: 0.7 };
+const TYPE_WEIGHT = { drone: 10, swarmer: 5, dasher: 4, tank: 2.5, splitter: 3, shooter: 3, bomber: 3, shielder: 1.4, blinker: 3, orbiter: 3, sniper: 1.4, spawner: 0.7, mirror: 2, medic: 1.1, layer: 1.8, warden: 0.6 };
 
 export class Director {
   constructor(run) {

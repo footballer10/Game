@@ -20,31 +20,31 @@ export const ARENAS = [
     id: 'rift', name: 'CRIMSON RIFT', desc: 'The ground splits open. Watch for glowing fissures before they erupt.',
     c1: '#ff4040', c2: '#ffae00', bg: '#0d0303', grid: '#5a1010', hazard: 'fissures', hazardName: 'Erupting fissures',
     w: 2400, h: 1600, music: 'rift', boss: 'hydra', minis: ['juggernaut', 'weaver'],
-    enemies: ['drone', 'swarmer', 'dasher', 'tank', 'bomber', 'shooter', 'blinker', 'spawner'],
+    enemies: ['drone', 'swarmer', 'dasher', 'tank', 'bomber', 'shooter', 'blinker', 'spawner', 'layer'],
   },
   {
     id: 'cryo', name: 'CRYO VAULT', desc: 'Frozen patches send you sliding and slow everything inside them.',
     c1: '#7fe7ff', c2: '#e8fbff', bg: '#030a10', grid: '#1b4a66', hazard: 'ice', hazardName: 'Slippery frost zones',
     w: 2500, h: 1650, music: 'cryo', boss: 'crystal', minis: ['weaver', 'sentinels'],
-    enemies: ['drone', 'swarmer', 'splitter', 'tank', 'shielder', 'sniper', 'orbiter', 'shooter'],
+    enemies: ['drone', 'swarmer', 'splitter', 'tank', 'shielder', 'sniper', 'orbiter', 'shooter', 'medic'],
   },
   {
     id: 'void', name: 'VOID NEBULA', desc: 'Drifting black holes drag in ships, enemies and bullets alike.',
     c1: '#b44bff', c2: '#ff4bd8', bg: '#06020d', grid: '#3a1466', hazard: 'blackholes', hazardName: 'Drifting black holes',
     w: 2600, h: 1700, music: 'void', boss: 'singularity', minis: ['carrier', 'sentinels'],
-    enemies: ['drone', 'swarmer', 'blinker', 'orbiter', 'shielder', 'sniper', 'spawner', 'bomber'],
+    enemies: ['drone', 'swarmer', 'blinker', 'orbiter', 'shielder', 'sniper', 'spawner', 'bomber', 'mirror'],
   },
   {
     id: 'mainframe', name: 'THE MAINFRAME', desc: 'The heart of the machine. Laser walls sweep the floor. Everything is here.',
     c1: '#39ff88', c2: '#ffd23b', bg: '#020904', grid: '#0f4a24', hazard: 'lasers', hazardName: 'Sweeping laser walls',
     w: 2600, h: 1700, music: 'mainframe', boss: 'architect', minis: ['sentinels', 'weaver'],
-    enemies: ['drone', 'swarmer', 'dasher', 'tank', 'splitter', 'shooter', 'bomber', 'shielder', 'blinker', 'orbiter', 'sniper', 'spawner'],
+    enemies: ['drone', 'swarmer', 'dasher', 'tank', 'splitter', 'shooter', 'bomber', 'shielder', 'blinker', 'orbiter', 'sniper', 'spawner', 'mirror', 'medic', 'layer', 'warden'],
   },
   {
     id: 'core', name: 'THE CORE', desc: 'The source of the signal. Every hazard and every enemy, for one last fight.',
     c1: '#ff2bd6', c2: '#00f0ff', bg: '#07020a', grid: '#4a1050', hazard: 'chaos', hazardName: 'Fissures, laser walls, a black hole',
     w: 2600, h: 1700, music: 'core', boss: 'omega', minis: ['juggernaut', 'sentinels'],
-    enemies: ['drone', 'swarmer', 'blinker', 'dasher', 'shooter', 'splitter', 'orbiter', 'bomber', 'sniper', 'shielder', 'tank', 'spawner'],
+    enemies: ['drone', 'swarmer', 'blinker', 'dasher', 'shooter', 'splitter', 'orbiter', 'bomber', 'sniper', 'shielder', 'tank', 'spawner', 'mirror', 'medic', 'layer', 'warden'],
   },
 ];
 export const arenaById = (id) => ARENAS.find((a) => a.id === id) || ARENAS[0];
@@ -61,6 +61,10 @@ export const ENEMIES = {
   blinker: { name: 'Blinker', shape: 'star', color: '#c03dff', r: 14, hp: 24, speed: 105, dmg: 12, xp: 3, score: 30, desc: 'Teleports next to you without much warning.' },
   orbiter: { name: 'Orbiter', shape: 'ring', color: '#9dff3d', r: 14, hp: 24, speed: 165, dmg: 10, xp: 2, score: 20, desc: 'Circles you, slowly tightening the noose.' },
   sniper: { name: 'Sniper', shape: 'cross', color: '#ff2b2b', r: 15, hp: 26, speed: 70, dmg: 18, xp: 4, score: 40, desc: 'Aims a long laser sight, then fires a fast shot.' },
+  mirror: { name: 'Mirror', shape: 'diamond', color: '#d8e6ff', r: 17, hp: 40, speed: 92, dmg: 11, xp: 4, score: 40, desc: 'A reflective prism. Every few hits it takes, it fires a bolt back at you.' },
+  medic: { name: 'Medic', shape: 'oct', color: '#5dffb0', r: 18, hp: 48, speed: 80, dmg: 10, xp: 5, score: 50, desc: 'Hangs back and repairs nearby enemies. Kill it first.' },
+  layer: { name: 'Mine Layer', shape: 'hex', color: '#ffb020', r: 18, hp: 44, speed: 120, dmg: 16, xp: 4, score: 40, desc: 'Circles you dropping timed mines. Watch the warning rings.' },
+  warden: { name: 'Warden', shape: 'oct', color: '#ff4b8a', r: 30, hp: 260, speed: 48, dmg: 13, xp: 12, score: 120, desc: 'A slow fortress that fires rings of bullets.' },
   spawner: { name: 'Spawner', shape: 'bigsquare', color: '#ff5df0', r: 30, hp: 190, speed: 40, dmg: 16, xp: 10, score: 100, desc: 'A hive that keeps birthing drones until destroyed.' },
 };
 

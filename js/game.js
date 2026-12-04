@@ -458,6 +458,7 @@ export class Run {
       if (amt <= 0) { e.flash = 0.05; return 0; }
     }
     e.hp -= amt;
+    if (e.type === 'mirror') e.reflect = (e.reflect || 0) + 1;
     if (!e.boss && e.hp > 0 && e.hp < e.maxHp * 0.15 && this.hasRelic('r_reaper')) { amt += e.hp; e.hp = 0; }
     e.flash = 0.08;
     this.damageDealt += amt;
@@ -1571,7 +1572,7 @@ export class Run {
       ctx.globalAlpha = 1;
       if (e.links && e.linkT > 0) {
         view.apply();
-        ctx.strokeStyle = '#3dfff2'; ctx.globalAlpha = e.linkT * 2; ctx.lineWidth = 2;
+        ctx.strokeStyle = e.linkColor || '#3dfff2'; ctx.globalAlpha = e.linkT * 2; ctx.lineWidth = 2;
         ctx.beginPath(); for (const o of e.links) { if (o.dead) continue; ctx.moveTo(e.x, e.y); ctx.lineTo(o.x, o.y); } ctx.stroke();
         ctx.globalAlpha = 1;
       }
