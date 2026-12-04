@@ -14,7 +14,7 @@ function defaults() {
       kills: 0, runs: 0, wins: 0, timePlayed: 0, bossKills: 0, eliteKills: 0, dashes: 0, ults: 0,
       evolutions: 0, labBought: 0, bestCombo: 0, shipRuns: {}, shipWins: {}, endlessBest: 0, damageDealt: 0,
     },
-    codex: { enemies: {}, weapons: {}, passives: {}, evolutions: {}, bosses: {} },
+    codex: { enemies: {}, weapons: {}, passives: {}, evolutions: {}, bosses: {}, fusions: {} },
     best: {},            // board key -> best score
     heat: 0,             // highest Heat level unlocked on Nightmare
     lastHeat: 0,

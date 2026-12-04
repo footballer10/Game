@@ -1,6 +1,7 @@
 // DOM-based menus and overlays.
 import { ARENAS, SHIPS, DIFFICULTIES, DIFF_ORDER, PASSIVES, ENEMIES, BOSSES, LAB, labCost, ACHIEVEMENTS, MODIFIERS, TIPS, shipById, arenaById, ENDLESS_MARKS, MODULES, RELICS, HEAT, heatScore, heatShards, SKINS, ALT_ULT, ALT_ULT_LEVEL, ultById, masteryLevel, masteryNeed, MASTERY_MAX } from './data.js';
-import { WEAPONS, WEAPON_IDS, fusionName } from './weapons.js';
+import { WEAPONS, WEAPON_IDS } from './weapons.js';
+import { FUSIONS } from './fusions.js';
 import { Save } from './save.js';
 import { Audio } from './audio.js';
 import { Input } from './input.js';
@@ -161,6 +162,8 @@ function dmgBreakdown(r) {
   const rows = Object.entries(src).filter(([, v]) => v / total >= 0.005).sort((a, b) => b[1] - a[1]);
   const evo = Object.fromEntries((r.weaponList || []).flatMap((w) => w.fused ? [[w.id, true], [w.fused, true]] : [[w.id, w.evo]]));
   const meta = (k) => {
+    const F = FUSIONS[k];
+    if (F) return { name: F.name, col: F.color, icon: `<span class="fic"><img src="${wIcon(F.a, true)}"><img src="${wIcon(F.b, true)}"></span>` };
     const W = WEAPONS[k];
     const name = W ? (evo[k] ? W.evo.name : W.name) : k === 'ult' ? 'Ultimate: ' + (r.ultName || '') : k === 'ram' ? 'Hull Ram' : k === 'meteor' ? 'Meteor Shower' : k === 'volatile' ? 'Volatile blasts' : k === 'fusion' ? 'Fusion' : k === 'relic' ? 'Relics' : 'Passives & other';
     const col = W ? (evo[k] ? '#ffe23d' : W.color) : k === 'ult' ? '#ffe23d' : k === 'ram' ? '#3dff9e' : k === 'meteor' ? '#ff9a3d' : k === 'volatile' ? '#ff7b1c' : '#9aa6c0';
@@ -629,7 +632,7 @@ export const UI = {
   // ---------------- Codex ----------------
   codex(tab = 'weapons') {
     const s = Save.data, c = s.codex;
-    const tabs = [['weapons', 'WEAPONS'], ['passives', 'PASSIVES'], ['enemies', 'ENEMIES'], ['bosses', 'BOSSES']];
+    const tabs = [['weapons', 'WEAPONS'], ['passives', 'PASSIVES'], ['fusions', 'FUSIONS'], ['enemies', 'ENEMIES'], ['bosses', 'BOSSES']];
     let body = '';
     if (tab === 'weapons') {
       body = WEAPON_IDS.map((id) => {
@@ -642,6 +645,13 @@ export const UI = {
         const p = PASSIVES[id], known = c.passives[id];
         const evos = WEAPON_IDS.filter((w) => WEAPONS[w].evo.passive === id).map((w) => WEAPONS[w].name);
         return `<div class="cx ${known ? '' : 'unknown'}"><img src="${pIcon(id)}"><div><div class="cn" style="color:${p.color}">${known ? p.name.toUpperCase() : '???'}</div><div class="cd">${known ? escapeHtml(p.desc) + ' Max level ' + p.max + '.' : 'Not yet discovered.'}</div>${known ? `<div class="evo muted">Evolves: ${evos.join(', ')}</div>` : ''}</div></div>`;
+      }).join('');
+    } else if (tab === 'fusions') {
+      const cf = c.fusions || {};
+      body = Object.keys(FUSIONS).map((id) => {
+        const F = FUSIONS[id], known = cf[id];
+        return `<div class="cx ${known ? '' : 'unknown'}"><span class="fic2"><img src="${wIcon(F.a, true)}"><img src="${wIcon(F.b, true)}"></span><div><div class="cn" style="color:${F.color}">${known ? F.name : '???'}</div><div class="cd">${known ? escapeHtml(F.desc) : 'Not yet fused.'}</div>
+          <div class="evo"><span class="muted">Recipe: ${WEAPONS[F.a].evo.name} + ${WEAPONS[F.b].evo.name} (both evolved)</span></div></div></div>`;
       }).join('');
     } else if (tab === 'enemies') {
       body = Object.keys(ENEMIES).map((id) => {
@@ -658,7 +668,7 @@ export const UI = {
     set(`<div class="screen dim">
       ${topbar('CODEX')}
       <div class="tabs wide" style="margin-bottom:14px">${tabs.map(([t, n]) => `<button class="tab ${tab === t ? 'active' : ''}" data-t="${t}">${n}</button>`).join('')}
-        <span class="hint" style="margin-left:auto">Evolutions discovered: ${Object.keys(c.evolutions).length}/12</span></div>
+        <span class="hint" style="margin-left:auto">${tab === 'fusions' ? `Fusions discovered: ${Object.keys(c.fusions || {}).length}/${Object.keys(FUSIONS).length}` : `Evolutions discovered: ${Object.keys(c.evolutions).length}/12`}</span></div>
       <div class="codex-grid">${body}</div>
     </div>`);
     backTo(() => UI.title());
@@ -763,8 +773,9 @@ export const UI = {
       const W = WEAPONS[o.id];
       color = '#ffe23d'; img = wIcon(o.id, true); name = W.evo.name; type = 'EVOLUTION'; desc = W.evo.desc; lvl = `${W.name} + ${PASSIVES[W.evo.passive].name}`;
     } else if (o.type === 'fusion') {
-      color = '#ff3bd4'; img = wIcon(o.id, true); name = fusionName(o.id, o.b); type = 'WEAPON FUSION';
-      desc = `Merge ${WEAPONS[o.id].evo.name} and ${WEAPONS[o.b].evo.name} into one slot. Both keep firing with +30% damage, and the freed slot can take a new weapon.`;
+      const F = FUSIONS[o.fusion];
+      color = F.color; img = wIcon(o.id, true); name = F.name; type = 'WEAPON FUSION';
+      desc = `${F.desc} Replaces ${WEAPONS[o.id].evo.name} and ${WEAPONS[o.b].evo.name}, freeing a weapon slot.`;
       lvl = `<span class="fus"><img src="${wIcon(o.id, true)}">+<img src="${wIcon(o.b, true)}"></span>`;
     } else if (o.type === 'mod') {
       const M = MODULES[o.id], cur = P.mods[o.id] || 0;
@@ -784,7 +795,7 @@ export const UI = {
   },
   weaponTip(run, w) {
     const W = WEAPONS[w.id];
-    if (w.fused) return [w.fname + ' (FUSION · +30% DAMAGE)', WEAPONS[w.id].evo.name + ' + ' + WEAPONS[w.fused].evo.name, `Damage dealt this run: ${Math.round(((run.dmgBySrc || {})[w.id] || 0) + ((run.dmgBySrc || {})[w.fused] || 0)).toLocaleString()}`].join('\n');
+    if (w.fusion) { const F = FUSIONS[w.fusion]; return [F.name + ' · FUSION' + (run.sigFusion === w.fusion ? ' · SIGNATURE +50%' : ''), 'Fused from ' + WEAPONS[F.a].evo.name + ' + ' + WEAPONS[F.b].evo.name, F.desc, `Damage dealt this run: ${Math.round((run.dmgBySrc || {})[w.fusion] || 0).toLocaleString()}`].join('\n'); }
     const head = (w.evo ? W.evo.name : W.name.toUpperCase()) + ` · LV ${w.level}/5` + (run.sigWeapon === w.id ? ' · SIGNATURE +50%' : '');
     let rows = [];
     try { rows = w.evo ? [] : run.previewOffer({ type: 'weapon', id: w.id, current: true }); } catch { rows = []; }
@@ -971,7 +982,7 @@ export const UI = {
           <div class="statgrid">${box(fmtTime(r.time), 'Time')}${box(fmtNum(r.kills), 'Kills')}${box('LV ' + r.level, 'Level')}${box(fmtNum(r.maxCombo), 'Best combo')}${box(r.bossesKilled, 'Bosses')}${box(fmtNum(r.damage), 'Damage')}</div>
           ${dmgBreakdown(r)}
           <h3 class="mt">BUILD</h3>
-          <div class="build">${r.weaponList.map((w) => `<div class="it ${w.evo ? 'evo' : ''}" title="${w.evo ? WEAPONS[w.id].evo.name : WEAPONS[w.id].name}"><img src="${wIcon(w.id, w.evo)}"><i>${w.level}</i></div>`).join('')}${r.passiveList.map((p) => `<div class="it" title="${PASSIVES[p.id].name}"><img src="${pIcon(p.id)}"><i>${p.level}</i></div>`).join('')}${modItems(r.modList || [])}${relicItems(r.relics)}</div>
+          <div class="build">${r.weaponList.map((w) => w.fusion && FUSIONS[w.fusion] ? `<div class="it fused" title="${FUSIONS[w.fusion].name}"><img src="${wIcon(w.id, true)}"><img class="f2" src="${wIcon(w.fused, true)}"><i>F</i></div>` : `<div class="it ${w.evo ? 'evo' : ''}" title="${w.evo ? WEAPONS[w.id].evo.name : WEAPONS[w.id].name}"><img src="${wIcon(w.id, w.evo)}"><i>${w.level}</i></div>`).join('')}${r.passiveList.map((p) => `<div class="it" title="${PASSIVES[p.id].name}"><img src="${pIcon(p.id)}"><i>${p.level}</i></div>`).join('')}${modItems(r.modList || [])}${relicItems(r.relics)}</div>
           ${r.masteryXp ? `<div class="mres"><b>${escapeHtml(shipById(r.ship).name)} MASTERY</b> +${r.masteryXp} XP${r.masteryTo > r.masteryFrom ? ` · <span class="gold">LEVEL ${r.masteryTo}!</span> ${SKINS.filter((k) => k.lvl > r.masteryFrom && k.lvl <= r.masteryTo).map((k) => `New skin: ${k.name}.`).join(' ')}${r.masteryFrom < ALT_ULT_LEVEL && r.masteryTo >= ALT_ULT_LEVEL ? ' Second ultimate unlocked in the Hangar.' : ''}` : ` · LV ${r.masteryTo}`}</div>` : ''}
           ${newAchs.length || unlockedShips.length || r.rushBest || r.heatUnlocked || (r.newMarks && r.newMarks.length) ? '<h3 class="mt">UNLOCKED</h3>' : ''}
           ${r.won && r.mode === 'bossrush' && r.rushBest ? `<div class="ach-pop"><span class="gold">${ico('trophy')}</span><div><b>${r.rushFirst ? 'BOSS RUSH CLEARED' : 'NEW BOSS RUSH RECORD'} · ${DIFFICULTIES[r.difficulty].name}</b><div class="muted">All five bosses in ${fmtTime(r.time)}. Marked on the Launch Bay.</div></div></div>` : ''}

@@ -1,7 +1,8 @@
 // The Run: one play session of NEON ONSLAUGHT.
 import { TAU, clamp, lerp, rand, dist2, segDist2, angleTo, RNG, hashString, SpatialHash, pick } from './util.js';
 import { ENEMIES, ARENAS, arenaById, shipById, DIFFICULTIES, PASSIVES, BOSSES, LAB, SHIPS, ENDLESS_MARKS, MODULES, RELICS, SKINS, ALT_ULT, ALT_ULT_LEVEL, ultById, masteryLevel, heatScore, heatShards } from './data.js';
-import { WEAPONS, WEAPON_IDS, ULTS, buildOffers, fusionName, FUSION_BONUS } from './weapons.js';
+import { WEAPONS, WEAPON_IDS, ULTS, buildOffers } from './weapons.js';
+import { FUSIONS } from './fusions.js';
 import { AI, initEnemy, Director } from './enemies.js';
 import { BOSS_AI, shardAI } from './bosses.js';
 import { drawBoss, prewarmBoss } from './bossart.js';
@@ -118,7 +119,7 @@ export class Run {
       sig: this.sigWeapon,
       player: {
         hp: P.hp, level: P.level, xp: P.xp, xpNext: P.xpNext, ult: P.ult, revives: P.revives,
-        weapons: P.weapons.map((w) => ({ id: w.id, level: w.level, evo: !!w.evo, fused: w.fused || null, fl: w.f ? w.f.level : 0 })),
+        weapons: P.weapons.map((w) => ({ id: w.id, level: w.level, evo: !!w.evo, fused: w.fused || null, fusion: w.fusion || null })),
         passives: P.passives.map((p) => ({ id: p.id, level: p.level })), mods: { ...P.mods }, relics: [...P.relics],
       },
     };
@@ -134,10 +135,9 @@ export class Run {
     const sp = s.player;
     P.weapons = sp.weapons.map((w) => {
       const x = { id: w.id, level: w.level, t: 0.5, evo: w.evo };
-      if (w.fused) { x.fused = w.fused; x.f = { id: w.fused, level: w.fl || 5, t: 0.5, evo: true }; x.fname = fusionName(w.id, w.fused); }
+      if (w.fusion && FUSIONS[w.fusion]) { x.fused = w.fused; x.fusion = w.fusion; x.fname = FUSIONS[w.fusion].name; if (w.id === this.sigWeapon || w.fused === this.sigWeapon) this.sigFusion = w.fusion; }
       return x;
     });
-    this.fusedSet = new Set(P.weapons.filter((w) => w.fused).flatMap((w) => [w.id, w.fused]));
     P.passives = sp.passives.map((p) => ({ ...p }));
     P.mods = { ...sp.mods };
     P.relics = [...sp.relics];
@@ -410,7 +410,7 @@ export class Run {
       x: o.x, y: o.y, vx: Math.cos(o.a) * sp + (o.inheritVx || 0), vy: Math.sin(o.a) * sp + (o.inheritVy || 0), r: o.r, dmg: o.dmg,
       pierce: o.pierce || 0, life: (o.life || 1) * st.duration, max: (o.life || 1) * st.duration, color: o.color, shape: o.shape || 'dot',
       size: o.size || 5, hit: null, drag: o.drag || 1, homing: o.homing || 0, accel: o.accel || 0, maxSpeed: o.maxSpeed || 0,
-      explode: o.explode || null, onEnd: o.onEnd || null, grow: o.grow || 0, r0: o.r, burn: o.burn || 0, plasma: o.plasma,
+      explode: o.explode || null, onEnd: o.onEnd || null, onHit: o.onHit || null, grow: o.grow || 0, r0: o.r, burn: o.burn || 0, plasma: o.plasma,
       trail: o.trail, delay: o.delay || 0, target: null, dead: false, a: o.a, src: o.src || this.src,
     };
     this.bullets.push(b);
@@ -508,14 +508,15 @@ export class Run {
         this.damage(e, dmg, { ...o, kx: Math.cos(a), ky: Math.sin(a) });
       }
     });
+    return seen;
   }
   damage(target, amount, o = {}) {
     const e = target.parent || target;
     if (e.dead || e.spawnT > 0 || e.invuln || e.invulnT > 0 || e.hidden) return 0;
     const P = this.player, st = P.st;
     const crit = o.crit !== undefined ? o.crit : (P.buffs.phase > 0 || Math.random() < st.crit);
-    let amt = amount * (crit ? st.critDmg : 1) * (e.dazed ? 1.5 : 1) * (this.src === this.sigWeapon ? SIG_BONUS : 1);
-    if (this.fusedSet && this.fusedSet.has(this.src)) amt *= FUSION_BONUS;
+    let amt = amount * (crit ? st.critDmg : 1) * (e.dazed ? 1.5 : 1) * (this.src === this.sigWeapon || this.src === this.sigFusion ? SIG_BONUS : 1);
+    { const F = FUSIONS[this.src]; if (F) amt *= F.pow; }
     if (this.hasRelic('r_berserk')) amt *= 1 + 0.6 * clamp(1 - P.hp / st.maxHp, 0, 1);
     if (e.boss) {
       // leaky-bucket damage cap so huge builds cannot delete bosses instantly
@@ -791,15 +792,16 @@ export class Run {
     const P = this.player;
     if (o.type === 'fusion') {
       const a = P.weapons.find((x) => x.id === o.id), bi = P.weapons.findIndex((x) => x.id === o.b);
-      if (a && bi >= 0 && !a.fused) {
-        const b = P.weapons[bi];
+      const F = FUSIONS[o.fusion];
+      if (a && bi >= 0 && !a.fusion && F) {
         P.weapons.splice(bi, 1);
-        a.fused = b.id; a.f = b; a.fname = fusionName(a.id, b.id);
-        this.fusedSet = new Set(P.weapons.filter((w) => w.fused).flatMap((w) => [w.id, w.fused]));
+        a.fused = o.b; a.fusion = o.fusion; a.fname = F.name; a.t = 0; a.evo = true; a.level = 5;
+        if (a.id === this.sigWeapon || o.b === this.sigWeapon) this.sigFusion = o.fusion;
         this.fusions = (this.fusions || 0) + 1;
-        this.banners.push({ text: a.fname, sub: 'WEAPONS FUSED · +30% DAMAGE · SLOT FREED', color: '#ff3bd4', t: 0, life: 2.6, big: true });
-        this.fx.particles.ring(P.x, P.y, '#ff3bd4', 600, 0.8, 24);
-        this.flash('#ff3bd4', 0.35);
+        this.discover('fusions', o.fusion);
+        this.banners.push({ text: F.name, sub: 'WEAPONS FUSED · NEW WEAPON · SLOT FREED', color: F.color, t: 0, life: 2.8, big: true });
+        this.fx.particles.ring(P.x, P.y, F.color, 600, 0.8, 24);
+        this.flash(F.color, 0.35);
         Audio.play('evolve');
       }
       return;
@@ -952,7 +954,7 @@ export class Run {
     const summary = {
       mode: this.mode, arena: this.arena.id, ship: this.ship.id, difficulty: this.diff.id, mod: this.mod, heat: this.heat, won, reason: this.reason || (won ? 'victory' : 'destroyed'),
       time: this.time, score, kills: this.kills, level: P.level, maxCombo: this.maxCombo, maxComboMult: this.maxComboMult, evolutions: this.evolutions,
-      weapons: P.weapons.length, weaponList: P.weapons.map((w) => ({ id: w.id, level: w.level, evo: w.evo, fused: w.fused, fname: w.fname })), passiveList: P.passives.map((p) => ({ ...p })), modList: Object.entries(P.mods).map(([id, n]) => ({ id, n })), relics: [...P.relics],
+      weapons: P.weapons.length, weaponList: P.weapons.map((w) => ({ id: w.id, level: w.level, evo: w.evo, fused: w.fused, fusion: w.fusion, fname: w.fname })), passiveList: P.passives.map((p) => ({ ...p })), modList: Object.entries(P.mods).map(([id, n]) => ({ id, n })), relics: [...P.relics],
       bossesKilled: this.bossKills, flawlessBoss: this.flawlessBoss, fastFinal: this.fastFinal, hpFrac: P.hp / P.st.maxHp, epics: this.epics,
       shards, damage: Math.round(this.damageDealt), dmgBySrc: this.dmgBySrc, dmgBoss: this.dmgBoss, dmgTime: [...this.dmgTime, { t: Math.round(this.time), d: { ...this.dmgBySrc } }], ultName: this.ship.ult.name, eliteKills: this.eliteKills, breakdown: this.breakdown, seed: this.seed, daily: this.opts.daily || null,
       discovered: [...this.discovered], challenge: this.opts.challenge || null, dashes: this.dashCount, ults: this.ultCount,
@@ -1182,7 +1184,7 @@ export class Run {
     }
     if (spd > 60 && Math.random() < 0.25) this.grid.impulse(P.x, P.y, 40, 90);
     // weapons
-    if (this.state === 'play') for (const w of P.weapons) { this.src = w.id; WEAPONS[w.id].update(this, w, dt); if (w.f) { this.src = w.f.id; WEAPONS[w.f.id].update(this, w.f, dt); } }
+    if (this.state === 'play') for (const w of P.weapons) { if (w.fusion) { this.src = w.fusion; FUSIONS[w.fusion].update(this, w, dt); } else { this.src = w.id; WEAPONS[w.id].update(this, w, dt); } }
     this.src = 'other';
   }
 
@@ -1314,6 +1316,7 @@ export class Run {
             return false;
           }
           this.damage(e, b.dmg, { knock: b.shape === 'flame' ? 30 : 90, kx: b.vx / (Math.hypot(b.vx, b.vy) || 1), ky: b.vy / (Math.hypot(b.vx, b.vy) || 1), burn: b.burn, plasma: b.plasma, noText: b.shape === 'flame' && Math.random() < 0.7 });
+          if (b.onHit) b.onHit(this, b, e);
           if (b.shape !== 'flame') this.fx.particles.burst(b.x, b.y, b.color, 3, 160, 0.2, 2);
           if (b.pierce > 0) { b.pierce--; (b.hit || (b.hit = [])).push(tg.id); }
           else { b.life = 0; return false; }
@@ -1713,7 +1716,7 @@ export class Run {
       else view.sprite(dotSprite(b.color, b.size), b.x, b.y, 0);
     }
     // player-weapon visuals
-    for (const w of P.weapons) { const W = WEAPONS[w.id]; if (W.draw) W.draw(this, w, view); if (w.f && WEAPONS[w.f.id].draw) WEAPONS[w.f.id].draw(this, w.f, view); }
+    for (const w of P.weapons) { const W = w.fusion ? FUSIONS[w.fusion] : WEAPONS[w.id]; if (W.draw) W.draw(this, w, view); }
     // player
     if (this.state !== 'dying' && this.state !== 'ended') this.drawPlayer(view);
     // beams & lightning

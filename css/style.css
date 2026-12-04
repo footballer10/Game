@@ -623,3 +623,9 @@ b, strong { font-weight: 700; }
 .menu .btn.resumebtn { padding: 11px 22px; border-color: #3df2ff; color: #3df2ff; background: rgba(61,242,255,.08); text-align: left; }
 .menu .btn.resumebtn > span { display: flex; flex-direction: column; gap: 2px; }
 .menu .btn.resumebtn .rs { font-size: 11px; letter-spacing: .06em; color: var(--muted, #9ab); font-family: inherit; text-transform: none; }
+.dr .fic { position: relative; display: inline-block; width: 22px; height: 22px; }
+.dr .fic img { position: absolute; width: 16px; height: 16px; }
+.dr .fic img:first-child { left: 0; top: 0; } .dr .fic img:last-child { right: 0; bottom: 0; }
+.cx .fic2 { position: relative; flex: 0 0 auto; width: 56px; height: 56px; }
+.cx .fic2 img { position: absolute; width: 38px !important; height: 38px !important; }
+.cx .fic2 img:first-child { left: 0; top: 0; } .cx .fic2 img:last-child { right: 0; bottom: 0; }

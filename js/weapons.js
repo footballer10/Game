@@ -3,16 +3,17 @@ import { TAU, rand, clamp, dist2, segDist2, angleDiff } from './util.js';
 import { glowSprite, dotSprite } from './fx.js';
 import { Audio } from './audio.js';
 import { MODULES } from './data.js';
+import { FUSIONS, FUSION_IDS, fusionOf } from './fusions.js';
 
 const lv = (arr, l) => arr[Math.min(l, arr.length) - 1];
 
 // Effective cooldown for a weapon
-function cd(run, base) {
+export function cd(run, base) {
   const st = run.player.st;
   return base * st.cdr / (st.fireRate * run.player.fireMult);
 }
-const dmgOf = (run, base) => base * run.player.st.dmg;
-const areaOf = (run, base) => base * run.player.st.area;
+export const dmgOf = (run, base) => base * run.player.st.dmg;
+export const areaOf = (run, base) => base * run.player.st.area;
 
 export const WEAPONS = {
   pulse: {
@@ -401,7 +402,7 @@ export const WEAPONS = {
 export const WEAPON_IDS = Object.keys(WEAPONS);
 
 // ---------- Player-owned world objects ----------
-function spawnWell(run, sx, sy, tx, ty, rad, dur, dps, evo) {
+export function spawnWell(run, sx, sy, tx, ty, rad, dur, dps, evo) {
   const o = { kind: 'well', x: sx, y: sy, tx, ty, t: 0, flight: 0.35, rad, dur, dps, evo, tick: 0, alive: true };
   o.update = (dt) => {
     o.t += dt;
@@ -461,7 +462,7 @@ function spawnWell(run, sx, sy, tx, ty, rad, dur, dps, evo) {
   run.addObj(o);
 }
 
-function spawnMine(run, x, y, dmg, rad, arm, small) {
+export function spawnMine(run, x, y, dmg, rad, arm, small) {
   const o = { kind: 'mine', x, y, t: 0, arm, life: 14 };
   o.update = (dt) => {
     o.t += dt;
@@ -683,9 +684,8 @@ function spawnTurret(run, x, y) {
 
 // ---------- Upgrade offer generation ----------
 // Returns array of option objects: {type:'weapon'|'passive'|'evo'|'heal'|'shards', id, levels, rarity}
-// Fusion name from two evolutions, e.g. PHOTON STORM + ANNIHILATOR -> PHOTON ANNIHILATOR
-export const fusionName = (a, b) => WEAPONS[a].evo.name.split(' ')[0] + ' ' + WEAPONS[b].evo.name.split(' ').slice(-1)[0];
-export const FUSION_BONUS = 1.3;
+// Fusions: only specific pairs of evolved weapons fuse, each into its own new weapon (see fusions.js)
+export const fusionName = (a, b) => { const f = fusionOf(a, b); return f ? FUSIONS[f].name : ''; };
 export function buildOffers(run, count, rng, PASSIVES, opts = {}) {
   const P = run.player, st = P.st;
   const pool = [];
@@ -699,11 +699,15 @@ export function buildOffers(run, count, rng, PASSIVES, opts = {}) {
     }
   }
   // fusion: two evolved weapons merge into one slot (+30% damage), freeing a slot for a new weapon
-  const evolved = P.weapons.filter((w) => w.evo && !w.fused);
+  const evolved = P.weapons.filter((w) => w.evo && !w.fusion);
   if (evolved.length >= 2 && !opts.ownedOnly) {
-    const i = Math.floor(rng.next() * evolved.length);
-    let j = Math.floor(rng.next() * (evolved.length - 1)); if (j >= i) j++;
-    pool.push({ type: 'fusion', id: evolved[i].id, b: evolved[j].id, weight: 14 });
+    const recipes = [];
+    for (let i = 0; i < evolved.length; i++) for (let j = i + 1; j < evolved.length; j++) { const f = fusionOf(evolved[i].id, evolved[j].id); if (f) recipes.push(f); }
+    // offer up to two different recipes so you choose which fusion to make
+    for (let k = 0; k < 2 && recipes.length; k++) {
+      const f = recipes.splice(Math.floor(rng.next() * recipes.length), 1)[0];
+      pool.push({ type: 'fusion', id: FUSIONS[f].a, b: FUSIONS[f].b, fusion: f, weight: 14 });
+    }
   }
   // chests (ownedOnly) only upgrade what you already have, so they never fill a slot you wanted for something else
   if (P.weapons.length < wslots && !opts.ownedOnly) {
@@ -720,12 +724,12 @@ export function buildOffers(run, count, rng, PASSIVES, opts = {}) {
   const out = [];
   const taken = new Set();
   // evolutions always shown first if available
-  for (const o of pool) if ((o.type === 'evo' || o.type === 'fusion') && out.length < count) { out.push(o); taken.add(o.type + o.id); }
+  for (const o of pool) if ((o.type === 'evo' || o.type === 'fusion') && out.length < count) { out.push(o); taken.add(o.type + (o.fusion || o.id)); }
   while (out.length < count) {
-    const avail = pool.filter((o) => !taken.has(o.type + o.id));
+    const avail = pool.filter((o) => !taken.has(o.type + (o.fusion || o.id)));
     if (!avail.length) break;
     const o = rng.weighted(avail, (x) => x.weight);
-    taken.add(o.type + o.id);
+    taken.add(o.type + (o.fusion || o.id));
     out.push(o);
   }
   // build full or maxed: fill with overdrive modules (stackable, some with trade-offs)
