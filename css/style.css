@@ -619,3 +619,7 @@ b, strong { font-weight: 700; }
 .heat-desc { font-size: 13px; color: var(--muted, #8a93b8); margin-top: 6px; }
 .heat-desc b { color: #ff9a3d; display: block; margin-bottom: 4px; }
 .heat-desc i { font-style: normal; font: 700 11px var(--mono); color: #ff7b1c; display: inline-block; width: 20px; }
+/* resume a saved Endless run */
+.menu .btn.resumebtn { padding: 11px 22px; border-color: #3df2ff; color: #3df2ff; background: rgba(61,242,255,.08); text-align: left; }
+.menu .btn.resumebtn > span { display: flex; flex-direction: column; gap: 2px; }
+.menu .btn.resumebtn .rs { font-size: 11px; letter-spacing: .06em; color: var(--muted, #9ab); font-family: inherit; text-transform: none; }

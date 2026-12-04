@@ -268,6 +268,7 @@ export const UI = {
           <div class="tagline">Survive five minutes. Evolve your weapons. Break the boss.</div>
           <nav class="menu">
             <button class="btn primary play" data-go="setup">${ico('play')}<span>PLAY</span><span class="kbd">ENTER</span></button>
+            ${s.suspended ? `<button class="btn resumebtn" data-resumerun>${ico('play')}<span>RESUME ENDLESS<span class="rs">${escapeHtml((arenaById(s.suspended.opts.arena) || {}).name || '')} · ${(DIFFICULTIES[s.suspended.opts.difficulty] || {}).name || ''} · ${fmtTime(s.suspended.time)} · LV ${s.suspended.player.level}</span></span></button>` : ''}
             <button class="btn gold dailybtn" data-go="daily">${ico('calendar')}<span>DAILY CHALLENGE</span>${dailyNew ? '<span class="badge-new">NEW</span>' : ''}</button>
             <div class="mgrid">
               ${item('hangar', 'HANGAR', `${SHIPS.filter((x) => s.ships[x.id]).length}/${SHIPS.length} ships`)}
@@ -306,6 +307,7 @@ export const UI = {
       </div>
     </div>`);
     click('[data-go]', (e, el) => { Audio.play('select'); UI[el.dataset.go](); });
+    click('[data-resumerun]', () => { Audio.play('select'); App.resumeSaved(); });
     setKeys((e) => { if (e.key === 'Enter') { Audio.resume(); UI.setup(); return true; } });
   },
 
@@ -914,6 +916,7 @@ export const UI = {
         <button class="btn" data-build>VIEW BUILD</button>
         <button class="btn" data-settings>SETTINGS</button>
         <button class="btn" data-fs>${isFullscreen() ? 'EXIT FULLSCREEN' : 'FULLSCREEN'} <span class="kbd">F</span></button>
+        ${run.mode === 'endless' ? '<button class="btn" data-savequit>SAVE &amp; QUIT</button>' : ''}
         <button class="btn danger" data-quit>ABANDON RUN</button>
       </div>
       <div class="hint mt">Tip: ${escapeHtml(pick(TIPS))}</div>
@@ -922,6 +925,7 @@ export const UI = {
     click('[data-build]', () => UI.buildView(() => UI.pause()));
     click('[data-fs]', () => { toggleFullscreen(); setTimeout(() => UI.pause(), 300); });
     click('[data-settings]', () => UI.settings(() => UI.pause()));
+    click('[data-savequit]', () => App.saveQuit());
     click('[data-quit]', () => { if (confirm('Abandon this run? You will still earn Shards for what you did.')) App.abandon(); });
     setKeys((e) => { if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') { App.resume(); return true; } });
   },

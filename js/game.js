@@ -96,6 +96,65 @@ export class Run {
       this.rushOrder = ['overseer', 'hydra', 'crystal', 'singularity', 'architect'];
       this.rushGap = 2.5;
     }
+    if (opts.resume) this.applySnapshot(opts.resume);
+  }
+
+  // ---------------- Suspend / resume (Endless) ----------------
+  snapshot() {
+    const P = this.player;
+    const o = this.opts;
+    return {
+      v: 1, at: Date.now(),
+      opts: { mode: o.mode, arena: o.arena, ship: o.ship, difficulty: o.difficulty, heat: this.heat, seed: this.seed },
+      time: this.time, realTime: this.realTime, score: this.score, kills: this.kills, maxCombo: this.maxCombo, maxComboMult: this.maxComboMult,
+      coins: this.coins, eliteKills: this.eliteKills, bossKills: this.bossKills, evolutions: this.evolutions, epics: this.epics,
+      dashCount: this.dashCount, ultCount: this.ultCount, fusions: this.fusions || 0, rerolls: this.rerolls,
+      levelQueue: this.levelQueue + (this.state === 'levelup' ? 1 : 0),
+      relicQueue: (this.relicQueue || 0) + (this.state === 'relic' ? 1 : 0),
+      breakdown: { ...this.breakdown }, damageDealt: this.damageDealt, dmgBySrc: { ...this.dmgBySrc }, dmgBoss: { ...this.dmgBoss }, dmgTime: this.dmgTime.slice(-90),
+      endless: { ...this.endless },
+      bosses: this.bosses.filter((b) => b.hp > 0).map((b) => ({ id: b.bossId, final: b.final, f: b.hp / b.maxHp })),
+      pendingBoss: this.pendingBoss ? { ...this.pendingBoss } : null,
+      sig: this.sigWeapon,
+      player: {
+        hp: P.hp, level: P.level, xp: P.xp, xpNext: P.xpNext, ult: P.ult, revives: P.revives,
+        weapons: P.weapons.map((w) => ({ id: w.id, level: w.level, evo: !!w.evo, fused: w.fused || null, fl: w.f ? w.f.level : 0 })),
+        passives: P.passives.map((p) => ({ id: p.id, level: p.level })), mods: { ...P.mods }, relics: [...P.relics],
+      },
+    };
+  }
+  applySnapshot(s) {
+    const P = this.player;
+    for (const k of ['time', 'realTime', 'score', 'kills', 'maxCombo', 'maxComboMult', 'coins', 'eliteKills', 'bossKills', 'evolutions', 'epics', 'dashCount', 'ultCount', 'fusions', 'rerolls', 'levelQueue', 'damageDealt']) if (s[k] !== undefined) this[k] = s[k];
+    if (s.breakdown) this.breakdown = { ...this.breakdown, ...s.breakdown };
+    this.dmgBySrc = s.dmgBySrc || {}; this.dmgBoss = s.dmgBoss || {}; this.dmgTime = s.dmgTime || [];
+    this.dmgSnapT = this.time;
+    if (s.endless) this.endless = { ...s.endless };
+    if (s.sig) this.sigWeapon = s.sig;
+    const sp = s.player;
+    P.weapons = sp.weapons.map((w) => {
+      const x = { id: w.id, level: w.level, t: 0.5, evo: w.evo };
+      if (w.fused) { x.fused = w.fused; x.f = { id: w.fused, level: w.fl || 5, t: 0.5, evo: true }; x.fname = fusionName(w.id, w.fused); }
+      return x;
+    });
+    this.fusedSet = new Set(P.weapons.filter((w) => w.fused).flatMap((w) => [w.id, w.fused]));
+    P.passives = sp.passives.map((p) => ({ ...p }));
+    P.mods = { ...sp.mods };
+    P.relics = [...sp.relics];
+    P.level = sp.level; P.xp = sp.xp; P.xpNext = sp.xpNext; P.ult = sp.ult; P.revives = sp.revives;
+    this.recompute();
+    P.hp = Math.min(P.st.maxHp, Math.max(1, sp.hp));
+    P.dashCharges = P.st.dashMax;
+    P.invuln = 3;
+    for (const b of s.bosses || []) {
+      this.spawnBoss(b.id, b.final);
+      const nb = this.bosses[this.bosses.length - 1];
+      if (nb) nb.hp = Math.max(1, nb.maxHp * b.f);
+    }
+    if (s.pendingBoss) this.startBossWarning(s.pendingBoss.id, s.pendingBoss.final);
+    if (s.relicQueue) { this.relicQueue = s.relicQueue; this.relicT = 1.2; }
+    this.resumed = true;
+    this.banners.push({ text: 'RUN RESUMED', sub: `ENDLESS · ${Math.floor(this.time / 60)}:${String(Math.floor(this.time % 60)).padStart(2, '0')}`, color: '#3df2ff', t: 0, life: 2.4 });
   }
 
   buildTimeline() {

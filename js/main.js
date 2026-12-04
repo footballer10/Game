@@ -134,6 +134,8 @@ const App = {
   run: null,
   lastOpts: null,
   startRun(opts) {
+    if (opts.mode === 'endless' && !opts.resume && Save.data.suspended && !confirm('Starting a new Endless run will discard your saved one. Continue?')) return;
+    if (opts.mode === 'endless') { Save.data.suspended = null; Save.save(); }
     Audio.resume();
     UI.clear();
     this.lastOpts = opts;
@@ -166,6 +168,26 @@ const App = {
     Audio.muffle(false);
     Audio.applySettings();
     document.body.classList.add('in-run');
+  },
+  // Endless runs can be suspended and picked up later from the title screen
+  saveQuit() {
+    const r = this.run;
+    if (!r || r.mode !== 'endless') return;
+    Save.data.suspended = r.snapshot();
+    Save.save();
+    UI.clear();
+    this.toMenu();
+    UI.title();
+    UI.toast('RUN SAVED', 'Resume it from the title screen');
+  },
+  resumeSaved() {
+    const snap = Save.data.suspended;
+    if (!snap) return;
+    this.startRun({ ...snap.opts, resume: snap });
+  },
+  suspendOnExit() {
+    const r = this.run;
+    if (r && r.mode === 'endless' && !['ended', 'dying', 'victory'].includes(r.state)) { Save.data.suspended = r.snapshot(); Save.save(); }
   },
   abandon() {
     const r = this.run;
@@ -241,6 +263,7 @@ const App = {
       }
     }
     if (r.mode === 'endless') {
+      s.suspended = null;
       st.endlessBest = Math.max(st.endlessBest || 0, r.time);
       const prev = s.endless[r.difficulty] || 0;
       r.newMarks = ENDLESS_MARKS.filter(([t]) => r.time >= t && prev < t);
@@ -277,6 +300,7 @@ const App = {
 };
 UI.init(App);
 window.__app = App; // handy for debugging
+window.addEventListener('pagehide', () => App.suspendOnExit());
 App.applyQuality = () => { Quality.autoIdx = -1; resize(); };
 App.quality = Quality;
 
