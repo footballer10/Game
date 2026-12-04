@@ -121,11 +121,12 @@ export const Unlocks = {
   mode(m) {
     if (m === 'endless') return Save.data.stats.wins >= 1;
     if (m === 'bossrush') return Object.keys(Save.data.beaten).length >= 2;
+    if (m === 'gauntlet') return !!Save.data.beaten[ARENAS[ARENAS.length - 1].id];
     return true;
   },
   ship(s) { return !!Save.data.ships[s.id]; },
 };
-const modeLockMsg = { endless: 'Win any run to unlock Endless.', bossrush: 'Beat 2 arenas to unlock Boss Rush.' };
+const modeLockMsg = { endless: 'Win any run to unlock Endless.', bossrush: 'Beat 2 arenas to unlock Boss Rush.', gauntlet: 'Beat THE CORE to unlock the Gauntlet.' };
 const diffLockMsg = { hard: 'Win a run on Normal to unlock.', nightmare: 'Win a run on Hard to unlock.' };
 
 export function dailyConfig() {
@@ -274,7 +275,7 @@ export const UI = {
           <div class="tagline">Survive five minutes. Evolve your weapons. Break the boss.</div>
           <nav class="menu">
             <button class="btn primary play" data-go="setup">${ico('play')}<span>PLAY</span><span class="kbd">ENTER</span></button>
-            ${s.suspended ? `<button class="btn resumebtn" data-resumerun>${ico('play')}<span>RESUME ENDLESS<span class="rs">${escapeHtml((arenaById(s.suspended.opts.arena) || {}).name || '')} · ${(DIFFICULTIES[s.suspended.opts.difficulty] || {}).name || ''} · ${fmtTime(s.suspended.time)} · LV ${s.suspended.player.level}</span></span></button>` : ''}
+            ${s.suspended ? `<button class="btn resumebtn" data-resumerun>${ico('play')}<span>RESUME ${s.suspended.opts.mode === 'gauntlet' ? 'GAUNTLET' : 'ENDLESS'}<span class="rs">${s.suspended.opts.mode === 'gauntlet' ? `STAGE ${(s.suspended.gStage || 0) + 1}/6 · ` : ''}${escapeHtml((arenaById(s.suspended.opts.arena) || {}).name || '')} · ${(DIFFICULTIES[s.suspended.opts.difficulty] || {}).name || ''} · ${fmtTime(s.suspended.time)} · LV ${s.suspended.player.level}</span></span></button>` : ''}
             <button class="btn gold dailybtn" data-go="daily">${ico('calendar')}<span>DAILY CHALLENGE</span>${dailyNew ? '<span class="badge-new">NEW</span>' : ''}</button>
             <div class="mgrid">
               ${item('hangar', 'HANGAR', `${SHIPS.filter((x) => s.ships[x.id]).length}/${SHIPS.length} ships`)}
@@ -377,15 +378,16 @@ export const UI = {
       const unlocked = Unlocks.ship(ship);
       const arena = arenaById(sel.arena);
       const wid = ship.weapon;
-      const modes = [['main', 'MAIN RUN'], ['endless', 'ENDLESS'], ['bossrush', 'BOSS RUSH']];
+      const modes = [['main', 'MAIN RUN'], ['endless', 'ENDLESS'], ['bossrush', 'BOSS RUSH'], ['gauntlet', 'GAUNTLET']];
       set(`<div class="screen dim">
         ${topbar('LAUNCH BAY')}
         <div class="setup">
           <div class="col">
             <div class="panel"><h3>MODE</h3>
               <div class="tabs">${modes.map(([m, n]) => `<button class="tab ${sel.mode === m ? 'active' : ''}" data-mode="${m}" ${Unlocks.mode(m) ? '' : 'disabled'} title="${modeLockMsg[m] || ''}">${n}${Unlocks.mode(m) ? '' : LOCK}</button>`).join('')}</div>
-              <div class="hint mt">${sel.mode === 'main' ? 'Survive 5:00. Two mini-bosses, then the final boss at 4:00.' : sel.mode === 'endless' ? 'No timer. A boss every 2 minutes. How long can you last?' : 'All five final bosses back to back. Fastest time wins. You start with 15 upgrades, and get 5 more after each boss.'}</div>
+              <div class="hint mt">${sel.mode === 'gauntlet' ? 'All six arenas back to back, about 30 minutes. Your build carries over, and every boss you beat offers a relic. Each stage is tougher than the last. Pause to save and quit.' : sel.mode === 'main' ? 'Survive 5:00. Two mini-bosses, then the final boss at 4:00.' : sel.mode === 'endless' ? 'No timer. A boss every 2 minutes. How long can you last?' : 'All five final bosses back to back. Fastest time wins. You start with 15 upgrades, and get 5 more after each boss.'}</div>
               ${sel.mode === 'bossrush' ? `<div class="marks">${DIFF_ORDER.map((d) => { const t = (s.rush || {})[d]; return `<div class="mk ${t ? 'on' : ''}" style="--dc:${DIFFICULTIES[d].color}"><span>${t ? ico('check') : ''}</span><b>${DIFFICULTIES[d].name}</b><i>${t ? 'Cleared · ' + fmtTime(t) : 'Not cleared'}</i></div>`; }).join('')}</div>` : ''}
+              ${sel.mode === 'gauntlet' ? `<div class="marks">${DIFF_ORDER.map((d) => { const g = (s.gauntlet || {})[d] || 0; return `<div class="mk ${g >= 6 ? 'on' : ''}" style="--dc:${DIFFICULTIES[d].color}"><span>${g >= 6 ? ico('check') : ''}</span><b>${DIFFICULTIES[d].name}</b><i>${g >= 6 ? 'Completed' : g ? 'Best: cleared ' + g + '/6 arenas' : 'Not attempted'}</i></div>`; }).join('')}</div>` : ''}
               ${sel.mode === 'endless' ? `<div class="marks">${DIFF_ORDER.map((d) => { const t = (s.endless || {})[d] || 0; return `<div class="mk ${t >= 300 ? 'on' : ''}" style="--dc:${DIFFICULTIES[d].color}"><b>${DIFFICULTIES[d].name}</b><i>Best ${fmtTime(t)}</i><span class="pips">${ENDLESS_MARKS.map(([m]) => `<em class="${t >= m ? 'on' : ''}" title="${m / 60}:00">${m / 60}</em>`).join('')}</span></div>`; }).join('')}</div><div class="hint" style="font-size:12px;margin-top:6px">Milestones at 5, 10, 15 and 20 minutes pay bonus shards the first time on each difficulty.</div>` : ''}
             </div>
             <div class="panel col" style="flex:1;overflow-y:auto"><h3>ARENA</h3>
@@ -436,7 +438,7 @@ export const UI = {
       const launch = () => {
         if (!Unlocks.ship(shipById(sel.ship))) return;
         s.lastShip = sel.ship; s.lastArena = sel.arena; s.lastDifficulty = sel.diff; Save.save();
-        App.startRun({ mode: sel.mode, arena: sel.arena, ship: sel.ship, difficulty: sel.diff, heatCfg: sel.diff === 'nightmare' && s.heatOn ? { ...(s.heatCfg || {}) } : undefined });
+        App.startRun({ mode: sel.mode, arena: sel.mode === 'gauntlet' ? ARENAS[0].id : sel.arena, ship: sel.ship, difficulty: sel.diff, heatCfg: sel.diff === 'nightmare' && s.heatOn ? { ...(s.heatCfg || {}) } : undefined });
       };
       click('[data-launch]', launch);
       setKeys((e) => { if (e.key === 'Escape') { Audio.play('back'); UI.title(); return true; } if (e.key === 'Enter') { launch(); return true; } });
@@ -632,7 +634,7 @@ export const UI = {
         ${topbar('LEADERBOARDS')}
         <div class="wide panel">
           <div class="flex">
-            <div class="tabs">${[['main', 'MAIN'], ['daily', 'DAILY'], ['endless', 'ENDLESS'], ['bossrush', 'BOSS RUSH']].map(([m, n]) => `<button class="tab ${st.mode === m ? 'active' : ''}" data-m="${m}">${n}</button>`).join('')}</div>
+            <div class="tabs">${[['main', 'MAIN'], ['daily', 'DAILY'], ['endless', 'ENDLESS'], ['bossrush', 'BOSS RUSH'], ['gauntlet', 'GAUNTLET']].map(([m, n]) => `<button class="tab ${st.mode === m ? 'active' : ''}" data-m="${m}">${n}</button>`).join('')}</div>
             <span class="sp"></span><span class="lb-status" id="lbs"></span>
           </div>
           <div class="flex mt">
@@ -969,7 +971,7 @@ export const UI = {
         <button class="btn" data-build>VIEW BUILD</button>
         <button class="btn" data-settings>SETTINGS</button>
         <button class="btn" data-fs>${isFullscreen() ? 'EXIT FULLSCREEN' : 'FULLSCREEN'} <span class="kbd">F</span></button>
-        ${run.mode === 'endless' ? '<button class="btn" data-savequit>SAVE &amp; QUIT</button>' : ''}
+        ${run.mode === 'endless' || run.mode === 'gauntlet' ? '<button class="btn" data-savequit>SAVE &amp; QUIT</button>' : ''}
         <button class="btn danger" data-quit>ABANDON RUN</button>
       </div>
       <div class="hint mt">Tip: ${escapeHtml(pick(TIPS))}</div>
@@ -996,7 +998,7 @@ export const UI = {
     const G = runGrade(r);
     set(`<div class="screen overlay" style="justify-content:flex-start">
       <h2 class="big-title" style="color:${titleColor};margin-top:10px">${reasonText}</h2>
-      <div class="muted">${r.mode === 'daily' ? 'DAILY CHALLENGE · ' : r.mode === 'endless' ? 'ENDLESS · ' : isRush ? 'BOSS RUSH · ' : ''}${arena.name} · ${DIFFICULTIES[r.difficulty].name}${r.heat ? ' HEAT ' + r.heat : ''} · <span style="color:${ship.color}">${ship.name}</span></div>
+      <div class="muted">${r.mode === 'daily' ? 'DAILY CHALLENGE · ' : r.mode === 'endless' ? 'ENDLESS · ' : isRush ? 'BOSS RUSH · ' : r.mode === 'gauntlet' ? `GAUNTLET · STAGE ${r.gStage + 1}/6 · ` : ''}${arena.name} · ${DIFFICULTIES[r.difficulty].name}${r.heat ? ' HEAT ' + r.heat : ''} · <span style="color:${ship.color}">${ship.name}</span></div>
       ${r.challenge ? (() => { const c = r.challenge; const diffS = r.score - c.score; const win = diffS > 0; return `<div class="ch-verdict ${win ? 'win' : 'lose'}">${win ? `YOU BEAT ${escapeHtml(c.name)} BY ${fmtNum(diffS)}!` : diffS === 0 ? `A PERFECT TIE WITH ${escapeHtml(c.name)}` : `${escapeHtml(c.name)} WINS BY ${fmtNum(-diffS)}`}</div>`; })() : ''}
       <div class="results">
         <div class="panel">

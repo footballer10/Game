@@ -134,8 +134,9 @@ const App = {
   run: null,
   lastOpts: null,
   startRun(opts) {
-    if (opts.mode === 'endless' && !opts.resume && Save.data.suspended && !confirm('Starting a new Endless run will discard your saved one. Continue?')) return;
-    if (opts.mode === 'endless') { Save.data.suspended = null; Save.save(); }
+    const saveable = opts.mode === 'endless' || opts.mode === 'gauntlet';
+    if (saveable && !opts.resume && Save.data.suspended && !confirm('Starting a new Endless or Gauntlet run will discard your saved run. Continue?')) return;
+    if (saveable) { Save.data.suspended = null; Save.save(); }
     Audio.resume();
     UI.clear();
     this.lastOpts = opts;
@@ -172,7 +173,7 @@ const App = {
   // Endless runs can be suspended and picked up later from the title screen
   saveQuit() {
     const r = this.run;
-    if (!r || r.mode !== 'endless') return;
+    if (!r || (r.mode !== 'endless' && r.mode !== 'gauntlet')) return;
     Save.data.suspended = r.snapshot();
     Save.save();
     UI.clear();
@@ -187,7 +188,7 @@ const App = {
   },
   suspendOnExit() {
     const r = this.run;
-    if (r && r.mode === 'endless' && !['ended', 'dying', 'victory'].includes(r.state)) { Save.data.suspended = r.snapshot(); Save.save(); }
+    if (r && (r.mode === 'endless' || r.mode === 'gauntlet') && !['ended', 'dying', 'victory'].includes(r.state)) { Save.data.suspended = r.snapshot(); Save.save(); }
   },
   abandon() {
     const r = this.run;
@@ -262,6 +263,13 @@ const App = {
         r.rushBest = !s.rush[r.difficulty] || r.time < s.rush[r.difficulty];
         if (r.rushBest) s.rush[r.difficulty] = r.time;
       }
+    }
+    if (r.mode === 'gauntlet') {
+      s.suspended = null;
+      const g = s.gauntlet || (s.gauntlet = {});
+      const prev = g[r.difficulty] || 0;
+      r.gStageReached = r.gStage + (r.won ? 1 : 0);
+      if (r.gStageReached > prev) g[r.difficulty] = r.gStageReached;
     }
     if (r.mode === 'endless') {
       s.suspended = null;

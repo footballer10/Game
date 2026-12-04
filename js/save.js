@@ -25,6 +25,7 @@ function defaults() {
     mastery: {},         // ship -> mastery XP
     loadout: {},         // ship -> { skin, ult }
     suspended: null,
+    gauntlet: {},        // difficulty -> furthest stage cleared (6 = completed)
     labOC: {},           // Lab overclock tiers past max
     paints: {},          // shard-bought paint jobs
      // a saved Endless run to resume

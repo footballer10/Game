@@ -183,7 +183,7 @@ export function drawHUD(run, ctx, cw, ch, dpr, fps) {
   let timerText = fmtTime(run.time);
   if (run.mode === 'bossrush') timerText = fmtTimeMs(run.time);
   txt(ctx, timerText, cx, pad + xpH + 14 * u, 28 * u, '#ffffff', 'center', 700, 'middle', MONO);
-  if (run.mode === 'main' || run.mode === 'daily') {
+  if (run.mode === 'main' || run.mode === 'daily' || run.mode === 'gauntlet') {
     const tw = 300 * u, tx = cx - tw / 2, ty = pad + xpH + 36 * u;
     ctx.fillStyle = 'rgba(255,255,255,0.1)'; ctx.fillRect(tx, ty, tw, 3 * u);
     ctx.fillStyle = run.time > 240 ? '#ff2b55' : run.arena.c1; ctx.fillRect(tx, ty, tw * clamp(run.time / 300, 0, 1), 3 * u);
@@ -196,6 +196,7 @@ export function drawHUD(run, ctx, cw, ch, dpr, fps) {
       const left = Math.max(0, 300 - run.time);
       txt(ctx, `CORE OVERLOAD IN ${left.toFixed(1)}s`, cx, ty + 18 * u, 12 * u, left < 15 && Math.floor(run.realTime * 4) % 2 ? '#ffffff' : '#ff2b55', 'center');
     }
+    if (run.mode === 'gauntlet' && !(run.time > 240 && !run.finalKilled)) txt(ctx, `STAGE ${run.gStage + 1}/6 · TOTAL ${fmtTime(run.gTime + run.time)}`, cx, ty + 18 * u, 11 * u, 'rgba(255,255,255,0.6)', 'center');
   } else if (run.mode === 'endless') {
     txt(ctx, `NEXT BOSS ${fmtTime(Math.max(0, run.endless.next - run.time))}`, cx, pad + xpH + 40 * u, 11 * u, 'rgba(255,255,255,0.6)', 'center');
   } else if (run.mode === 'bossrush') {

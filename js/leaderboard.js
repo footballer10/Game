@@ -17,6 +17,7 @@ export function boardKey(mode, arena, diff, date) {
   if (mode === 'daily') return `daily_${date}`;
   if (mode === 'endless') return `endless_${diff}`;
   if (mode === 'bossrush') return `bossrush_${diff}`;
+  if (mode === 'gauntlet') return `gauntlet_${diff}`;
   return `main_${arena}_${diff}`;
 }
 

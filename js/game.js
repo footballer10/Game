@@ -18,6 +18,8 @@ let EID = 1;
 // Ultimate pacing: no charging for ULT_LOCK seconds after use, then a full bar takes at least
 // ULT_MIN_FILL seconds (ULT_BURST lets an elite kill still give a satisfying chunk).
 export const SIG_BONUS = 1.5;
+// Gauntlet: your build carries over, so each later stage scales enemies up on top of the arena's own step
+const gHp = (g) => 1 + 0.3 * g + 0.25 * g * g, gDmg = (g) => 1 + 0.15 * g + 0.05 * g * g;
 const ULT_LOCK = 15, ULT_MIN_FILL = 25, ULT_BURST = 14;
 const BOSS_HP_FINAL_DIFF = (d) => d.bossHp || 1;
 
@@ -37,7 +39,10 @@ export class Run {
     this.opts = opts;
     this.hooks = hooks;
     this.mode = opts.mode;
-    this.arena = arenaById(opts.arena);
+    // Gauntlet: all arenas back to back, build carried over (gStage = current arena index)
+    this.gStage = opts.mode === 'gauntlet' ? Math.max(0, Math.min(ARENAS.length - 1, opts.gStage | 0)) : 0;
+    this.gTime = opts.mode === 'gauntlet' ? opts.gTime || 0 : 0;
+    this.arena = opts.mode === 'gauntlet' ? ARENAS[this.gStage] : arenaById(opts.arena);
     this.ship = shipById(opts.ship);
     {
       // mastery loadout: skin colour and (from mastery 5) the alternate ultimate
@@ -109,7 +114,8 @@ export class Run {
     const o = this.opts;
     return {
       v: 1, at: Date.now(),
-      opts: { mode: o.mode, arena: o.arena, ship: o.ship, difficulty: o.difficulty, heatCfg: { ...this.heatCfg }, seed: this.seed },
+      gStage: this.gStage, gTime: this.gTime,
+      opts: { mode: o.mode, arena: this.arena.id, gStage: this.gStage, gTime: this.gTime, ship: o.ship, difficulty: o.difficulty, heatCfg: { ...this.heatCfg }, seed: this.seed },
       time: this.time, realTime: this.realTime, score: this.score, kills: this.kills, maxCombo: this.maxCombo, maxComboMult: this.maxComboMult,
       coins: this.coins, eliteKills: this.eliteKills, bossKills: this.bossKills, evolutions: this.evolutions, epics: this.epics,
       dashCount: this.dashCount, ultCount: this.ultCount, fusions: this.fusions || 0, rerolls: this.rerolls,
@@ -161,7 +167,7 @@ export class Run {
   }
 
   buildTimeline() {
-    if (this.mode === 'main' || this.mode === 'daily') {
+    if (this.mode === 'main' || this.mode === 'daily' || this.mode === 'gauntlet') {
       return [
         { t: 90, boss: this.arena.minis[0] },
         { t: 180, boss: this.arena.minis[1] },
@@ -305,6 +311,7 @@ export class Run {
     let m = (1 + t / 60 * 0.55 + Math.pow(t / 60, 2) * 0.16 + ramp * 0.35 * late * late) * this.diff.hp;
     if (this.mode === 'endless' && t > 300) m *= 1 + Math.pow((t - 300) / 120, 1.5) * 0.5;
     m *= 1 + 0.2 * this.hx('hp');
+    if (this.mode === 'gauntlet') m *= gHp(this.gStage);
     if (this.mod === 'swarm') m *= 0.7;
     if (this.mod === 'giants') m *= 1.6;
     return m;
@@ -369,6 +376,7 @@ export class Run {
     hp *= 1 + 0.25 * this.hx('tyrant');
     if (this.mode === 'bossrush') hp *= 0.3 + this.rushIdx * 0.2;
     if (this.mod === 'glass') hp *= 1.3;
+    if (this.mode === 'gauntlet') hp *= gHp(this.gStage);
     const b = {
       id: EID++, type: 'boss', bossId: id, def: { ...def, score: final ? 25000 : 5000, xp: final ? 0 : 60 }, boss: true, final: !!final,
       x, y, vx: 0, vy: 0, kx: 0, ky: 0, r: ai.r, hp, maxHp: hp, color: def.color, heavy: true, hitT: {}, flash: 0, shield: 0,
@@ -597,7 +605,7 @@ export class Run {
     const tt = Math.min(this.time, 600);
     // the extra late-run damage only kicks in as the clock climbs (ramp is 1 on Normal)
     const late = Math.max(0, tt - 90) / 210;
-    const heatD = 1 + 0.2 * this.hx('dmg');
+    const heatD = (1 + 0.2 * this.hx('dmg')) * (this.mode === 'gauntlet' ? gDmg(this.gStage) : 1);
     const scale = this.diff.dmg * (1 + (this.arenaTier - 1) * 0.5) * (1 + tt / 400 + ((this.diff.ramp || 1) * this.arenaTier - 1) * 0.6 * late * late) * heatD;
     const d = Math.max(1, Math.round(dmg * scale * (this.hasRelic('r_glass') ? 1.25 : 1) - P.st.armor));
     P.hp -= d;
@@ -733,13 +741,17 @@ export class Run {
     this.clearBullets(b.x, b.y, 3000);
     Audio.play('bossdie');
     // rewards
-    if (!b.final || this.mode === 'endless' || this.mode === 'bossrush') {
+    if (!b.final || this.mode === 'endless' || this.mode === 'bossrush' || (this.mode === 'gauntlet' && this.gStage < ARENAS.length - 1)) {
       this.dropPickup('chest', b.x, b.y, { big: true });
       if (this.mod !== 'vampire') this.dropPickup('heal', b.x + rand(-40, 40), b.y + rand(-40, 40), { life: 40 });
       this.dropXp(b.x, b.y, b.xp * (1 + this.time / 240) * P.st.xp + 40, 12);
       if (Object.keys(RELICS).some((id) => !P.relics.includes(id))) { this.relicQueue = (this.relicQueue || 0) + 1; this.relicT = 1.6; }
     }
     for (let i = 0; i < (b.final ? 20 : 8); i++) this.dropPickup('coin', b.x + rand(-80, 80), b.y + rand(-80, 80));
+    if (b.final && this.mode === 'gauntlet') {
+      this.finalKilled = true;
+      if (this.gStage >= ARENAS.length - 1) this.victory(); else this.stageClear();
+    }
     if (b.final && (this.mode === 'main' || this.mode === 'daily')) {
       this.finalKilled = true;
       this.victory();
@@ -918,6 +930,42 @@ export class Run {
     Audio.play('bigboom');
     Audio.stopMusic();
   }
+  // Gauntlet: arena cleared, the swarm collapses and the next arena loads a few seconds later
+  stageClear() {
+    this.stageT = 5;
+    for (const e of this.enemies) if (!e.boss) { e.dead = true; this.fx.particles.burst(e.x, e.y, e.color || '#fff', 4, 200, 0.4, 2); }
+    this.enemyBullets.length = 0;
+    this.heal(this.player.st.maxHp * 0.4);
+    const nx = ARENAS[this.gStage + 1];
+    this.banners.push({ text: this.arena.name + ' CLEARED', sub: `STAGE ${this.gStage + 1}/${ARENAS.length} · NEXT: ${nx.name}`, color: '#ffe23d', t: 0, life: 3.5, big: true });
+    Audio.play('victory');
+  }
+  nextStage() {
+    const P = this.player;
+    // bank any XP left on the floor
+    let xp = 0;
+    for (const g of this.pickups) if (g.type === 'xp') xp += g.value || 0;
+    this.gTime += this.time;
+    this.gStage++;
+    this.arena = ARENAS[this.gStage];
+    this.W = this.arena.w; this.H = this.arena.h;
+    this.arenaTier = 1 + this.gStage * 0.06;
+    this.floor = null;
+    this.grid = new WarpGrid(this.W, this.H, 64);
+    this.enemies = []; this.bullets = []; this.enemyBullets = []; this.pickups = []; this.objs = []; this.crates = []; this.crateT = 14;
+    this.beams = []; this.lightnings = []; this.lasers = []; this.warnZones = []; this.warnLines = [];
+    this.bosses = []; this.boss = null; this.warning = 0; this.pendingBoss = null; this.finalKilled = false;
+    this.time = 0; this.dmgSnapT = 0; this.stageT = 0; this.swarmT = 0; this.darkT = 0;
+    this.timeline = this.buildTimeline();
+    this.hazards = new Hazards(this);
+    this.director = new Director(this);
+    P.x = this.W / 2; P.y = this.H / 2; P.vx = P.vy = 0; P.invuln = 2;
+    this.camX = P.x; this.camY = P.y;
+    if (xp) this.gainXp(xp);
+    for (const w of P.weapons) { w.t = 0.3; delete w.blades; delete w.d; delete w.pts; }
+    Audio.music(this.arena.music);
+    this.banners.push({ text: this.arena.name, sub: `GAUNTLET · STAGE ${this.gStage + 1}/${ARENAS.length}`, color: this.arena.c1, t: 0, life: 3, big: true });
+  }
   victory() {
     if (this.state === 'victory') return;
     this.state = 'victory';
@@ -958,7 +1006,7 @@ export class Run {
     shards = Math.round(shards);
     const summary = {
       mode: this.mode, arena: this.arena.id, ship: this.ship.id, difficulty: this.diff.id, mod: this.mod, heat: this.heat, heatCfg: { ...this.heatCfg }, won, reason: this.reason || (won ? 'victory' : 'destroyed'),
-      time: this.time, score, kills: this.kills, level: P.level, maxCombo: this.maxCombo, maxComboMult: this.maxComboMult, evolutions: this.evolutions,
+      time: this.time + this.gTime, gStage: this.gStage, score, kills: this.kills, level: P.level, maxCombo: this.maxCombo, maxComboMult: this.maxComboMult, evolutions: this.evolutions,
       weapons: P.weapons.length, weaponList: P.weapons.map((w) => ({ id: w.id, level: w.level, evo: w.evo, fused: w.fused, fusion: w.fusion, fname: w.fname })), passiveList: P.passives.map((p) => ({ ...p })), modList: Object.entries(P.mods).map(([id, n]) => ({ id, n })), relics: [...P.relics],
       bossesKilled: this.bossKills, flawlessBoss: this.flawlessBoss, fastFinal: this.fastFinal, hpFrac: P.hp / P.st.maxHp, epics: this.epics,
       shards, damage: Math.round(this.damageDealt), dmgBySrc: this.dmgBySrc, dmgBoss: this.dmgBoss, dmgTime: [...this.dmgTime, { t: Math.round(this.time), d: { ...this.dmgBySrc } }], ultName: this.ship.ult.name, eliteKills: this.eliteKills, breakdown: this.breakdown, seed: this.seed, daily: this.opts.daily || null,
@@ -984,9 +1032,9 @@ export class Run {
     const playing = this.state === 'play';
     if (playing) this.time += gdt;
     this.updatePlayer(gdt, playing);
-    if (playing) this.updateTimeline(gdt);
+    if (playing && !(this.stageT > 0)) this.updateTimeline(gdt);
     // cumulative damage snapshot every 10s for the results chart
-    if (playing && this.time >= this.dmgSnapT) { this.dmgTime.push({ t: Math.round(this.time), d: { ...this.dmgBySrc } }); this.dmgSnapT += 10; }
+    if (playing && this.time >= this.dmgSnapT) { this.dmgTime.push({ t: Math.round(this.time + this.gTime), d: { ...this.dmgBySrc } }); this.dmgSnapT += 10; }
     if (playing && this.mode === 'endless') {
       for (const [t] of ENDLESS_MARKS) if (this.time >= t && (this.markT || 0) < t) {
         const best = (Save.data.endless || {})[this.diff.id] || 0;
@@ -995,7 +1043,8 @@ export class Run {
       }
       this.markT = this.time;
     }
-    if (playing) this.director.update(gdt, this.time);
+    if (this.stageT > 0 && this.state === 'play' && !this.relicQueue && !this.levelQueue) { this.stageT -= dt; if (this.stageT <= 0) this.nextStage(); }
+    if (playing && !(this.stageT > 0)) this.director.update(gdt, this.time);
     if (playing) this.updateSurge(gdt);
     this.hazards.update(gdt);
     // world time scale for enemies
@@ -1048,7 +1097,7 @@ export class Run {
       const ev = this.timeline.shift();
       this.startBossWarning(ev.boss, ev.final);
     }
-    if ((this.mode === 'main' || this.mode === 'daily') && this.time >= 300 && !this.finalKilled && this.state === 'play') {
+    if ((this.mode === 'main' || this.mode === 'daily' || this.mode === 'gauntlet') && this.time >= 300 && !this.finalKilled && this.state === 'play') {
       this.overload();
     }
     if (this.mode === 'endless' && this.time >= this.endless.next) {

@@ -190,6 +190,8 @@ export const ACHIEVEMENTS = [
   { id: 'beat_void', name: 'Void Walker', desc: 'Beat the Void Nebula. Unlocks GRAVITON.', reward: 200, check: (s) => beat(s, 'void') },
   { id: 'beat_mainframe', name: 'System Override', desc: 'Beat The Mainframe.', reward: 300, check: (s) => beat(s, 'mainframe') },
   { id: 'beat_core', name: 'Core Breaker', desc: 'Beat THE CORE and destroy OMEGA.', reward: 500, check: (s) => beat(s, 'core') },
+  { id: 'gauntlet', name: 'Run the Gauntlet', desc: 'Clear all six arenas in one Gauntlet run.', reward: 1000, check: (s, r) => !!(r && r.mode === 'gauntlet' && r.won) },
+  { id: 'gauntlet_nm', name: 'Iron Gauntlet', desc: 'Complete the Gauntlet on Nightmare.', reward: 2500, check: (s, r) => !!(r && r.mode === 'gauntlet' && r.won && r.difficulty === 'nightmare') },
   { id: 'win_hard', name: 'Hardened', desc: 'Win a run on Hard.', reward: 200, check: (s) => Object.values(s.beaten).some((b) => b.hard) },
   { id: 'win_nightmare', name: 'Nightmare Fuel', desc: 'Win a run on Nightmare. Unlocks GLITCH.', reward: 500, check: (s) => Object.values(s.beaten).some((b) => b.nightmare) },
   { id: 'all_nightmare', name: 'Living Nightmare', desc: 'Beat every arena on Nightmare.', reward: 2000, check: (s) => ['grid', 'rift', 'cryo', 'void', 'mainframe'].every((a) => beat(s, a, 'nightmare')) },
