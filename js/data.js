@@ -142,7 +142,7 @@ export const APEX = {
   a_dmg: { name: 'Overcharge', color: '#ff3d5a', icon: 'power', desc: '+6% damage.', apply: (st, n) => { st.dmg *= 1 + 0.06 * n; } },
   a_rate: { name: 'Rapid Cycle', color: '#ffe23d', icon: 'overclock', desc: '+5% fire rate (+2% after rank 10).', apply: (st, n) => { st.fireRate *= 1 + taper(n, 0.05, 0.02); } },
   a_hull: { name: 'Hull Expansion', color: '#3dff9e', icon: 'plating', desc: '+15 max hull.', apply: (st, n) => { st.maxHp += 15 * n; } },
-  a_plate: { name: 'Reactive Plating', color: '#7fe0ff', icon: 'm_armor', desc: 'Take 4% less damage from every hit (stacks multiplicatively).', apply: (st, n) => { st.dmgTaken *= Math.pow(0.96, n); } },
+  a_plate: { name: 'Reactive Plating', color: '#7fe0ff', icon: 'm_armor', desc: 'Take 3% less damage from every hit (stacks multiplicatively).', apply: (st, n) => { st.dmgTaken *= Math.pow(0.97, n); } },
   a_area: { name: 'Field Amplifier', color: '#ff4bd8', icon: 'amp', desc: '+5% area (+1.5% after rank 10).', apply: (st, n) => { st.area *= 1 + taper(n, 0.05, 0.015); } },
   a_crit: { name: 'Precision Core', color: '#ff9a3d', icon: 'lens', desc: '+2% crit chance and +8% crit damage. Crit chance past 100% becomes crit damage.', apply: (st, n) => { st.crit += 0.02 * n; st.critDmg += 0.08 * n; } },
   a_speed: { name: 'Vector Thrust', color: '#3dfff2', icon: 'thrusters', desc: '+3% move speed (+1% after rank 10) and 4% faster dash recharge.', apply: (st, n) => { st.speed *= 1 + taper(n, 0.03, 0.01); st.dashCd *= Math.pow(0.96, n); } },
@@ -156,7 +156,7 @@ export const APEX = {
 // once all are active they rank up, so the pressure never stops climbing.
 export const MUTATIONS = {
   hardened: { name: 'HARDENED', color: '#7fe0ff', desc: 'Enemies and bosses have +30% health per rank.' },
-  brutal: { name: 'BRUTAL', color: '#ff3d5e', desc: 'Enemies hit 20% harder per rank.' },
+  brutal: { name: 'BRUTAL', color: '#ff3d5e', desc: 'Enemies hit 25% harder per rank.' },
   frenzied: { name: 'FRENZIED', color: '#22e4ff', desc: 'Enemies move 10% faster per rank.' },
   swarming: { name: 'SWARMING', color: '#ff4bd8', desc: 'Enemies arrive 20% faster per rank.' },
   shielded: { name: 'SHIELDED', color: '#3dfff2', desc: 'Enemies spawn with a shield worth 20% of their health per rank.' },

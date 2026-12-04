@@ -1,7 +1,7 @@
 // The Run: one play session of NEON ONSLAUGHT.
 import { TAU, clamp, lerp, rand, dist2, segDist2, angleTo, RNG, hashString, SpatialHash, pick } from './util.js';
 import { APEX, MUTATIONS, ENEMIES, ARENAS, arenaById, shipById, DIFFICULTIES, PASSIVES, BOSSES, LAB, SHIPS, ENDLESS_MARKS, MODULES, RELICS, SKINS, ALT_ULT, ALT_ULT_LEVEL, ultById, masteryLevel, masteryPrestige, prestigeShardBonus, skinOk, labLevel, heatScore, heatShards, HEAT_RULES, heatOf } from './data.js';
-import { WEAPONS, WEAPON_IDS, ULTS, buildOffers, THREAT_MAX, LB_MAX, LB_PER } from './weapons.js';
+import { WEAPONS, WEAPON_IDS, ULTS, buildOffers, THREAT_MAX, LB_MAX, LB_PER, lbBonus } from './weapons.js';
 import { FUSIONS } from './fusions.js';
 import { AI, initEnemy, Director } from './enemies.js';
 import { BOSS_AI, shardAI } from './bosses.js';
@@ -274,6 +274,8 @@ export class Run {
   xpFor(L) { return Math.round((6 + L * 5 + L * L * 0.75) * (L > 50 ? Math.pow(1.045, L - 50) : 1)); }
   hx(id) { return (this.heatCfg && this.heatCfg[id]) || 0; }
   mutRank(id) { return (this.mut && this.mut[id]) || 0; }
+  // Endless and Gauntlet enemies get a little tougher for every Apex rank taken, so they keep pace (about half of what you gain)
+  get apexPressure() { return this.mode === 'endless' || this.mode === 'gauntlet' ? 1 + 0.006 * (this.apexTotal || 0) / this.players.length : 1; }
   // Endless and Gauntlet: enemies keep evolving. New mutations first, then existing ones rank up.
   addMutation() {
     this.mut = this.mut || {};
@@ -412,6 +414,7 @@ export class Run {
     m *= 1 + 0.2 * this.threat;
     if (this.multi) m *= 1.5;
     m *= (1 + 0.3 * this.mutRank('hardened')) * (1 + 0.2 * this.mutRank('colossal'));
+    m *= this.apexPressure;
     if (this.mod === 'swarm') m *= 0.7;
     if (this.mod === 'giants') m *= 1.6;
     return m;
@@ -488,7 +491,7 @@ export class Run {
     if (this.mode === 'gauntlet') hp *= gHp(this.gStage);
     hp *= 1 + 0.12 * this.threat;
     if (this.multi) hp *= 1.6;
-    hp *= 1 + 0.3 * this.mutRank('hardened');
+    hp *= (1 + 0.3 * this.mutRank('hardened')) * this.apexPressure;
     const b = {
       id: EID++, type: 'boss', bossId: id, def: { ...def, score: final ? 25000 : 5000, xp: final ? 0 : 60 }, boss: true, final: !!final,
       x, y, vx: 0, vy: 0, kx: 0, ky: 0, r: ai.r, hp, maxHp: hp, color: def.color, heavy: true, hitT: {}, flash: 0, shield: 0,
@@ -722,7 +725,7 @@ export class Run {
     // Endless keeps getting meaner past 10:00 instead of flatlining
     const heatD = (1 + 0.2 * this.hx('dmg')) * (this.mode === 'gauntlet' ? gDmg(this.gStage) : 1) * (1 + 0.04 * this.threat) * (this.mode === 'endless' ? 1 + Math.max(0, this.time - 600) / 900 : 1);
     const scale = this.diff.dmg * (1 + (this.arenaTier - 1) * 0.5) * (1 + tt / 400 + ((this.diff.ramp || 1) * this.arenaTier - 1) * 0.6 * late * late) * heatD;
-    const d = Math.max(1, Math.round(dmg * scale * (this.hasRelic('r_glass') ? 1.25 : 1) * (P.st.dmgTaken || 1) * (1 + 0.2 * this.mutRank('brutal')) - P.st.armor));
+    const d = Math.max(1, Math.round(dmg * scale * (this.hasRelic('r_glass') ? 1.25 : 1) * (P.st.dmgTaken || 1) * (1 + 0.25 * this.mutRank('brutal')) - P.st.armor));
     P.hp -= d;
     this.thHits++;
     P.invuln = 0.75;
@@ -1123,7 +1126,10 @@ export class Run {
   }
   openChest(big) {
     const P = this.player;
-    const n = big ? 3 : (Math.random() < 0.15 * (1 + P.st.luck) ? 3 : 1);
+    const jackpot = Math.random() < 0.15 * (1 + P.st.luck);
+    // once a build is complete, caches give one upgrade (two for a jackpot or a boss cache) so levels stay the main source of growth
+    const finished = !buildOffers(this, 3, new RNG(1), PASSIVES, { ownedOnly: true }).some((o) => o.type === 'weapon' || o.type === 'passive' || o.type === 'evo');
+    const n = finished ? (big || jackpot ? 2 : 1) : (big || jackpot ? 3 : 1);
     const items = [], used = new Set();
     // each item in one chest is a different upgrade (evolutions first, then weapon/passive levels, then modules)
     const rank = (o) => (o.type === 'evo' ? 0 : o.type === 'mod' ? 2 : o.type === 'heal' || o.type === 'shards' ? 3 : 1);
@@ -1134,6 +1140,7 @@ export class Run {
       if (!pick1) break;
       used.add(pick1.type + ':' + pick1.id);
       const lvOf = () => pick1.type === 'mod' ? (P.mods[pick1.id] || 0) : pick1.type === 'apex' ? (P.apex[pick1.id] || 0) : pick1.type === 'limit' ? ((P.weapons.find((x) => x.id === pick1.id) || {}).lb || 0) : ((pick1.type === 'weapon' ? P.weapons : P.passives).find((x) => x.id === pick1.id) || { level: 0 }).level;
+      if (pick1.type === 'apex') pick1.levels = 1;
       pick1.from = lvOf();
       this.applyOffer(pick1);
       pick1.to = lvOf();
@@ -1380,7 +1387,7 @@ export class Run {
   }
   updateLb() {
     this.lbMul = {};
-    for (const w of this.player.weapons) if (w.lb) this.lbMul[w.fusion || w.id] = 1 + LB_PER * w.lb;
+    for (const w of this.player.weapons) if (w.lb) this.lbMul[w.fusion || w.id] = 1 + lbBonus(w.lb);
   }
   updateTimeline(dt) {
     if (this.warning > 0) {

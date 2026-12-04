@@ -1,6 +1,6 @@
 // DOM-based menus and overlays.
 import { ARENAS, SHIPS, DIFFICULTIES, DIFF_ORDER, PASSIVES, ENEMIES, BOSSES, LAB, labCost, ACHIEVEMENTS, MODIFIERS, TIPS, shipById, arenaById, ENDLESS_MARKS, MODULES, RELICS, APEX, MUTATIONS, HEAT_RULES, HEAT_MAX, heatOf, heatKey, heatScore, heatShards, SKINS, ALT_ULT, ALT_ULT_LEVEL, ultById, masteryLevel, masteryNeed, MASTERY_MAX, masteryPrestige, prestigeTitle, prestigeShardBonus, PRESTIGE_XP, skinOk, LAB_OC, OC_MAX, ocCost } from './data.js';
-import { WEAPONS, WEAPON_IDS, LB_MAX, LB_PER } from './weapons.js';
+import { WEAPONS, WEAPON_IDS, LB_MAX, LB_PER, lbBonus } from './weapons.js';
 import { FUSIONS } from './fusions.js';
 import { Save } from './save.js';
 import { Audio } from './audio.js';
@@ -994,7 +994,7 @@ export const UI = {
       const w = P.weapons.find((x) => x.id === o.id), cur = (w && w.lb) || 0;
       color = '#ff2b55'; img = wIcon(o.id, true);
       name = w && w.fusion ? FUSIONS[w.fusion].name : w && w.evo ? WEAPONS[o.id].evo.name : WEAPONS[o.id].name.toUpperCase();
-      type = 'LIMIT BREAK'; desc = `Push this weapon past its max: +${Math.round(LB_PER * 100)}% damage per rank (now +${Math.round(LB_PER * 100 * cur)}%).`;
+      type = 'LIMIT BREAK'; desc = `Push this weapon past its max: +${cur < LB_MAX ? Math.round(LB_PER * 100) : 6}% damage this rank (now +${Math.round(lbBonus(cur) * 100)}%). +15% per rank up to 5, then +6% per rank with no cap.`;
       lvl = `LB ${cur} → ${cur + 1}`;
       pips = cur < LB_MAX ? Array.from({ length: LB_MAX }, (_, k) => `<i class="${k < cur ? 'on' : k === cur ? 'new' : ''}"></i>`).join('') : '';
     } else if (o.type === 'apex') {
@@ -1018,7 +1018,7 @@ export const UI = {
   },
   weaponTip(run, w) {
     const W = WEAPONS[w.id];
-    const lbT = w.lb ? ` · LIMIT BREAK ${w.lb} (+${Math.round(w.lb * LB_PER * 100)}%)` : '';
+    const lbT = w.lb ? ` · LIMIT BREAK ${w.lb} (+${Math.round(lbBonus(w.lb) * 100)}%)` : '';
     if (w.fusion) { const F = FUSIONS[w.fusion]; return [F.name + ' · FUSION' + lbT + (run.sigFusion === w.fusion ? ' · SIGNATURE +50%' : ''), 'Fused from ' + WEAPONS[F.a].evo.name + ' + ' + WEAPONS[F.b].evo.name, F.desc, `Damage dealt this run: ${Math.round((run.dmgBySrc || {})[w.fusion] || 0).toLocaleString()}`].join('\n'); }
     const head = (w.evo ? W.evo.name : W.name.toUpperCase()) + ` · LV ${w.level}/5` + lbT + (run.sigWeapon === w.id ? ' · SIGNATURE +50%' : '');
     let rows = [];

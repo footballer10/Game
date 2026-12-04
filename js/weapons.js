@@ -688,6 +688,8 @@ function spawnTurret(run, x, y) {
 export const fusionName = (a, b) => { const f = fusionOf(a, b); return f ? FUSIONS[f].name : ''; };
 // endgame: Threat tops out at 20; Limit Break pushes a finished weapon up to 5 ranks past max (+15% damage each)
 export const THREAT_MAX = 20, LB_MAX = 5, LB_PER = 0.15;
+// Limit Break: +15% per rank for the first 5 ranks, then +6% per rank with no cap
+export const lbBonus = (lb) => LB_PER * Math.min(lb, LB_MAX) + 0.06 * Math.max(0, lb - LB_MAX);
 
 export function buildOffers(run, count, rng, PASSIVES, opts = {}) {
   const P = run.player, st = P.st;
