@@ -128,20 +128,44 @@ function missionList(fresh = [], compact = false) {
   }).join('')}<div class="mbonus ${M.bonus ? 'done' : ''}">${M.bonus ? ico('check') + ' All missions done. Bonus collected!' : `Finish all 3 for a bonus ${SH}${ALL_BONUS} (${done}/3)`}</div></div>`;
 }
 
+const fmtBig = (n) => n >= 1e9 ? (n / 1e9).toFixed(1) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'K' : String(Math.round(n));
 function dmgBreakdown(r) {
-  const src = r.dmgBySrc || {};
+  const src = r.dmgBySrc || {}, boss = r.dmgBoss || {};
   const total = Object.values(src).reduce((a, b) => a + b, 0);
   if (total < 1) return '';
+  const bossTotal = Object.values(boss).reduce((a, b) => a + b, 0);
   const rows = Object.entries(src).filter(([, v]) => v / total >= 0.005).sort((a, b) => b[1] - a[1]);
   const evo = Object.fromEntries((r.weaponList || []).map((w) => [w.id, w.evo]));
-  return `<h3 class="mt">DAMAGE BY SOURCE</h3><div class="dmg">${rows.map(([k, v]) => {
+  const meta = (k) => {
     const W = WEAPONS[k];
-    const name = W ? (evo[k] ? W.evo.name : W.name) : k === 'ult' ? 'Ultimate: ' + (r.ultName || '') : k === 'ram' ? 'Hull Ram' : k === 'meteor' ? 'Meteor Shower' : k === 'volatile' ? 'Volatile blasts' : 'Passives & other';
+    const name = W ? (evo[k] ? W.evo.name : W.name) : k === 'ult' ? 'Ultimate: ' + (r.ultName || '') : k === 'ram' ? 'Hull Ram' : k === 'meteor' ? 'Meteor Shower' : k === 'volatile' ? 'Volatile blasts' : k === 'fusion' ? 'Fusion' : 'Passives & other';
     const col = W ? (evo[k] ? '#ffe23d' : W.color) : k === 'ult' ? '#ffe23d' : k === 'ram' ? '#3dff9e' : k === 'meteor' ? '#ff9a3d' : k === 'volatile' ? '#ff7b1c' : '#9aa6c0';
     const icon = W ? `<img src="${wIcon(k, evo[k])}">` : `<span class="di">${ico(k === 'ult' ? 'bolt' : k === 'ram' ? 'ram' : 'dot')}</span>`;
-    const pct = v / total * 100;
-    return `<div class="dr" style="--dc:${col}">${icon}<span class="dn">${escapeHtml(name)}</span><div class="dbar"><i style="width:${pct.toFixed(1)}%"></i></div><b>${pct.toFixed(0)}%</b></div>`;
-  }).join('')}</div>`;
+    return { name, col, icon };
+  };
+  const top = rows[0][1];
+  const list = rows.map(([k, v]) => {
+    const { name, col, icon } = meta(k);
+    const b = boss[k] || 0, o = v - b;
+    return `<div class="dr" style="--dc:${col}" title="${escapeHtml(name)}: ${fmtBig(o)} to enemies, ${fmtBig(b)} to bosses">${icon}<span class="dn">${escapeHtml(name)}</span><div class="dbar"><i style="width:${(o / top * 100).toFixed(1)}%"></i><i class="bs" style="width:${(b / top * 100).toFixed(1)}%"></i></div><b>${(v / total * 100).toFixed(0)}%</b><b class="dbs">${fmtBig(b)}</b></div>`;
+  }).join('');
+  // damage dealt per 10s window, top 5 sources
+  const T = (r.dmgTime || []).filter((p, i, a) => i === 0 || p.t > a[i - 1].t);
+  let chart = '';
+  if (T.length >= 3) {
+    const keys = rows.slice(0, 5).map(([k]) => k);
+    const series = keys.map((k) => T.slice(1).map((p, i) => Math.max(0, (p.d[k] || 0) - (T[i].d[k] || 0)) / Math.max(1, p.t - T[i].t)));
+    const tMax = T[T.length - 1].t || 1, yMax = Math.max(1, ...series.flat());
+    const W = 600, H = 170, X = (t) => 34 + (W - 44) * t / tMax, Y = (v) => H - 22 - (H - 34) * v / yMax;
+    const ticks = [];
+    const step = tMax > 900 ? 300 : tMax > 300 ? 120 : 60;
+    for (let t = 0; t <= tMax; t += step) ticks.push(`<line x1="${X(t)}" x2="${X(t)}" y1="10" y2="${H - 22}" class="gl"/><text x="${X(t)}" y="${H - 6}" text-anchor="middle">${fmtTime(t)}</text>`);
+    const lines = series.map((sr, j) => `<polyline fill="none" stroke="${meta(keys[j]).col}" stroke-width="2.2" stroke-linejoin="round" points="${sr.map((v, i) => `${X(T[i + 1].t).toFixed(1)},${Y(v).toFixed(1)}`).join(' ')}"/>`).join('');
+    chart = `<div class="dchart"><div class="dch">DAMAGE PER SECOND OVER THE RUN <span>peak ${fmtBig(yMax)}/s</span></div><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${ticks.join('')}${lines}</svg><div class="dleg">${keys.map((k) => `<span style="--dc:${meta(k).col}"><i></i>${escapeHtml(meta(k).name)}</span>`).join('')}</div></div>`;
+  }
+  return `<h3 class="mt">DAMAGE BY SOURCE</h3>
+    <div class="dsum"><span>Total <b>${fmtBig(total)}</b></span><span><i class="sw o"></i>To enemies <b>${fmtBig(total - bossTotal)}</b></span><span><i class="sw b"></i>To bosses <b>${fmtBig(bossTotal)}</b> (${(bossTotal / total * 100).toFixed(0)}%)</span></div>
+    <div class="dmg"><div class="dr dhd"><span></span><span>SOURCE</span><span>ENEMIES · BOSSES</span><span>SHARE</span><span>BOSS</span></div>${list}</div>${chart}`;
 }
 
 // ---------- run grade ----------

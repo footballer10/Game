@@ -71,7 +71,7 @@ export class Run {
     // each arena further along the campaign is a step tougher (Neon Grid is the baseline)
     this.arenaTier = this.mode === 'bossrush' ? 1 : 1 + Math.max(0, ARENAS.findIndex((a) => a.id === this.arena.id)) * 0.06;
     this.damageDealt = 0;
-    this.dmgBySrc = {}; this.src = 'other';
+    this.dmgBySrc = {}; this.dmgBoss = {}; this.dmgTime = []; this.dmgSnapT = 0; this.src = 'other';
     this.surge = null; // { kind, t, max, name, color }
     this.discovered = new Set();
     this.timeline = this.buildTimeline();
@@ -418,6 +418,7 @@ export class Run {
     e.flash = 0.08;
     this.damageDealt += amt;
     this.dmgBySrc[this.src] = (this.dmgBySrc[this.src] || 0) + amt;
+    if (e.boss) this.dmgBoss[this.src] = (this.dmgBoss[this.src] || 0) + amt;
     if (o.burn) { e.burn = Math.max(e.burn, o.burn); e.burnT = 2.5; e.burnSrc = this.src; if (o.plasma) e.plasma = true; }
     if (o.stun) e.stun = Math.max(e.stun, o.stun);
     if (o.knock && !e.boss) {
@@ -796,7 +797,7 @@ export class Run {
       time: this.time, score, kills: this.kills, level: P.level, maxCombo: this.maxCombo, maxComboMult: this.maxComboMult, evolutions: this.evolutions,
       weapons: P.weapons.length, weaponList: P.weapons.map((w) => ({ id: w.id, level: w.level, evo: w.evo })), passiveList: P.passives.map((p) => ({ ...p })), modList: Object.entries(P.mods).map(([id, n]) => ({ id, n })),
       bossesKilled: this.bossKills, flawlessBoss: this.flawlessBoss, fastFinal: this.fastFinal, hpFrac: P.hp / P.st.maxHp, epics: this.epics,
-      shards, damage: Math.round(this.damageDealt), dmgBySrc: this.dmgBySrc, ultName: this.ship.ult.name, eliteKills: this.eliteKills, breakdown: this.breakdown, seed: this.seed, daily: this.opts.daily || null,
+      shards, damage: Math.round(this.damageDealt), dmgBySrc: this.dmgBySrc, dmgBoss: this.dmgBoss, dmgTime: [...this.dmgTime, { t: Math.round(this.time), d: { ...this.dmgBySrc } }], ultName: this.ship.ult.name, eliteKills: this.eliteKills, breakdown: this.breakdown, seed: this.seed, daily: this.opts.daily || null,
       discovered: [...this.discovered], challenge: this.opts.challenge || null, dashes: this.dashCount, ults: this.ultCount,
     };
     this.hooks.onEnd && this.hooks.onEnd(summary);
@@ -820,6 +821,8 @@ export class Run {
     if (playing) this.time += gdt;
     this.updatePlayer(gdt, playing);
     if (playing) this.updateTimeline(gdt);
+    // cumulative damage snapshot every 10s for the results chart
+    if (playing && this.time >= this.dmgSnapT) { this.dmgTime.push({ t: Math.round(this.time), d: { ...this.dmgBySrc } }); this.dmgSnapT += 10; }
     if (playing && this.mode === 'endless') {
       for (const [t] of ENDLESS_MARKS) if (this.time >= t && (this.markT || 0) < t) {
         const best = (Save.data.endless || {})[this.diff.id] || 0;

@@ -556,3 +556,21 @@ b, strong { font-weight: 700; }
 .mk .pips em.on { background: var(--dc); border-color: var(--dc); color: #05060b; font-weight: 700; }
 .build .it.mod { border-style: dashed; }
 .kv em.sig { display:block; font-style:normal; font-size:12px !important; font-weight:600; letter-spacing:.1em; color:var(--gold); margin:2px 0; }
+.dr { grid-template-columns: 22px 150px 1fr 40px 52px; }
+.dr.dhd { font-family: var(--mono); font-size: 10px; letter-spacing: .1em; color: var(--muted, #8a93b8); }
+.dr.dhd span:nth-child(n+4) { text-align: right; }
+.dr .dbar { display: flex; height: 8px; }
+.dr .dbar i.bs { background: repeating-linear-gradient(135deg, var(--dc) 0 3px, rgba(255,255,255,.85) 3px 5px); }
+.dr b.dbs { color: #ff8aa0; }
+.dsum { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--muted, #8a93b8); margin: 4px 0 10px; }
+.dsum b { color: #fff; font-family: var(--mono); }
+.dsum .sw { display: inline-block; width: 14px; height: 8px; margin-right: 6px; vertical-align: 1px; background: #9aa6c0; }
+.dsum .sw.b { background: repeating-linear-gradient(135deg, #9aa6c0 0 3px, #fff 3px 5px); }
+.dchart { margin-top: 14px; border: 1px solid rgba(255,255,255,.08); padding: 10px 12px; }
+.dchart .dch { font-family: var(--mono); font-size: 11px; letter-spacing: .1em; color: var(--muted, #8a93b8); display: flex; justify-content: space-between; }
+.dchart svg { width: 100%; height: auto; display: block; }
+.dchart svg text { fill: #8a93b8; font-size: 12px; font-family: var(--mono); }
+.dchart svg .gl { stroke: rgba(255,255,255,.07); }
+.dleg { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; }
+.dleg span { color: var(--dc); font-weight: 600; }
+.dleg i { display: inline-block; width: 12px; height: 3px; background: var(--dc); margin-right: 6px; vertical-align: 3px; }
