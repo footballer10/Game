@@ -1,9 +1,9 @@
 // Static game content definitions.
 
 export const DIFFICULTIES = {
-  normal: { id: 'normal', name: 'NORMAL', color: '#00f0ff', hp: 1, spawn: 1, dmg: 1, bullet: 1, elite: 1, score: 1, shards: 1, regen: 0.5, desc: 'The standard experience. Your hull slowly repairs itself.' },
-  hard: { id: 'hard', name: 'HARD', color: '#ffae00', hp: 1.6, spawn: 1.22, dmg: 1.25, bullet: 1.18, elite: 1.6, score: 1.75, shards: 1.6, regen: 0.25, desc: '+60% enemy HP, denser waves, faster bullets. ×1.75 score.' },
-  nightmare: { id: 'nightmare', name: 'NIGHTMARE', color: '#ff2b55', hp: 2.4, spawn: 1.42, dmg: 1.5, bullet: 1.32, elite: 2.6, score: 3, shards: 2.4, regen: 0, desc: '+140% HP, elite-heavy swarms, bosses gain new attacks. ×3 score.' },
+  normal: { id: 'normal', name: 'NORMAL', color: '#00f0ff', hp: 1, spawn: 1, dmg: 1, bullet: 1, elite: 1, score: 1, shards: 1, regen: 0.5, xp: 1, ramp: 1, bossHp: 1, bossCap: 1, desc: 'The standard experience. Your hull slowly repairs itself.' },
+  hard: { id: 'hard', name: 'HARD', color: '#ffae00', hp: 1.6, spawn: 1.3, dmg: 1.3, bullet: 1.18, elite: 1.6, score: 1.75, shards: 1.6, regen: 0.25, xp: 0.88, ramp: 1.2, bossHp: 1.6, bossCap: 0.8, desc: '+60% enemy HP, denser waves, faster bullets. Enemies toughen faster as the clock runs. ×1.75 score.' },
+  nightmare: { id: 'nightmare', name: 'NIGHTMARE', color: '#ff2b55', hp: 2.4, spawn: 1.5, dmg: 1.5, bullet: 1.32, elite: 2.6, score: 3, shards: 2.4, regen: 0, xp: 0.75, ramp: 1.45, bossHp: 2.4, bossCap: 0.6, desc: '+140% HP, elite-heavy swarms, steep late-run scaling, a much tougher final boss. Less XP. ×3 score.' },
 };
 export const DIFF_ORDER = ['normal', 'hard', 'nightmare'];
 // Endless milestones (seconds) and the shards each one pays the first time on each difficulty.

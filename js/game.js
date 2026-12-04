@@ -18,7 +18,7 @@ let EID = 1;
 // ULT_MIN_FILL seconds (ULT_BURST lets an elite kill still give a satisfying chunk).
 export const SIG_BONUS = 1.5;
 const ULT_LOCK = 15, ULT_MIN_FILL = 25, ULT_BURST = 14;
-const BOSS_HP_FINAL_DIFF = (d) => 1 + (d.hp - 1) * 0.5;
+const BOSS_HP_FINAL_DIFF = (d) => d.bossHp || 1;
 
 // Elite affixes: each elite gets one, and it changes how you should fight it.
 export const AFFIXES = {
@@ -68,6 +68,8 @@ export class Run {
     this.rerolls = (Save.data.lab.reroll || 0) + 1;
     this.camX = this.W / 2; this.camY = this.H / 2;
     this.hpScale = 1;
+    // each arena further along the campaign is a step tougher (Neon Grid is the baseline)
+    this.arenaTier = this.mode === 'bossrush' ? 1 : 1 + Math.max(0, ARENAS.findIndex((a) => a.id === this.arena.id)) * 0.06;
     this.damageDealt = 0;
     this.dmgBySrc = {}; this.src = 'other';
     this.surge = null; // { kind, t, max, name, color }
@@ -186,7 +188,9 @@ export class Run {
   // ---------------- Spawning ----------------
   get hpScaleNow() {
     const t = this.time;
-    let m = (1 + t / 60 * 0.55 + Math.pow(t / 60, 2) * 0.16) * this.diff.hp;
+    // later arenas and harder difficulties ramp enemy toughness faster over time
+    const ramp = (this.diff.ramp || 1) * this.arenaTier - 1, late = Math.max(0, t - 90) / 60;
+    let m = (1 + t / 60 * 0.55 + Math.pow(t / 60, 2) * 0.16 + ramp * 0.35 * late * late) * this.diff.hp;
     if (this.mode === 'endless' && t > 300) m *= 1 + Math.pow((t - 300) / 120, 1.5) * 0.5;
     if (this.mod === 'swarm') m *= 0.7;
     if (this.mod === 'giants') m *= 1.6;
@@ -245,7 +249,8 @@ export class Run {
       x = clamp(P.x + Math.cos(a) * 480, 120, this.W - 120); y = clamp(P.y + Math.sin(a) * 480, 120, this.H - 120);
       if (dist2(x, y, P.x, P.y) > 380 * 380) break;
     }
-    let hp = def.hp * BOSS_HP_FINAL_DIFF(this.diff);
+    // mini-bosses keep a gentler difficulty multiplier; the final boss gets the full one
+    let hp = def.hp * (def.final ? BOSS_HP_FINAL_DIFF(this.diff) : 1 + (BOSS_HP_FINAL_DIFF(this.diff) - 1) * 0.5);
     if (!def.final && this.mode !== 'bossrush') hp *= (0.75 + this.time / 220);
     if (this.mode === 'endless') hp *= 1 + this.endless.idx * 0.45;
     if (this.mode === 'bossrush') hp *= 0.3 + this.rushIdx * 0.2;
@@ -400,7 +405,7 @@ export class Run {
     let amt = amount * (crit ? st.critDmg : 1) * (e.dazed ? 1.5 : 1) * (this.src === this.sigWeapon ? SIG_BONUS : 1);
     if (e.boss) {
       // leaky-bucket damage cap so huge builds cannot delete bosses instantly
-      const cap = e.maxHp * (e.bossId === 'omega' ? 0.032 : e.final ? 0.04 : 0.07);
+      const cap = e.maxHp * (e.bossId === 'omega' ? 0.032 : e.final ? 0.04 : 0.07) * (e.final ? this.diff.bossCap || 1 : 1);
       if (e.bucket > cap * 1.5) { amt *= 0.25; e.resist = 0.15; }
       e.bucket = (e.bucket || 0) + amt;
     }
@@ -467,7 +472,10 @@ export class Run {
     if (this.state !== 'play') return;
     if (P.invuln > 0 || P.dashing > 0) return;
     if (P.buffs.aegis > 0) return;
-    const scale = this.diff.dmg * (1 + Math.min(this.time, 600) / 400);
+    const tt = Math.min(this.time, 600);
+    // the extra late-run damage only kicks in as the clock climbs (ramp is 1 on Normal)
+    const late = Math.max(0, tt - 90) / 210;
+    const scale = this.diff.dmg * (1 + (this.arenaTier - 1) * 0.5) * (1 + tt / 400 + ((this.diff.ramp || 1) * this.arenaTier - 1) * 0.6 * late * late);
     const d = Math.max(1, Math.round(dmg * scale - P.st.armor));
     P.hp -= d;
     P.invuln = 0.75;
@@ -544,7 +552,7 @@ export class Run {
       }
     }
     // XP drop
-    const xpv = e.xp * (1 + this.time / 240) * P.st.xp * (this.surge && this.surge.kind === 'xp' ? 2 : 1);
+    const xpv = e.xp * (1 + this.time / 240) * P.st.xp * (this.diff.xp || 1) * (this.surge && this.surge.kind === 'xp' ? 2 : 1);
     if (xpv > 0) this.dropXp(e.x, e.y, xpv);
     // random drops
     const luck = 1 + P.st.luck;
@@ -996,7 +1004,7 @@ export class Run {
       if (e.dead) continue;
       if (e.flash > 0) e.flash -= gdt;
       if (e.invulnT > 0) e.invulnT -= gdt;
-      if (e.boss) { if (e.bucket) e.bucket = Math.max(0, e.bucket - e.maxHp * (e.final ? 0.04 : 0.07) * gdt); if (e.resist > 0) e.resist -= gdt; }
+      if (e.boss) { if (e.bucket) e.bucket = Math.max(0, e.bucket - e.maxHp * (e.final ? 0.04 : 0.07) * (e.final ? this.diff.bossCap || 1 : 1) * gdt); if (e.resist > 0) e.resist -= gdt; }
       if (e.spawnT > 0) { e.spawnT -= gdt; if (!e.boss) { this.hash.insert(e); } continue; }
       // burn
       if (e.burnT > 0) {
