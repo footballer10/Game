@@ -255,7 +255,7 @@ export const masteryPrestige = (xp) => Math.max(0, Math.floor((xp - masteryNeed(
 export const prestigeShardBonus = (p) => Math.min(0.3, 0.02 * p);
 export const PRESTIGE_TITLES = [[1, 'Veteran'], [3, 'Ace'], [5, 'Elite'], [10, 'Legend'], [20, 'Mythic']];
 export const prestigeTitle = (p) => { let t = ''; for (const [n, name] of PRESTIGE_TITLES) if (p >= n) t = name; return t; };
-export const skinOk = (k, ml, paints) => k.cost ? !!(paints && paints[k.id]) : k.lvl <= ml;
+export const skinOk = (k, ml, paints, heatMax = 0) => k.cost ? !!(paints && paints[k.id]) : k.heat ? heatMax >= k.heat : k.lvl <= ml;
 export const SKINS = [
   { id: 'default', name: 'Factory', lvl: 1 },
   { id: 'ember', name: 'Ember', lvl: 2, color: '#ff6a3d' },
@@ -267,6 +267,10 @@ export const SKINS = [
   { id: 'chrome', name: 'Chrome', lvl: 0, cost: 3000, color: '#cfd8e6' },
   { id: 'abyss', name: 'Abyss', lvl: 0, cost: 5000, color: '#6a4dff' },
   { id: 'solar', name: 'Solar', lvl: 0, cost: 8000, color: '#ffae00' },
+  // earned by clearing a run at high Heat
+  { id: 'inferno', name: 'Inferno', lvl: 0, heat: 6, color: '#ff4a1c' },
+  { id: 'eclipse', name: 'Eclipse', lvl: 0, heat: 12, color: '#ff3bd4' },
+  { id: 'supernova', name: 'Supernova', lvl: 0, heat: 18, color: '#7dfff0' },
 ];
 export const ALT_ULT_LEVEL = 5;
 // second ultimate per ship, borrowed from another ship's kit
@@ -275,17 +279,26 @@ export const ultById = (id) => { for (const s of SHIPS) if (s.ult.id === id) ret
 export const masteryXpFor = (r) => Math.round((r.kills / 10 + r.bossesKilled * 40 + (r.won ? 150 : 0) + r.time / 6) * ({ normal: 1, hard: 1.5, nightmare: 2 }[r.difficulty] || 1));
 
 // Heat: stackable extra rules on Nightmare, unlocked one level at a time by winning on the level below.
-export const HEAT = [
-  'Enemies have 15% more HP.',
-  'Enemy bullets fly 15% faster.',
-  'Medkits restore 20% hull instead of 35%.',
-  'Elite enemies appear twice as often.',
-  'Enemies hit 20% harder.',
-  'Bosses have 25% more HP.',
-  'No rerolls.',
-  'Enemies spawn 20% faster.',
-  'Your dash recharges 30% slower.',
-  'Enemies move 15% faster.',
+// Heat: pick-your-own extra rules on Nightmare. Each rank costs Heat points; your Heat is the total.
+export const HEAT_RULES = [
+  { id: 'hp', name: 'Hardened Hulls', color: '#ff5a5a', pts: [1, 1, 1], desc: (r) => `Enemies have +${20 * r}% HP.` },
+  { id: 'dmg', name: 'Brutality', color: '#ff2b55', pts: [1, 1], desc: (r) => `Enemies hit ${20 * r}% harder.` },
+  { id: 'bullets', name: 'Hypervelocity', color: '#ff8a3d', pts: [1, 1], desc: (r) => `Enemy bullets fly ${15 * r}% faster.` },
+  { id: 'horde', name: 'Horde', color: '#ff3df2', pts: [1, 1], desc: (r) => `Enemies spawn ${20 * r}% faster.` },
+  { id: 'elites', name: 'Elite Tide', color: '#ffe23d', pts: [1, 1], desc: (r) => `Elites appear ${r + 1}x as often.` },
+  { id: 'tyrant', name: 'Tyrants', color: '#c03dff', pts: [1, 1], desc: (r) => `Bosses have +${25 * r}% HP.` },
+  { id: 'scarcity', name: 'Scarcity', color: '#3dff9e', pts: [1, 1], desc: (r) => r === 1 ? 'Medkits restore 20% hull instead of 35%.' : 'Medkits restore only 8% hull.' },
+  { id: 'fragile', name: 'Fragile Hull', color: '#3dc8ff', pts: [1, 1], desc: (r) => `Your max hull is ${15 * r}% lower.` },
+  { id: 'swift', name: 'Swift Foes', color: '#ff6a3d', pts: [2], desc: () => 'Enemies move 12% faster.' },
+  { id: 'starved', name: 'Data Starved', color: '#7f9bff', pts: [2], desc: () => 'You gain 15% less XP.' },
+  { id: 'sluggish', name: 'Sluggish Thrusters', color: '#9aa6c0', pts: [1], desc: () => 'Your dash recharges 30% slower.' },
+  { id: 'fate', name: 'Fixed Fate', color: '#ffae00', pts: [1], desc: () => 'No rerolls.' },
 ];
+export const HEAT_MAX = HEAT_RULES.reduce((a, r) => a + r.pts.reduce((x, y) => x + y, 0), 0);
+export const heatOf = (cfg) => HEAT_RULES.reduce((a, r) => a + r.pts.slice(0, Math.min(r.pts.length, (cfg || {})[r.id] || 0)).reduce((x, y) => x + y, 0), 0);
+// heat-only paint jobs (clear a run at this Heat anywhere)
+export const heatKey = (mode, arena) => (mode === 'main' ? 'main:' + arena : mode);
+export const HEAT_SKINS = [[6, 'inferno'], [12, 'eclipse'], [18, 'supernova']];
+
 export const heatScore = (h) => 1 + 0.15 * h;
 export const heatShards = (h) => 1 + 0.1 * h;

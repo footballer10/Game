@@ -637,3 +637,25 @@ b, strong { font-weight: 700; }
 .lab .tiers i.ocp.on, .lab.max .tiers i.ocp.on { background: #ff3bd4; }
 .lab .occ { color: #ff3bd4; }
 .btn.ocb { border-color: #ff3bd4; color: #ff9bf0; }
+/* Heat rules */
+.heat-sum { display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; padding: 8px 10px; background: rgba(255,123,28,.07); border: 1px solid rgba(255,123,28,.45); color: var(--ink, #e6ebff); cursor: pointer; font: inherit; }
+.heat-sum:hover { background: rgba(255,123,28,.14); }
+.heat-sum .hv { font: 800 26px var(--mono); color: #ff7b1c; min-width: 34px; text-align: center; }
+.heat-sum span { display: flex; flex-direction: column; font-size: 13px; gap: 2px; }
+.heat-sum span b { color: #ffb27a; }
+.heat-sum i { font-style: normal; color: var(--muted, #9ab); font-size: 12px; }
+.heat-head { width: 100%; display: flex; gap: 22px; align-items: center; margin-bottom: 16px; }
+.heat-big { font: 800 64px var(--mono); color: #ff7b1c; line-height: 1; text-shadow: 0 0 24px rgba(255,123,28,.5); }
+.heat-big small { font-size: 18px; color: var(--muted, #9ab); margin-left: 4px; }
+.heat-head .hint { max-width: 760px; margin-top: 4px; }
+.heat-head .btn { margin-left: auto; }
+.heat-grid { width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 10px; }
+.hrule { text-align: left; padding: 12px 14px; background: var(--panel, #0e0f2a); border: 1px solid rgba(255,255,255,.1); border-left: 3px solid rgba(255,255,255,.15); color: var(--ink, #e6ebff); cursor: pointer; font: inherit; }
+.hrule.on { border-color: var(--hc); background: color-mix(in srgb, var(--hc) 10%, transparent); }
+.hrule .hn { display: flex; align-items: center; font-weight: 700; letter-spacing: .06em; font-size: 13px; color: var(--hc); }
+.hrule .hn span { margin-left: auto; display: flex; gap: 4px; }
+.hrule .hn i { font-style: normal; width: 20px; height: 20px; display: grid; place-items: center; font: 700 11px var(--mono); border: 1px solid color-mix(in srgb, var(--hc) 50%, transparent); color: var(--hc); }
+.hrule .hn i.on { background: var(--hc); color: #0a0a14; }
+.hrule .hd { margin-top: 6px; font-size: 13px; color: var(--muted, #9ab); }
+.hrule .hd em { font-style: normal; opacity: .7; }
+.skins .skin span.hcost { inset: auto 0 0 0; background: #ff7b1c; color: #170800; font-size: 10px; }

@@ -16,8 +16,12 @@ function defaults() {
     },
     codex: { enemies: {}, weapons: {}, passives: {}, evolutions: {}, bosses: {}, fusions: {} },
     best: {},            // board key -> best score
-    heat: 0,             // highest Heat level unlocked on Nightmare
+    heat: 0,             // (old Heat ladder, kept so older saves still unlock Heat)
     lastHeat: 0,
+    heatOn: false,       // Heat unlocked (any Nightmare clear)
+    heatCfg: {},         // last chosen Heat rules
+    heatBest: {},        // best Heat cleared per mode/arena
+    heatMax: 0,          // highest Heat cleared anywhere
     mastery: {},         // ship -> mastery XP
     loadout: {},         // ship -> { skin, ult }
     suspended: null,
@@ -55,6 +59,8 @@ export const Save = {
       const raw = localStorage.getItem(KEY);
       if (raw) this.data = merge(defaults(), JSON.parse(raw));
     } catch (e) { console.warn('Save load failed', e); }
+    // older saves: the old Heat ladder or any Nightmare win unlocks the new Heat system
+    if (!this.data.heatOn && (this.data.heat > 0 || Object.values(this.data.beaten || {}).some((b) => b && b.nightmare))) this.data.heatOn = true;
     if (!this.data.pid) { this.data.pid = Array.from({ length: 12 }, () => 'abcdefghijkmnpqrstuvwxyz23456789'[Math.floor(Math.random() * 32)]).join(''); this.save(); }
     return this.data;
   },

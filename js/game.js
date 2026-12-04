@@ -1,6 +1,6 @@
 // The Run: one play session of NEON ONSLAUGHT.
 import { TAU, clamp, lerp, rand, dist2, segDist2, angleTo, RNG, hashString, SpatialHash, pick } from './util.js';
-import { ENEMIES, ARENAS, arenaById, shipById, DIFFICULTIES, PASSIVES, BOSSES, LAB, SHIPS, ENDLESS_MARKS, MODULES, RELICS, SKINS, ALT_ULT, ALT_ULT_LEVEL, ultById, masteryLevel, masteryPrestige, prestigeShardBonus, skinOk, labLevel, heatScore, heatShards } from './data.js';
+import { ENEMIES, ARENAS, arenaById, shipById, DIFFICULTIES, PASSIVES, BOSSES, LAB, SHIPS, ENDLESS_MARKS, MODULES, RELICS, SKINS, ALT_ULT, ALT_ULT_LEVEL, ultById, masteryLevel, masteryPrestige, prestigeShardBonus, skinOk, labLevel, heatScore, heatShards, HEAT_RULES, heatOf } from './data.js';
 import { WEAPONS, WEAPON_IDS, ULTS, buildOffers } from './weapons.js';
 import { FUSIONS } from './fusions.js';
 import { AI, initEnemy, Director } from './enemies.js';
@@ -42,12 +42,15 @@ export class Run {
     {
       // mastery loadout: skin colour and (from mastery 5) the alternate ultimate
       const lo = (Save.data.loadout || {})[this.ship.id] || {}, ml = masteryLevel((Save.data.mastery || {})[this.ship.id] || 0);
-      const skin = SKINS.find((k) => k.id === lo.skin && skinOk(k, ml, Save.data.paints));
+      const skin = SKINS.find((k) => k.id === lo.skin && skinOk(k, ml, Save.data.paints, Save.data.heatMax || 0));
       const alt = lo.ult === 'alt' && ml >= ALT_ULT_LEVEL ? ultById(ALT_ULT[this.ship.id]) : null;
       if (skin && skin.color || alt) this.ship = { ...this.ship, color: skin && skin.color ? skin.color : this.ship.color, ult: alt || this.ship.ult };
     }
     this.diff = DIFFICULTIES[opts.difficulty] || DIFFICULTIES.normal;
-    this.heat = opts.difficulty === 'nightmare' && opts.mode !== 'daily' ? Math.max(0, Math.min(10, opts.heat | 0)) : 0;
+    // Heat: chosen rule ranks (Nightmare only, never in the Daily)
+    this.heatCfg = {};
+    if (opts.difficulty === 'nightmare' && opts.mode !== 'daily' && opts.heatCfg) for (const r of HEAT_RULES) { const k = Math.max(0, Math.min(r.pts.length, opts.heatCfg[r.id] | 0)); if (k) this.heatCfg[r.id] = k; }
+    this.heat = heatOf(this.heatCfg);
     this.mod = opts.mode === 'daily' ? opts.mod || null : null; // modifiers belong to the Daily Challenge only
     this.W = this.arena.w; this.H = this.arena.h;
     const seed = opts.seed !== undefined ? opts.seed : (Math.random() * 2 ** 32) >>> 0;
@@ -74,7 +77,7 @@ export class Run {
     this.breakdown = { kills: 0, bosses: 0, victory: 0, time: 0, health: 0 };
     this.warning = 0; this.pendingBoss = null;
     this.levelQueue = 0;
-    this.rerolls = this.heat >= 7 ? 0 : (Save.data.lab.reroll || 0) + 1;
+    this.rerolls = this.hx('fate') ? 0 : (Save.data.lab.reroll || 0) + 1;
     this.camX = this.W / 2; this.camY = this.H / 2;
     this.hpScale = 1;
     // each arena further along the campaign is a step tougher (Neon Grid is the baseline)
@@ -106,7 +109,7 @@ export class Run {
     const o = this.opts;
     return {
       v: 1, at: Date.now(),
-      opts: { mode: o.mode, arena: o.arena, ship: o.ship, difficulty: o.difficulty, heat: this.heat, seed: this.seed },
+      opts: { mode: o.mode, arena: o.arena, ship: o.ship, difficulty: o.difficulty, heatCfg: { ...this.heatCfg }, seed: this.seed },
       time: this.time, realTime: this.realTime, score: this.score, kills: this.kills, maxCombo: this.maxCombo, maxComboMult: this.maxComboMult,
       coins: this.coins, eliteKills: this.eliteKills, bossKills: this.bossKills, evolutions: this.evolutions, epics: this.epics,
       dashCount: this.dashCount, ultCount: this.ultCount, fusions: this.fusions || 0, rerolls: this.rerolls,
@@ -197,6 +200,7 @@ export class Run {
     P.ult = Math.min(100, P.ult + g);
   }
   xpFor(L) { return Math.round(6 + L * 5 + L * L * 0.75); }
+  hx(id) { return (this.heatCfg && this.heatCfg[id]) || 0; }
   plv(id) { const p = this.player.passives.find((q) => q.id === id); return p ? p.level : 0; }
   recompute(initial = false) {
     const P = this.player, sh = this.ship.stats, L = (id) => labLevel(Save.data, id);
@@ -207,13 +211,13 @@ export class Run {
     st.fireRate = (sh.fireRate || 1) * (1 + 0.08 * this.plv('overclock')) * (b.overdrive > 0 ? 3 : 1) * (b.surge > 0 ? 1.4 : 1);
     st.cdr = (sh.cdr || 1) * (1 - 0.03 * this.plv('capacitor'));
     st.speed = sh.speed * (1 + 0.07 * this.plv('thrusters')) * (1 + 0.03 * L('speed')) * (this.mod === 'speed' ? 1.3 : 1) * (b.overdrive > 0 ? 1.5 : 1);
-    st.maxHp = Math.round((sh.hp + 15 * this.plv('plating') + 10 * L('hp')) * (glass ? 0.5 : 1));
+    st.maxHp = Math.round((sh.hp + 15 * this.plv('plating') + 10 * L('hp')) * (glass ? 0.5 : 1) * (1 - 0.15 * this.hx('fragile')));
     st.armor = (sh.armor || 0) + this.plv('plating') + L('armor');
     st.pickup = 115 * (sh.pickup || 1) * (1 + 0.3 * this.plv('magnet')) * (1 + 0.12 * L('pickup'));
     st.crit = 0.05 + (sh.crit || 0) + 0.05 * this.plv('lens');
     st.critDmg = 1.75 + 0.15 * this.plv('lens');
     st.area = (sh.area || 1) * (1 + 0.1 * this.plv('amp'));
-    st.dashCd = 1.7 * (sh.dashCd || 1) * (1 - 0.1 * this.plv('capacitor')) * (this.heat >= 9 ? 1.3 : 1);
+    st.dashCd = 1.7 * (sh.dashCd || 1) * (1 - 0.1 * this.plv('capacitor')) * (this.hx('sluggish') ? 1.3 : 1);
     st.dashMax = 1 + L('dash');
     st.ultRate = (1 + 0.15 * this.plv('capacitor')) * (1 + 0.1 * L('ult')) * (this.mod === 'overcharge' ? 2 : 1);
     st.regen = this.mod === 'vampire' ? 0 : 0.35 * this.plv('nanobots') + (this.diff.regen || 0);
@@ -244,7 +248,7 @@ export class Run {
     st.pierce = this.plv('conductor');
     st.chain = 2 * this.plv('conductor');
     st.luck = (sh.luck || 0) + 0.1 * L('luck');
-    st.xp = (1 + 0.06 * L('xp')) * ((P.relics || []).includes('r_magnet') ? 1.2 : 1);
+    st.xp = (1 + 0.06 * L('xp')) * ((P.relics || []).includes('r_magnet') ? 1.2 : 1) * (this.hx('starved') ? 0.85 : 1);
     st.burn = sh.burn || 1;
     st.ram = sh.ram || ((P.relics || []).includes('r_spikes') ? 1 : 0);
     const oldMax = P.st.maxHp || st.maxHp;
@@ -300,7 +304,7 @@ export class Run {
     const ramp = (this.diff.ramp || 1) * this.arenaTier - 1, late = Math.max(0, t - 90) / 60;
     let m = (1 + t / 60 * 0.55 + Math.pow(t / 60, 2) * 0.16 + ramp * 0.35 * late * late) * this.diff.hp;
     if (this.mode === 'endless' && t > 300) m *= 1 + Math.pow((t - 300) / 120, 1.5) * 0.5;
-    if (this.heat >= 1) m *= 1.15;
+    m *= 1 + 0.2 * this.hx('hp');
     if (this.mod === 'swarm') m *= 0.7;
     if (this.mod === 'giants') m *= 1.6;
     return m;
@@ -330,7 +334,7 @@ export class Run {
     const hp = def.hp * this.hpScale * (elite ? 6 : 1) * (o.hpMult || 1) * (this.hasRelic('r_idol') ? 1.15 : 1);
     const e = {
       id: EID++, type, def, x, y, vx: 0, vy: 0, kx: 0, ky: 0, r: def.r * sz, hp, maxHp: hp,
-      speed: def.speed * (1 + Math.min(this.time, 400) / 900) * (this.mod === 'speed' ? 1.3 : 1) * (elite ? 0.9 : 1) * (this.heat >= 10 ? 1.15 : 1) * rand(0.92, 1.08),
+      speed: def.speed * (1 + Math.min(this.time, 400) / 900) * (this.mod === 'speed' ? 1.3 : 1) * (elite ? 0.9 : 1) * (this.hx('swift') ? 1.12 : 1) * rand(0.92, 1.08),
       dmg: def.dmg * (elite ? 1.5 : 1), color: def.color, shape: def.shape, angle: Math.random() * TAU, flash: 0,
       elite, shield: 0, burn: 0, burnT: 0, burnAcc: 0, stun: 0, hitT: {}, spawnT: o.extra && o.extra.noSpawnAnim ? 0 : 0.45,
       seed: Math.random(), fade: 1, xp: def.xp * (elite ? 8 : 1) * (giants ? 1.5 : 1), score: def.score * (elite ? 10 : 1),
@@ -362,7 +366,7 @@ export class Run {
     let hp = def.hp * (def.final ? BOSS_HP_FINAL_DIFF(this.diff) : 1 + (BOSS_HP_FINAL_DIFF(this.diff) - 1) * 0.5);
     if (!def.final && this.mode !== 'bossrush') hp *= (0.75 + this.time / 220);
     if (this.mode === 'endless') hp *= 1 + this.endless.idx * 0.45;
-    if (this.heat >= 6) hp *= 1.25;
+    hp *= 1 + 0.25 * this.hx('tyrant');
     if (this.mode === 'bossrush') hp *= 0.3 + this.rushIdx * 0.2;
     if (this.mod === 'glass') hp *= 1.3;
     const b = {
@@ -417,7 +421,7 @@ export class Run {
     return b;
   }
   enemyShot(x, y, a, speed, o = {}) {
-    const sp = speed * this.diff.bullet * (this.mod === 'bullethell' ? 0.8 : 1) * (this.mod === 'speed' ? 1.2 : 1) * (this.heat >= 2 ? 1.15 : 1);
+    const sp = speed * this.diff.bullet * (this.mod === 'bullethell' ? 0.8 : 1) * (this.mod === 'speed' ? 1.2 : 1) * (1 + 0.15 * this.hx('bullets'));
     const b = { x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, r: o.r || 7, dmg: o.dmg || 12, color: o.color || '#ff3d5a', life: o.life || 6, shape: o.shape || 'orb', len: o.len || 0, homing: o.homing || 0, orbit: o.orbit || null, dead: false, a };
     this.enemyBullets.push(b);
     return b;
@@ -593,7 +597,7 @@ export class Run {
     const tt = Math.min(this.time, 600);
     // the extra late-run damage only kicks in as the clock climbs (ramp is 1 on Normal)
     const late = Math.max(0, tt - 90) / 210;
-    const heatD = this.heat >= 5 ? 1.2 : 1;
+    const heatD = 1 + 0.2 * this.hx('dmg');
     const scale = this.diff.dmg * (1 + (this.arenaTier - 1) * 0.5) * (1 + tt / 400 + ((this.diff.ramp || 1) * this.arenaTier - 1) * 0.6 * late * late) * heatD;
     const d = Math.max(1, Math.round(dmg * scale * (this.hasRelic('r_glass') ? 1.25 : 1) - P.st.armor));
     P.hp -= d;
@@ -953,7 +957,7 @@ export class Run {
     shards *= this.diff.shards * labS * (this.mode === 'daily' ? 1.5 : 1) * (this.hasRelic('r_idol') ? 1.5 : 1) * heatShards(this.heat);
     shards = Math.round(shards);
     const summary = {
-      mode: this.mode, arena: this.arena.id, ship: this.ship.id, difficulty: this.diff.id, mod: this.mod, heat: this.heat, won, reason: this.reason || (won ? 'victory' : 'destroyed'),
+      mode: this.mode, arena: this.arena.id, ship: this.ship.id, difficulty: this.diff.id, mod: this.mod, heat: this.heat, heatCfg: { ...this.heatCfg }, won, reason: this.reason || (won ? 'victory' : 'destroyed'),
       time: this.time, score, kills: this.kills, level: P.level, maxCombo: this.maxCombo, maxComboMult: this.maxComboMult, evolutions: this.evolutions,
       weapons: P.weapons.length, weaponList: P.weapons.map((w) => ({ id: w.id, level: w.level, evo: w.evo, fused: w.fused, fusion: w.fusion, fname: w.fname })), passiveList: P.passives.map((p) => ({ ...p })), modList: Object.entries(P.mods).map(([id, n]) => ({ id, n })), relics: [...P.relics],
       bossesKilled: this.bossKills, flawlessBoss: this.flawlessBoss, fastFinal: this.fastFinal, hpFrac: P.hp / P.st.maxHp, epics: this.epics,
@@ -1507,7 +1511,7 @@ export class Run {
     switch (g.type) {
       case 'xp': this.gainXp(g.value); Audio.play('xp', Math.min(24, this.combo / 6)); break;
       case 'coin': this.coins += 1; Audio.play('coin'); break;
-      case 'heal': this.heal(P.st.maxHp * (this.heat >= 3 ? 0.2 : 0.35)); break;
+      case 'heal': this.heal(P.st.maxHp * [0.35, 0.2, 0.08][this.hx('scarcity')]); break;
       case 'coins': this.coins += g.n || 3; Audio.play('coin'); this.fx.texts.add(P.x, P.y - 24, '+' + (g.n || 3), '#ffd23b', 15, 0.9); break;
       case 'magnet': for (const o of this.pickups) if (o.type === 'xp' || o.type === 'coin') o.mag = true; Audio.play('shield'); this.announce('MAGNET', '#c03dff'); break;
       case 'bomb':

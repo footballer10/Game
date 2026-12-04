@@ -9,7 +9,7 @@ import { UI, parseChallenge } from './ui.js';
 import { WarpGrid, View, Particles, setRenderScale, GFX } from './fx.js';
 import { enemySprite, shipSprite } from './art.js';
 import { drawStars, Bloom, vignette } from './backdrop.js';
-import { ACHIEVEMENTS, SHIPS, ENEMIES, BOSSES, PASSIVES, MODIFIERS, arenaById , ENDLESS_MARKS, masteryXpFor, masteryLevel, masteryPrestige } from './data.js';
+import { ACHIEVEMENTS, SHIPS, ENEMIES, BOSSES, PASSIVES, MODIFIERS, arenaById , ENDLESS_MARKS, masteryXpFor, masteryLevel, masteryPrestige, HEAT_SKINS, heatKey } from './data.js';
 import { WEAPONS } from './weapons.js';
 import { boardKey } from './leaderboard.js';
 import { Missions } from './missions.js';
@@ -256,7 +256,6 @@ const App = {
       if (r.mode === 'main' || r.mode === 'daily') {
         (s.beaten[r.arena] || (s.beaten[r.arena] = {}))[r.difficulty] = true;
       }
-      if (r.difficulty === 'nightmare' && r.mode !== 'daily' && (r.heat || 0) >= (s.heat || 0) && (s.heat || 0) < 10) { s.heat = (r.heat || 0) + 1; r.heatUnlocked = s.heat; }
       if (r.mode === 'bossrush') {
         st.bossRushDone = true;
         r.rushFirst = !s.rush[r.difficulty];
@@ -272,6 +271,19 @@ const App = {
       const bonus = r.newMarks.reduce((a, m) => a + m[1], 0);
       r.shards += bonus; r.markBonus = bonus;
       s.endless[r.difficulty] = Math.max(prev, r.time);
+    }
+    // Heat: a Nightmare clear (win, or 10:00 in Endless) unlocks Heat and sets records per mode/arena
+    const cleared = r.won || (r.mode === 'endless' && r.time >= 600);
+    if (cleared && r.difficulty === 'nightmare' && r.mode !== 'daily') {
+      if (!s.heatOn) { s.heatOn = true; r.heatUnlocked = true; }
+      const hk = heatKey(r.mode, r.arena), prev = (s.heatBest || (s.heatBest = {}))[hk] || 0;
+      if (r.heat > prev) {
+        s.heatBest[hk] = r.heat;
+        r.heatRecord = { prev, now: r.heat, bonus: 40 * (r.heat - prev) };
+        r.shards += r.heatRecord.bonus;
+      }
+      const hm = s.heatMax || 0;
+      if (r.heat > hm) { s.heatMax = r.heat; r.heatSkins = HEAT_SKINS.filter(([n]) => n > hm && n <= r.heat).map(([, id]) => id); }
     }
     if (r.mode === 'daily') s.dailyDone[r.daily] = Math.max(s.dailyDone[r.daily] || 0, r.score);
     const key = boardKey(r.mode, r.arena, r.difficulty, r.daily);

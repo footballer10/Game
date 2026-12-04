@@ -1,5 +1,5 @@
 // DOM-based menus and overlays.
-import { ARENAS, SHIPS, DIFFICULTIES, DIFF_ORDER, PASSIVES, ENEMIES, BOSSES, LAB, labCost, ACHIEVEMENTS, MODIFIERS, TIPS, shipById, arenaById, ENDLESS_MARKS, MODULES, RELICS, HEAT, heatScore, heatShards, SKINS, ALT_ULT, ALT_ULT_LEVEL, ultById, masteryLevel, masteryNeed, MASTERY_MAX, masteryPrestige, prestigeTitle, prestigeShardBonus, PRESTIGE_XP, skinOk, LAB_OC, OC_MAX, ocCost } from './data.js';
+import { ARENAS, SHIPS, DIFFICULTIES, DIFF_ORDER, PASSIVES, ENEMIES, BOSSES, LAB, labCost, ACHIEVEMENTS, MODIFIERS, TIPS, shipById, arenaById, ENDLESS_MARKS, MODULES, RELICS, HEAT_RULES, HEAT_MAX, heatOf, heatKey, heatScore, heatShards, SKINS, ALT_ULT, ALT_ULT_LEVEL, ultById, masteryLevel, masteryNeed, MASTERY_MAX, masteryPrestige, prestigeTitle, prestigeShardBonus, PRESTIGE_XP, skinOk, LAB_OC, OC_MAX, ocCost } from './data.js';
 import { WEAPONS, WEAPON_IDS } from './weapons.js';
 import { FUSIONS } from './fusions.js';
 import { Save } from './save.js';
@@ -50,7 +50,7 @@ function spriteURL(shape, color, r, size = 96, rot = -Math.PI / 2, opts) {
 const mLevel = (id) => masteryLevel((Save.data.mastery || {})[id] || 0);
 function equipped(sh) {
   const lo = (Save.data.loadout || {})[sh.id] || {}, ml = mLevel(sh.id);
-  const skin = SKINS.find((k) => k.id === lo.skin && skinOk(k, ml, Save.data.paints));
+  const skin = SKINS.find((k) => k.id === lo.skin && skinOk(k, ml, Save.data.paints, Save.data.heatMax || 0));
   const alt = lo.ult === 'alt' && ml >= ALT_ULT_LEVEL ? ultById(ALT_ULT[sh.id]) : null;
   return { ...sh, color: skin && skin.color ? skin.color : sh.color, ult: alt || sh.ult };
 }
@@ -65,7 +65,7 @@ function masteryBlock(sh) {
   const paints = Save.data.paints || {};
   return `<h3 class="mt">MASTERY · LV ${ml}/${MASTERY_MAX}${pr ? ` <span class="prest">★${pr} ${prestigeTitle(pr).toUpperCase()}</span>` : ''}</h3>
     <div class="mbar2"><b style="width:${(ml >= MASTERY_MAX ? ppct : pct).toFixed(1)}%;background:${ml >= MASTERY_MAX ? '#ffd23b' : sh.color}"></b></div><div class="hint">${ml >= MASTERY_MAX ? `Prestige ${pr + 1}: ${Math.round((xp - full) % PRESTIGE_XP)} / ${PRESTIGE_XP} XP. Each prestige pays 100 shards and adds +2% shards on this ship (now +${Math.round(prestigeShardBonus(pr) * 100)}%).` : `${Math.round(xp - lo0)} / ${Math.round(hi - lo0)} XP to level ${ml + 1}. Earn XP by flying this ship; harder difficulties give more.`}</div>
-    <div class="skins">${SKINS.map((k) => { const ok = skinOk(k, ml, paints), on = (lo.skin || 'default') === k.id; const c = k.color || sh.color; const afford = k.cost && Save.data.shards >= k.cost; return `<button class="skin ${on ? 'on' : ''} ${k.cost ? 'paid' : ''}" ${ok ? `data-skin="${k.id}"` : k.cost ? `data-buyskin="${k.id}" ${afford ? '' : 'disabled'}` : 'disabled'} title="${k.name}${ok ? '' : k.cost ? ' · ' + fmtNum(k.cost) + ' shards (all ships)' : ' · mastery ' + k.lvl}" style="--kc:${c}"><img src="${shipImg({ ...sh, color: c }, 48)}">${ok ? '' : k.cost ? `<span class="cost">${(k.cost / 1000).toFixed(k.cost % 1000 ? 1 : 0)}K</span>` : `<span>${k.lvl}</span>`}</button>`; }).join('')}</div>
+    <div class="skins">${SKINS.map((k) => { const ok = skinOk(k, ml, paints, Save.data.heatMax || 0), on = (lo.skin || 'default') === k.id; const c = k.color || sh.color; const afford = k.cost && Save.data.shards >= k.cost; return `<button class="skin ${on ? 'on' : ''} ${k.cost ? 'paid' : ''}" ${ok ? `data-skin="${k.id}"` : k.cost ? `data-buyskin="${k.id}" ${afford ? '' : 'disabled'}` : 'disabled'} title="${k.name}${ok ? '' : k.cost ? ' · ' + fmtNum(k.cost) + ' shards (all ships)' : k.heat ? ' · clear a run at Heat ' + k.heat : ' · mastery ' + k.lvl}" style="--kc:${c}"><img src="${shipImg({ ...sh, color: c }, 48)}">${ok ? '' : k.cost ? `<span class="cost">${(k.cost / 1000).toFixed(k.cost % 1000 ? 1 : 0)}K</span>` : k.heat ? `<span class="hcost">H${k.heat}</span>` : `<span>${k.lvl}</span>`}</button>`; }).join('')}</div>
     <div class="ultpick">
       <button class="${lo.ult !== 'alt' ? 'on' : ''}" data-ult="main"><b>${sh.ult.name}</b><span>${escapeHtml(sh.ult.desc)}</span></button>
       <button class="${lo.ult === 'alt' ? 'on' : ''}" ${ml >= ALT_ULT_LEVEL ? 'data-ult="alt"' : 'disabled'}><b>${alt.name}</b><span>${ml >= ALT_ULT_LEVEL ? escapeHtml(alt.desc) : 'Unlocks at mastery ' + ALT_ULT_LEVEL + '.'}</span></button>
@@ -366,7 +366,6 @@ export const UI = {
   setup(mode) {
     const s = Save.data;
     const sel = UI._sel || (UI._sel = { mode: 'main', arena: s.lastArena, ship: s.lastShip, diff: s.lastDifficulty });
-    if (sel.heat === undefined || sel.heat > (s.heat || 0)) sel.heat = Math.min(s.lastHeat || 0, s.heat || 0);
     if (mode) sel.mode = mode;
     if (!Unlocks.mode(sel.mode)) sel.mode = 'main';
     const ai = ARENAS.findIndex((a) => a.id === sel.arena);
@@ -419,8 +418,7 @@ export const UI = {
             <div class="kv"><div style="width:34px;height:34px;display:grid;place-items:center;font-size:22px;color:var(--gold)">${ico('bolt')}</div><div><b style="color:var(--gold)">ULT: ${equipped(ship).ult.name}</b><span>${escapeHtml(equipped(ship).ult.desc)}</span></div></div>
             <h3 class="mt">DIFFICULTY</h3>
             <div class="diff-row">${DIFF_ORDER.map((d) => `<button class="diff-btn ${sel.diff === d ? 'sel' : ''}" style="--dc:${DIFFICULTIES[d].color}" data-diff="${d}" ${Unlocks.diff(d) ? '' : 'disabled'}>${DIFFICULTIES[d].name}${Unlocks.diff(d) ? '' : LOCK}</button>`).join('')}</div>
-            ${sel.diff === 'nightmare' && s.heat > 0 ? `<h3 class="mt">HEAT</h3><div class="heat-row">${Array.from({ length: s.heat + 1 }, (_, h) => `<button class="heat-btn ${sel.heat === h ? 'sel' : ''}" data-heat="${h}">${h}</button>`).join('')}</div>
-              <div class="heat-desc">${sel.heat ? `<b>×${heatScore(sel.heat).toFixed(2)} score · ×${heatShards(sel.heat).toFixed(1)} shards</b>${HEAT.slice(0, sel.heat).map((t, i) => `<div><i>${i + 1}</i>${escapeHtml(t)}</div>`).join('')}` : 'Win on Nightmare at your highest Heat to unlock the next level. Each level adds a rule.'}</div>` : ''}
+            ${sel.diff === 'nightmare' && s.heatOn ? (() => { const h = heatOf(s.heatCfg), best = (s.heatBest || {})[heatKey(sel.mode, sel.arena)] || 0; return `<h3 class="mt">HEAT</h3><button class="heat-sum" data-heatcfg><b class="hv">${h}</b><span><b>HEAT ${h}${h ? ` · ×${heatScore(h).toFixed(2)} SCORE · ×${heatShards(h).toFixed(1)} SHARDS` : ' · OFF'}</b><i>Best cleared here: ${best ? 'Heat ' + best : 'none'} · click to choose rules</i></span></button>`; })() : ''}
             <div class="diff-desc">${escapeHtml(DIFFICULTIES[sel.diff].desc)} ${DIFF_ORDER.filter((d) => !Unlocks.diff(d)).map((d) => `<div class="lockmsg">${DIFFICULTIES[d].name}: ${diffLockMsg[d]}</div>`).join('')}</div>
             <div class="launch">
               ${unlocked ? `<button class="btn primary" data-launch>LAUNCH${ico('arrow')}</button><div class="hint mt" style="text-align:center">Best: ${fmtNum(s.best[boardKey(sel.mode, sel.arena, sel.diff)] || 0)} · <span class="kbd">ENTER</span> to launch</div>` : `<div class="lockmsg">Locked. ${ship.unlock.type === 'shards' ? `Unlock in the Hangar for ${SH} ${ship.unlock.cost}.` : 'Unlock by earning: ' + escapeHtml((ACHIEVEMENTS.find((a) => a.id === ship.unlock.id) || {}).name || '')}</div><button class="btn gold mt" data-go-hangar>GO TO HANGAR</button>`}
@@ -433,12 +431,12 @@ export const UI = {
       click('[data-arena]', (e, el) => { const i = ARENAS.findIndex((a) => a.id === el.dataset.arena); if (!Unlocks.arena(i)) return; sel.arena = el.dataset.arena; Audio.play('select'); render(); });
       click('[data-ship]', (e, el) => { sel.ship = el.dataset.ship; Audio.play('select'); render(); });
       click('[data-diff]', (e, el) => { sel.diff = el.dataset.diff; Audio.play('select'); render(); });
-      click('[data-heat]', (e, el) => { sel.heat = +el.dataset.heat; s.lastHeat = sel.heat; Save.save(); Audio.play('select'); render(); });
+      click('[data-heatcfg]', () => { Audio.play('select'); UI.heatScreen(sel, () => UI.setup()); });
       click('[data-go-hangar]', () => UI.hangar(sel.ship));
       const launch = () => {
         if (!Unlocks.ship(shipById(sel.ship))) return;
         s.lastShip = sel.ship; s.lastArena = sel.arena; s.lastDifficulty = sel.diff; Save.save();
-        App.startRun({ mode: sel.mode, arena: sel.arena, ship: sel.ship, difficulty: sel.diff, heat: sel.diff === 'nightmare' ? sel.heat : 0 });
+        App.startRun({ mode: sel.mode, arena: sel.arena, ship: sel.ship, difficulty: sel.diff, heatCfg: sel.diff === 'nightmare' && s.heatOn ? { ...(s.heatCfg || {}) } : undefined });
       };
       click('[data-launch]', launch);
       setKeys((e) => { if (e.key === 'Escape') { Audio.play('back'); UI.title(); return true; } if (e.key === 'Enter') { launch(); return true; } });
@@ -541,6 +539,34 @@ export const UI = {
         render();
       });
       click('[data-fly]', () => { (UI._sel || (UI._sel = { mode: 'main', arena: s.lastArena, ship: cur, diff: s.lastDifficulty })).ship = cur; UI.setup(); });
+    };
+    render();
+  },
+
+  // ---------------- Heat rules ----------------
+  heatScreen(sel, back) {
+    const s = Save.data;
+    s.heatCfg = s.heatCfg || {};
+    const render = () => {
+      const cfg = s.heatCfg, h = heatOf(cfg);
+      const best = (s.heatBest || {})[heatKey(sel.mode, sel.arena)] || 0;
+      const where = sel.mode === 'main' ? arenaById(sel.arena).name : sel.mode === 'gauntlet' ? 'The Gauntlet' : sel.mode === 'endless' ? 'Endless (reach 10:00)' : 'Boss Rush';
+      set(`<div class="screen dim">
+        ${topbar('HEAT')}
+        <div class="heat-head"><div class="heat-big">${h}<small>/ ${HEAT_MAX}</small></div>
+          <div><div><b>×${heatScore(h).toFixed(2)} score · ×${heatShards(h).toFixed(1)} shards</b></div>
+          <div class="hint">Switch on extra rules for Nightmare runs. Every rank adds Heat. Clearing ${escapeHtml(where)} at a new best Heat pays 40 shards per Heat above your old record (best here: ${best ? 'Heat ' + best : 'none'}). Clear any run at Heat 6, 12 and 18 to earn the Inferno, Eclipse and Supernova paint jobs (highest cleared: ${s.heatMax || 0}).</div></div>
+          <button class="btn small" data-hclear>RESET</button></div>
+        <div class="heat-grid">${HEAT_RULES.map((r) => { const k = cfg[r.id] || 0; return `<button class="hrule ${k ? 'on' : ''}" data-rule="${r.id}" style="--hc:${r.color}">
+          <div class="hn">${r.name.toUpperCase()}<span>${r.pts.map((p, i) => `<i class="${i < k ? 'on' : ''}">${p}</i>`).join('')}</span></div>
+          <div class="hd">${escapeHtml(r.desc(Math.max(1, k)))}${r.pts.length > 1 && k > 0 && k < r.pts.length ? `<em> Next rank: ${escapeHtml(r.desc(k + 1))}</em>` : ''}</div></button>`; }).join('')}</div>
+        <div class="hint mt" style="text-align:center">Click a rule to add a rank; clicking at max rank switches it off. Right-click removes a rank. The numbers show how much Heat each rank adds.</div>
+      </div>`);
+      backTo(back);
+      click('[data-rule]', (e, el) => { const r = HEAT_RULES.find((x) => x.id === el.dataset.rule); const k = cfg[r.id] || 0; cfg[r.id] = k >= r.pts.length ? 0 : k + 1; Save.save(); Audio.play('select'); render(); });
+      root().querySelectorAll('[data-rule]').forEach((el) => el.addEventListener('contextmenu', (e) => { e.preventDefault(); const id = el.dataset.rule; cfg[id] = Math.max(0, (cfg[id] || 0) - 1); Save.save(); Audio.play('back'); render(); }));
+      click('[data-hclear]', () => { s.heatCfg = {}; Save.save(); Audio.play('back'); render(); });
+      setKeys((e) => { if (e.key === 'Escape') { back(); return true; } });
     };
     render();
   },
@@ -1001,9 +1027,11 @@ export const UI = {
           <div class="build">${r.weaponList.map((w) => w.fusion && FUSIONS[w.fusion] ? `<div class="it fused" title="${FUSIONS[w.fusion].name}"><img src="${wIcon(w.id, true)}"><img class="f2" src="${wIcon(w.fused, true)}"><i>F</i></div>` : `<div class="it ${w.evo ? 'evo' : ''}" title="${w.evo ? WEAPONS[w.id].evo.name : WEAPONS[w.id].name}"><img src="${wIcon(w.id, w.evo)}"><i>${w.level}</i></div>`).join('')}${r.passiveList.map((p) => `<div class="it" title="${PASSIVES[p.id].name}"><img src="${pIcon(p.id)}"><i>${p.level}</i></div>`).join('')}${modItems(r.modList || [])}${relicItems(r.relics)}</div>
           ${r.prestigeTo ? `<div class="mres"><span class="gold">★ PRESTIGE ${r.prestigeTo}${prestigeTitle(r.prestigeTo) ? ' · ' + prestigeTitle(r.prestigeTo).toUpperCase() : ''}</span> · +${r.prestigeShards} shards</div>` : ''}
           ${r.masteryXp ? `<div class="mres"><b>${escapeHtml(shipById(r.ship).name)} MASTERY</b> +${r.masteryXp} XP${r.masteryTo > r.masteryFrom ? ` · <span class="gold">LEVEL ${r.masteryTo}!</span> ${SKINS.filter((k) => k.lvl > r.masteryFrom && k.lvl <= r.masteryTo).map((k) => `New skin: ${k.name}.`).join(' ')}${r.masteryFrom < ALT_ULT_LEVEL && r.masteryTo >= ALT_ULT_LEVEL ? ' Second ultimate unlocked in the Hangar.' : ''}` : ` · LV ${r.masteryTo}`}</div>` : ''}
-          ${newAchs.length || unlockedShips.length || r.rushBest || r.heatUnlocked || (r.newMarks && r.newMarks.length) ? '<h3 class="mt">UNLOCKED</h3>' : ''}
+          ${newAchs.length || unlockedShips.length || r.rushBest || r.heatUnlocked || r.heatRecord || (r.heatSkins && r.heatSkins.length) || (r.newMarks && r.newMarks.length) ? '<h3 class="mt">UNLOCKED</h3>' : ''}
           ${r.won && r.mode === 'bossrush' && r.rushBest ? `<div class="ach-pop"><span class="gold">${ico('trophy')}</span><div><b>${r.rushFirst ? 'BOSS RUSH CLEARED' : 'NEW BOSS RUSH RECORD'} · ${DIFFICULTIES[r.difficulty].name}</b><div class="muted">All five bosses in ${fmtTime(r.time)}. Marked on the Launch Bay.</div></div></div>` : ''}
-          ${r.heatUnlocked ? `<div class="ach-pop"><span style="color:#ff7b1c">${ico('star')}</span><div><b>HEAT ${r.heatUnlocked} UNLOCKED</b><div class="muted">${escapeHtml(HEAT[r.heatUnlocked - 1])} Select it under Nightmare in the launch bay.</div></div></div>` : ''}
+          ${r.heatUnlocked ? `<div class="ach-pop"><span style="color:#ff7b1c">${ico('star')}</span><div><b>HEAT UNLOCKED</b><div class="muted">Pick extra rules for Nightmare runs in the launch bay. Higher Heat pays more score and shards.</div></div></div>` : ''}
+          ${r.heatRecord ? `<div class="ach-pop"><span style="color:#ff7b1c">${ico('star')}</span><div><b>NEW HEAT RECORD · ${r.heatRecord.now}</b><div class="muted">Previous best here: ${r.heatRecord.prev || 'none'} · +${r.heatRecord.bonus} shards</div></div></div>` : ''}
+          ${(r.heatSkins || []).map((id) => { const k = SKINS.find((x) => x.id === id); return k ? `<div class="ach-pop"><span style="color:${k.color}">${ico('star')}</span><div><b>${k.name.toUpperCase()} PAINT UNLOCKED</b><div class="muted">Works on every ship. Equip it in the Hangar.</div></div></div>` : ''; }).join('')}
           ${(r.newMarks || []).map(([t, b]) => `<div class="ach-pop"><span class="gold">${ico('star')}</span><div><b>ENDLESS ${t / 60}:00 MILESTONE · ${DIFFICULTIES[r.difficulty].name}</b> <span class="gold">+${SH}${b}</span><div class="muted">Survived ${t / 60} minutes in Endless.</div></div></div>`).join('')}
           ${unlockedShips.map((s) => `<div class="ach-pop"><img src="${shipImg(s, 40)}" style="width:32px"><div><b>NEW SHIP: ${s.name}</b><div class="muted">${escapeHtml(s.desc)}</div></div></div>`).join('')}
           ${newAchs.map((a, i) => `<div class="ach-pop" style="animation-delay:${0.3 + i * 0.15}s"><span class="gold">${ico('trophy')}</span><div><b>${a.name.toUpperCase()}</b> <span class="gold">+${SH}${a.reward}</span><div class="muted">${escapeHtml(a.desc)}</div></div></div>`).join('')}
