@@ -2,7 +2,7 @@
 import { TAU, clamp, lerp, rand, dist2, segDist2, angleTo, RNG, hashString, SpatialHash, pick } from './util.js';
 import { APEX, MUTATIONS, ENEMIES, ARENAS, arenaById, shipById, DIFFICULTIES, PASSIVES, BOSSES, LAB, SHIPS, ENDLESS_MARKS, MODULES, RELICS, SKINS, ALT_ULT, ALT_ULT_LEVEL, ultById, masteryLevel, masteryPrestige, prestigeShardBonus, skinOk, labLevel, heatScore, heatShards, HEAT_RULES, heatOf } from './data.js';
 import { WEAPONS, WEAPON_IDS, ULTS, buildOffers, THREAT_MAX, LB_MAX, LB_PER, lbBonus } from './weapons.js';
-import { FUSIONS } from './fusions.js';
+import { FUSIONS, FUSION_BASE } from './fusions.js';
 import { AI, initEnemy, Director } from './enemies.js';
 import { BOSS_AI, shardAI } from './bosses.js';
 import { drawBoss, prewarmBoss } from './bossart.js';
@@ -963,12 +963,13 @@ export class Run {
       if (a && bi >= 0 && !a.fusion && F) {
         const bw = P.weapons.splice(bi, 1)[0];
         a.lb = Math.max(a.lb || 0, bw.lb || 0);
-        a.fused = o.b; a.fusion = o.fusion; a.fname = F.name; a.t = 0; a.evo = true; a.level = 5;
+        const evolved = !!(a.evo || bw.evo); // evolved if either weapon was evolved before fusing
+        a.fused = o.b; a.fusion = o.fusion; a.fname = F.name; a.t = 0; a.evo = evolved; a.level = 5;
         if (a.id === this.sigWeapon || o.b === this.sigWeapon) this.sigFusion = o.fusion;
         this.updateLb();
         this.fusions = (this.fusions || 0) + 1;
         this.discover('fusions', o.fusion);
-        this.banners.push({ text: F.name, sub: 'WEAPONS FUSED · NEW WEAPON · SLOT FREED', color: F.color, t: 0, life: 2.8, big: true });
+        this.banners.push({ text: F.name, sub: evolved ? 'EVOLVED FUSION · SLOT FREED' : 'WEAPONS FUSED · SLOT FREED · EVOLVE IT FOR FULL POWER', color: F.color, t: 0, life: 2.8, big: true });
         this.fx.particles.ring(P.x, P.y, F.color, 600, 0.8, 24);
         this.flash(F.color, 0.35);
         Audio.play('evolve');
@@ -984,6 +985,20 @@ export class Run {
       if (!p) { p = { id: o.id, level: 0 }; P.passives.push(p); this.discover('passives', o.id); }
       p.level = Math.min(PASSIVES[o.id].max, p.level + o.levels);
       this.recompute();
+    } else if (o.type === 'evo' && o.fusion) {
+      const w = P.weapons.find((x) => x.fusion === o.fusion);
+      if (w && !w.evo) {
+        const F = FUSIONS[o.fusion];
+        w.evo = true; w.t = 0;
+        this.evolutions++;
+        Save.data.stats.evolutions++;
+        this.updateLb();
+        Audio.play('evolve');
+        this.flash(F.color, 0.5);
+        this.banners.push({ text: F.name, sub: 'FUSION EVOLVED · FULL POWER', color: F.color, t: 0, life: 2.4 });
+        this.grid.impulse(P.x, P.y, 1500, 600);
+        this.fx.particles.burst(P.x, P.y, F.color, 60, 600, 0.9, 5);
+      }
     } else if (o.type === 'evo') {
       const w = P.weapons.find((x) => x.id === o.id);
       if (w) {
@@ -1148,7 +1163,7 @@ export class Run {
     }
     if (this.multi) {
       // co-op: chests never stop the action; the opener's upgrades are announced instead
-      const name = (o) => o.type === 'weapon' ? WEAPONS[o.id].name : o.type === 'passive' ? PASSIVES[o.id].name : o.type === 'evo' ? WEAPONS[o.id].evo.name : o.type === 'mod' ? MODULES[o.id].name : o.type === 'limit' ? 'Limit Break' : o.type === 'apex' ? APEX[o.id].name : o.type === 'heal' ? 'Repair' : 'Shards';
+      const name = (o) => o.type === 'weapon' ? WEAPONS[o.id].name : o.type === 'passive' ? PASSIVES[o.id].name : o.type === 'evo' ? (o.fusion ? FUSIONS[o.fusion].name + ' evolved' : WEAPONS[o.id].evo.name) : o.type === 'mod' ? MODULES[o.id].name : o.type === 'limit' ? 'Limit Break' : o.type === 'apex' ? APEX[o.id].name : o.type === 'heal' ? 'Repair' : 'Shards';
       this.banners.push({ text: P.name + ' OPENED A CHEST', sub: items.map(name).join(' · ').toUpperCase(), color: COOP_COLORS[P.idx], t: 0, life: 2.6, small: true });
       Audio.play('chest');
       return;
@@ -1387,7 +1402,10 @@ export class Run {
   }
   updateLb() {
     this.lbMul = {};
-    for (const w of this.player.weapons) if (w.lb) this.lbMul[w.fusion || w.id] = 1 + lbBonus(w.lb);
+    for (const w of this.player.weapons) {
+      const m = (1 + lbBonus(w.lb || 0)) * (w.fusion && !w.evo ? FUSION_BASE : 1);
+      if (m !== 1) this.lbMul[w.fusion || w.id] = m;
+    }
   }
   updateTimeline(dt) {
     if (this.warning > 0) {

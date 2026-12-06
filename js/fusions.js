@@ -1,4 +1,4 @@
-// Weapon fusions: specific pairs of evolved weapons combine into a brand-new weapon.
+// Weapon fusions: specific pairs of max-level weapons combine into a brand-new weapon (evolved if either parent was).
 // Each recipe is its own attack built from what the two parents would do together.
 import { TAU, rand, clamp, dist2, segDist2 } from './util.js';
 import { glowSprite, dotSprite } from './fx.js';
@@ -906,4 +906,8 @@ const POW = { tesla: 2.7, gauss: 1.0, rocket: 3.4, dragon: 2.7, cluster: 1.4, mo
 for (const k of Object.keys(FUSIONS)) FUSIONS[k].pow = POW[k] || 1;
 export const FUSION_IDS = Object.keys(FUSIONS);
 export const fusionOf = (a, b) => FUSION_IDS.find((id) => { const f = FUSIONS[id]; return (f.a === a && f.b === b) || (f.a === b && f.b === a); }) || null;
+// a fusion fused from two unevolved weapons deals this share of its full damage until it is evolved
+export const FUSION_BASE = 0.7;
+// the passives that can evolve a fusion: either parent weapon's evolution partner
+export const fusionPassives = (f, WEAPONS) => [WEAPONS[FUSIONS[f].a].evo.passive, WEAPONS[FUSIONS[f].b].evo.passive];
 export const fusionsFor = (id) => FUSION_IDS.filter((f) => FUSIONS[f].a === id || FUSIONS[f].b === id);

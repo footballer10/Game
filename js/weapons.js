@@ -3,7 +3,7 @@ import { TAU, rand, clamp, dist2, segDist2, angleDiff } from './util.js';
 import { glowSprite, dotSprite } from './fx.js';
 import { Audio } from './audio.js';
 import { MODULES, APEX } from './data.js';
-import { FUSIONS, FUSION_IDS, fusionOf } from './fusions.js';
+import { FUSIONS, FUSION_IDS, fusionOf, fusionPassives } from './fusions.js';
 
 const lv = (arr, l) => arr[Math.min(l, arr.length) - 1];
 
@@ -684,7 +684,7 @@ function spawnTurret(run, x, y) {
 
 // ---------- Upgrade offer generation ----------
 // Returns array of option objects: {type:'weapon'|'passive'|'evo'|'heal'|'shards', id, levels, rarity}
-// Fusions: only specific pairs of evolved weapons fuse, each into its own new weapon (see fusions.js)
+// Fusions: specific pairs of max-level weapons fuse, each into its own new weapon (see fusions.js)
 export const fusionName = (a, b) => { const f = fusionOf(a, b); return f ? FUSIONS[f].name : ''; };
 // endgame: Threat tops out at 20; Limit Break pushes a finished weapon up to 5 ranks past max (+15% damage each)
 export const THREAT_MAX = 20, LB_MAX = 5, LB_PER = 0.15;
@@ -696,6 +696,11 @@ export function buildOffers(run, count, rng, PASSIVES, opts = {}) {
   const pool = [];
   const wslots = 6, pslots = 6;
   for (const w of P.weapons) {
+    // an unevolved fusion evolves once you hold the evolution passive of either weapon it was fused from
+    if (w.fusion) {
+      if (!w.evo && fusionPassives(w.fusion, WEAPONS).some((id) => P.passives.some((p) => p.id === id))) pool.push({ type: 'evo', id: w.id, fusion: w.fusion, weight: 30 });
+      continue;
+    }
     if (w.evo) continue;
     if (w.level < 5) pool.push({ type: 'weapon', id: w.id, weight: 10 });
     else {
@@ -703,16 +708,18 @@ export function buildOffers(run, count, rng, PASSIVES, opts = {}) {
       if (P.passives.some((p) => p.id === ev.passive)) pool.push({ type: 'evo', id: w.id, weight: 30 });
     }
   }
-  // fusion: two evolved weapons merge into one slot (+30% damage), freeing a slot for a new weapon
+  // fusion: two max-level weapons merge into one slot, freeing a slot for a new weapon
   // a pair qualifies once one weapon is evolved and its partner is at max level
   const ready = P.weapons.filter((w) => !w.fusion && (w.evo || w.level >= 5));
   if (ready.length >= 2 && !opts.ownedOnly) {
     const recipes = [];
-    for (let i = 0; i < ready.length; i++) for (let j = i + 1; j < ready.length; j++) { if (!ready[i].evo && !ready[j].evo) continue; const f = fusionOf(ready[i].id, ready[j].id); if (f) recipes.push(f); }
+    // any two weapons at max level (evolved or not) can fuse; the fusion starts evolved if either weapon was
+    for (let i = 0; i < ready.length; i++) for (let j = i + 1; j < ready.length; j++) { const f = fusionOf(ready[i].id, ready[j].id); if (f) recipes.push(f); }
     // offer up to two different recipes so you choose which fusion to make
     for (let k = 0; k < 2 && recipes.length; k++) {
       const f = recipes.splice(Math.floor(rng.next() * recipes.length), 1)[0];
-      pool.push({ type: 'fusion', id: FUSIONS[f].a, b: FUSIONS[f].b, fusion: f, weight: 14 });
+      const evo = P.weapons.some((w) => (w.id === FUSIONS[f].a || w.id === FUSIONS[f].b) && w.evo);
+      pool.push({ type: 'fusion', id: FUSIONS[f].a, b: FUSIONS[f].b, fusion: f, evo, weight: 14 });
     }
   }
   // chests (ownedOnly) only upgrade what you already have, so they never fill a slot you wanted for something else
@@ -725,7 +732,7 @@ export function buildOffers(run, count, rng, PASSIVES, opts = {}) {
   }
   // Nudge toward partner passives of owned weapons
   for (const o of pool) {
-    if (o.type === 'passive' && P.weapons.some((w) => !w.evo && WEAPONS[w.id].evo.passive === o.id)) o.weight *= 1.6;
+    if (o.type === 'passive' && P.weapons.some((w) => !w.evo && (w.fusion ? fusionPassives(w.fusion, WEAPONS).includes(o.id) : WEAPONS[w.id].evo.passive === o.id))) o.weight *= 1.6;
   }
   const out = [];
   const taken = new Set();

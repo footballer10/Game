@@ -1,7 +1,7 @@
 // DOM-based menus and overlays.
 import { ARENAS, SHIPS, DIFFICULTIES, DIFF_ORDER, PASSIVES, ENEMIES, BOSSES, LAB, labCost, ACHIEVEMENTS, MODIFIERS, TIPS, shipById, arenaById, ENDLESS_MARKS, MODULES, RELICS, APEX, MUTATIONS, HEAT_RULES, HEAT_MAX, heatOf, heatKey, heatScore, heatShards, SKINS, ALT_ULT, ALT_ULT_LEVEL, ultById, masteryLevel, masteryNeed, MASTERY_MAX, masteryPrestige, prestigeTitle, prestigeShardBonus, PRESTIGE_XP, skinOk, LAB_OC, OC_MAX, ocCost } from './data.js';
 import { WEAPONS, WEAPON_IDS, LB_MAX, LB_PER, lbBonus } from './weapons.js';
-import { FUSIONS } from './fusions.js';
+import { FUSIONS, FUSION_BASE, fusionPassives } from './fusions.js';
 import { Save } from './save.js';
 import { Audio } from './audio.js';
 import { Input } from './input.js';
@@ -976,6 +976,11 @@ export const UI = {
       pips = Array.from({ length: p.max }, (_, k) => `<i class="${k < cur ? 'on' : k < to ? 'new' : ''}"></i>`).join('');
       const evos = WEAPON_IDS.filter((w) => WEAPONS[w].evo.passive === o.id && P.weapons.some((x) => x.id === w && !x.evo));
       if (evos.length) evoHint = `<div class="hint" style="margin-top:8px;color:var(--gold)">Evolves your ${evos.map((w) => WEAPONS[w].name).join(', ')}</div>`;
+    } else if (o.type === 'evo' && o.fusion) {
+      const F = FUSIONS[o.fusion], ps = fusionPassives(o.fusion, WEAPONS).filter((id) => P.passives.some((p) => p.id === id));
+      color = '#ffe23d'; img = wIcon(o.id, true); name = F.name; type = 'FUSION EVOLUTION';
+      desc = `Unlock this fusion's full power: +${Math.round((1 / FUSION_BASE - 1) * 100)}% damage.`;
+      lvl = `${F.name} + ${ps.map((id) => PASSIVES[id].name).join(' or ')}`;
     } else if (o.type === 'evo') {
       const W = WEAPONS[o.id];
       color = '#ffe23d'; img = wIcon(o.id, true); name = W.evo.name; type = 'EVOLUTION'; desc = W.evo.desc; lvl = `${W.name} + ${PASSIVES[W.evo.passive].name}`;
@@ -983,7 +988,8 @@ export const UI = {
       const F = FUSIONS[o.fusion];
       color = F.color; img = wIcon(o.id, true); name = F.name; type = 'WEAPON FUSION';
       const wn = (id) => { const x = P.weapons.find((q) => q.id === id); return x && x.evo ? WEAPONS[id].evo.name : WEAPONS[id].name.toUpperCase(); };
-      desc = `${F.desc} Replaces ${wn(o.id)} and ${wn(o.b)}, freeing a weapon slot.`;
+      const evoP = fusionPassives(o.fusion, WEAPONS).map((id) => PASSIVES[id].name);
+      desc = `${F.desc} Replaces ${wn(o.id)} and ${wn(o.b)}, freeing a weapon slot. ${o.evo ? 'Starts evolved, because one of them already is.' : `Starts unevolved at ${Math.round(FUSION_BASE * 100)}% power. Evolve it with ${evoP.join(' or ')}.`}`;
       lvl = `<span class="fus"><img src="${wIcon(o.id, true)}">+<img src="${wIcon(o.b, true)}"></span>`;
     } else if (o.type === 'mod') {
       const M = MODULES[o.id], cur = P.mods[o.id] || 0;
@@ -1019,7 +1025,7 @@ export const UI = {
   weaponTip(run, w) {
     const W = WEAPONS[w.id];
     const lbT = w.lb ? ` · LIMIT BREAK ${w.lb} (+${Math.round(lbBonus(w.lb) * 100)}%)` : '';
-    if (w.fusion) { const F = FUSIONS[w.fusion]; return [F.name + ' · FUSION' + lbT + (run.sigFusion === w.fusion ? ' · SIGNATURE +50%' : ''), 'Fused from ' + WEAPONS[F.a].evo.name + ' + ' + WEAPONS[F.b].evo.name, F.desc, `Damage dealt this run: ${Math.round((run.dmgBySrc || {})[w.fusion] || 0).toLocaleString()}`].join('\n'); }
+    if (w.fusion) { const F = FUSIONS[w.fusion]; return [F.name + (w.evo ? ' · EVOLVED FUSION' : ' · FUSION') + lbT + (run.sigFusion === w.fusion ? ' · SIGNATURE +50%' : ''), 'Fused from ' + WEAPONS[F.a].name + ' + ' + WEAPONS[F.b].name, F.desc, ...(w.evo ? [] : [`Unevolved: ${Math.round(FUSION_BASE * 100)}% power. Evolve it with ${fusionPassives(w.fusion, WEAPONS).map((id) => PASSIVES[id].name).join(' or ')}.`]), `Damage dealt this run: ${Math.round((run.dmgBySrc || {})[w.fusion] || 0).toLocaleString()}`].join('\n'); }
     const head = (w.evo ? W.evo.name : W.name.toUpperCase()) + ` · LV ${w.level}/5` + lbT + (run.sigWeapon === w.id ? ' · SIGNATURE +50%' : '');
     let rows = [];
     try { rows = w.evo ? [] : run.previewOffer({ type: 'weapon', id: w.id, current: true }); } catch { rows = []; }
@@ -1131,7 +1137,7 @@ export const UI = {
       let color, name, img, lvl = '';
       if (o.type === 'weapon') { color = WEAPONS[o.id].color; name = WEAPONS[o.id].name; img = wIcon(o.id); const w = run.player.weapons.find((x) => x.id === o.id); lvl = w && o.from ? `LV ${o.from} → ${o.to}` : `LV ${w ? w.level : 1}`; }
       else if (o.type === 'passive') { color = PASSIVES[o.id].color; name = PASSIVES[o.id].name; img = pIcon(o.id); const p = run.player.passives.find((x) => x.id === o.id); lvl = p && o.from ? `LV ${o.from} → ${o.to}` : `LV ${p ? p.level : 1}`; }
-      else if (o.type === 'evo') { color = '#ffe23d'; name = WEAPONS[o.id].evo.name; img = wIcon(o.id, true); lvl = 'EVOLVED!'; }
+      else if (o.type === 'evo') { color = '#ffe23d'; name = o.fusion ? FUSIONS[o.fusion].name : WEAPONS[o.id].evo.name; img = wIcon(o.id, true); lvl = 'EVOLVED!'; }
       else if (o.type === 'mod') { color = MODULES[o.id].color; name = MODULES[o.id].name; img = mIcon(o.id); lvl = o.from ? `×${o.from} → ×${o.to}` : '×' + (run.player.mods[o.id] || 1); }
       else if (o.type === 'limit') { color = '#ff2b55'; const w = run.player.weapons.find((x) => x.id === o.id); name = 'Limit Break · ' + (w && w.fusion ? FUSIONS[w.fusion].name : WEAPONS[o.id].name); img = wIcon(o.id, true); lvl = `LB ${o.from} → ${o.to}`; }
       else if (o.type === 'apex') { color = APEX[o.id].color; name = APEX[o.id].name; img = iconURL('p', APEX[o.id].icon, APEX[o.id].color); lvl = `RANK ${o.from} → ${o.to}`; }
