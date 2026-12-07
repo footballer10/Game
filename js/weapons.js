@@ -701,7 +701,7 @@ export function buildOffers(run, count, rng, PASSIVES, opts = {}) {
     if (w.fusion) {
       // an evolved fusion ascends by absorbing its one partner weapon at max level
       const A = w.evo && !w.asc ? ascFor(w.fusion) : null;
-      if (A && P.weapons.some((x) => x.id === A.third && !x.fusion && (x.evo || x.level >= 5)) && !opts.ownedOnly) pool.push({ type: 'ascend', id: w.id, fusion: w.fusion, b: A.third, asc: A.id, weight: 30 });
+      if (A && run.feat('ascended') && P.weapons.some((x) => x.id === A.third && !x.fusion && (x.evo || x.level >= 5)) && !opts.ownedOnly) pool.push({ type: 'ascend', id: w.id, fusion: w.fusion, b: A.third, asc: A.id, weight: 30 });
       if (!w.evo && fusionPassives(w.fusion, WEAPONS).some((id) => P.passives.some((p) => p.id === id))) pool.push({ type: 'evo', id: w.id, fusion: w.fusion, weight: 30 });
       continue;
     }
@@ -715,7 +715,7 @@ export function buildOffers(run, count, rng, PASSIVES, opts = {}) {
   // fusion: two max-level weapons merge into one slot, freeing a slot for a new weapon
   // a pair qualifies once one weapon is evolved and its partner is at max level
   const ready = P.weapons.filter((w) => !w.fusion && (w.evo || w.level >= 5));
-  if (ready.length >= 2 && !opts.ownedOnly) {
+  if (ready.length >= 2 && !opts.ownedOnly && run.feat('fusions')) {
     const recipes = [];
     // any two weapons at max level (evolved or not) can fuse; the fusion starts evolved if either weapon was
     for (let i = 0; i < ready.length; i++) for (let j = i + 1; j < ready.length; j++) { const f = fusionOf(ready[i].id, ready[j].id); if (f) recipes.push(f); }

@@ -17,6 +17,7 @@ import { boardKey } from './leaderboard.js';
 import { Missions } from './missions.js';
 import { AI_LEVELS, aiLoadout, cleanLoadout } from './duel.js';
 import { localProfile } from './game.js';
+import { featFlags, newlyUnlocked } from './unlocks.js';
 import { TAU, rand, pick } from './util.js';
 
 Save.load();
@@ -312,6 +313,7 @@ const App = {
   onEnd(r) {
     if (r.duel) return this.onDuelEnd(r);
     const s = Save.data, st = s.stats;
+    const featBefore = featFlags(s);
     document.body.classList.remove('in-run');
     st.runs++;
     st.kills += r.kills;
@@ -390,6 +392,7 @@ const App = {
       if (kind === 'bosses') return BOSSES[id] && BOSSES[id].name;
       return null;
     }).filter(Boolean);
+    r.newFeatures = newlyUnlocked(featBefore, s);
     r.missions = Missions.apply(r);
     const { fresh, ships } = this.checkAchievements(r);
     Save.save();

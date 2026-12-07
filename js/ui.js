@@ -3,6 +3,7 @@ import { ARENAS, SHIPS, DIFFICULTIES, DIFF_ORDER, PASSIVES, ENEMIES, BOSSES, LAB
 import { WEAPONS, WEAPON_IDS, LB_MAX, LB_PER, lbBonus } from './weapons.js';
 import { FUSIONS, FUSION_EVO, fusionPassives } from './fusions.js';
 import { ASCENDED, ASC_MUL } from './ascended.js';
+import { featOn, featNeed, nextFeature, FEATURES } from './unlocks.js';
 import { ELEMENTS, WEAPON_ELEM, weaponElements, elementCounts, passiveElement, synMul } from './elements.js';
 import { Save } from './save.js';
 import { Audio } from './audio.js';
@@ -28,6 +29,8 @@ let keyHandler = null;
 let cardFocus = -1;
 
 // ---------- element / affix helpers ----------
+// element tags and synergy hints only show once synergy is unlocked for the pilot in this run
+const synOn = (run) => !run || !run.feat || run.feat('synergy');
 const elemTag = (e) => `<span class="elem" style="--ec:${ELEMENTS[e].color}">${ELEMENTS[e].name}</span>`;
 const pctSyn = (n) => Math.round((synMul(n) - 1) * 100);
 // what picking up weapon id would do to your element synergy
@@ -329,6 +332,8 @@ export const UI = {
     const arena = arenaById(s.lastArena);
     const best = Math.max(0, ...Object.values(s.best || {}).map((v) => +v || 0));
     const dailyNew = s.dailyDone[todayKey()] === undefined;
+    // new pilots see the core game first; the rest unlocks over their first runs (see unlocks.js)
+    const base = featOn('base'), next = nextFeature();
     const item = (go, label, sub = '') => `<button class="btn mitem" data-go="${go}"><span class="ml">${label}</span>${sub ? `<span class="ms2">${sub}</span>` : ''}</button>`;
     set(`<div class="screen title-screen">
       <div class="title-grid">
@@ -338,16 +343,16 @@ export const UI = {
           <nav class="menu">
             <button class="btn primary play" data-go="setup">${ico('play')}<span>PLAY</span><span class="kbd">ENTER</span></button>
             ${s.suspended ? `<button class="btn resumebtn" data-resumerun>${ico('play')}<span>RESUME ${s.suspended.opts.mode === 'gauntlet' ? 'GAUNTLET' : 'ENDLESS'}<span class="rs">${s.suspended.opts.mode === 'gauntlet' ? `STAGE ${(s.suspended.gStage || 0) + 1}/6 · ` : ''}${escapeHtml((arenaById(s.suspended.opts.arena) || {}).name || '')} · ${(DIFFICULTIES[s.suspended.opts.difficulty] || {}).name || ''} · ${fmtTime(s.suspended.time)} · LV ${s.suspended.player.level}</span></span></button>` : ''}
-            <button class="btn coopbtn" data-go="coop">${ico('target')}<span>CO-OP</span><span class="ms2">2 PLAYERS ONLINE</span></button>
-            <button class="btn duelbtn" data-go="duels">${ico('target')}<span>DUELS</span><span class="ms2">1V1 · COMPUTER OR ONLINE</span></button>
-            <button class="btn gold dailybtn" data-go="daily">${ico('calendar')}<span>DAILY CHALLENGE</span>${dailyNew ? '<span class="badge-new">NEW</span>' : ''}</button>
+            ${featOn('coop') ? `<button class="btn coopbtn" data-go="coop">${ico('target')}<span>CO-OP</span><span class="ms2">2 PLAYERS ONLINE</span></button>` : ''}
+            ${featOn('duels') ? `<button class="btn duelbtn" data-go="duels">${ico('target')}<span>DUELS</span><span class="ms2">1V1 · COMPUTER OR ONLINE</span></button>` : ''}
+            ${featOn('daily') ? `<button class="btn gold dailybtn" data-go="daily">${ico('calendar')}<span>DAILY CHALLENGE</span>${dailyNew ? '<span class="badge-new">NEW</span>' : ''}</button>` : ''}
             <div class="mgrid">
-              ${item('hangar', 'HANGAR', `${SHIPS.filter((x) => s.ships[x.id]).length}/${SHIPS.length} ships`)}
-              ${item('lab', 'LAB', 'Upgrades')}
-              ${item('leaderboards', 'SCORES', 'Online')}
-              ${item('achievements', 'AWARDS', `${Object.keys(s.achievements).length}/${ACHIEVEMENTS.length}`)}
-              ${item('codex', 'CODEX', 'Discoveries')}
-              ${item('stats', 'STATS', `${s.stats.runs} runs`)}
+              ${base ? item('hangar', 'HANGAR', `${SHIPS.filter((x) => s.ships[x.id]).length}/${SHIPS.length} ships`) : ''}
+              ${base ? item('lab', 'LAB', 'Upgrades') : ''}
+              ${base ? item('leaderboards', 'SCORES', 'Online') : ''}
+              ${base ? item('achievements', 'AWARDS', `${Object.keys(s.achievements).length}/${ACHIEVEMENTS.length}`) : ''}
+              ${base ? item('codex', 'CODEX', 'Discoveries') : ''}
+              ${base ? item('stats', 'STATS', `${s.stats.runs} runs`) : ''}
               ${item('howto', 'HOW TO PLAY')}
               ${item('settings', 'SETTINGS')}
             </div>
@@ -369,7 +374,8 @@ export const UI = {
               </div>
             </div>
           </div>
-          <div class="panel title-missions"><h3>TODAY'S MISSIONS</h3>${missionList()}</div>
+          ${next ? `<div class="panel next-unlock"><h3>NEXT UNLOCK</h3><b>${next.name}</b><p>${escapeHtml(next.desc)}</p><div class="nu-need">${ico('lock')} ${escapeHtml(featNeed(next.id))}</div></div>` : ''}
+          ${base ? `<div class="panel title-missions"><h3>TODAY'S MISSIONS</h3>${missionList()}</div>` : ''}
         </div>
       </div>
       <div class="title-foot">
@@ -395,7 +401,7 @@ export const UI = {
         ${sec('EVOLUTIONS', `<p>Get a weapon to <b>level 5</b> and own its matching passive, then a glowing <b>EVOLUTION</b> card can appear. Evolved weapons are far stronger. Once every slot is full and maxed, level-ups offer <b>OVERDRIVE MODULES</b>: stackable boosts, some with trade-offs (Glass Cannon, Bulwark), so the late game still has choices. The Codex lists every recipe you have discovered.</p><p>Gold chests from bosses and elites give free upgrades. Every elite carries a tag: <b style="color:#ff7b1c">VOLATILE</b> explodes after it dies, <b style="color:#22e4ff">SWIFT</b> is fast but frail, <b style="color:#3dfff2">WARDEN</b> keeps shielding itself, and <b style="color:#c08bff">SPLINTER</b> bursts into a ring of bullets.</p>`)}
         ${sec('SURGES + COMBOS', `<p>Mid-run surges shake things up: <b style="color:#ffd23b">GOLD RUSH</b> (shard drops), <b style="color:#3dc8ff">XP SURGE</b> (double XP), <b style="color:#ff2bd6">POWER SURGE</b> (faster firing) and <b style="color:#ff9a3d">METEOR SHOWER</b> (meteors hit you and enemies alike).</p><p>Kill quickly to build a combo. Higher combos multiply your score; getting hit resets it.</p>`)}
         ${sec('PICKUPS + CRATES', `<p>Orange <b style="color:#ffae00">SUPPLY CRATES</b> drop in around you every 20 seconds or so. Shoot or ram one to break it open. Crates drop a <b style="color:#3dff9e">REPAIR KIT</b> (heals 35%), a <b style="color:#c03dff">MAGNET</b> (pulls in every crystal on the map), a <b style="color:#ff7b1c">BOMB</b> (wipes the screen) or a pile of shards. The lower your hull, the more likely a repair kit. Mini-bosses always drop one, and on Normal your hull slowly repairs itself.</p>`)}
-        ${sec('PROGRESS', `<p>Every run earns <b class="gold">${SH} Shards</b>. Spend them in the <b>LAB</b> on permanent upgrades and in the <b>HANGAR</b> on new ships. Beat an arena to unlock the next one, and win to unlock harder difficulties. Finish <b>daily missions</b> for bonus shards.</p><p>After a run, press <b>CHALLENGE A FRIEND</b> to send a link with your exact ship, arena and upgrade offers.</p>`)}
+        ${sec('PROGRESS', `<p>Every run earns <b class="gold">${SH} Shards</b>. Spend them in the <b>LAB</b> on permanent upgrades and in the <b>HANGAR</b> on new ships. Beat an arena to unlock the next one, and win to unlock harder difficulties. Finish <b>daily missions</b> for bonus shards.</p><p>New features open up over your first few runs, so there is less to learn at once. The title screen shows the next one and what it takes to unlock.</p><p>After a run, press <b>CHALLENGE A FRIEND</b> to send a link with your exact ship, arena and upgrade offers.</p>`)}
       </div>
     </div>`);
     backTo(() => UI.title());
@@ -1017,12 +1023,13 @@ export const UI = {
   // ---------------- Codex ----------------
   codex(tab = 'weapons') {
     const s = Save.data, c = s.codex;
-    const tabs = [['weapons', 'WEAPONS'], ['passives', 'PASSIVES'], ['fusions', 'FUSIONS'], ['enemies', 'ENEMIES'], ['bosses', 'BOSSES']];
+    const tabs = [['weapons', 'WEAPONS'], ['passives', 'PASSIVES'], ['fusions', 'FUSIONS'], ['enemies', 'ENEMIES'], ['bosses', 'BOSSES']].filter(([t]) => t !== 'fusions' || featOn('fusions'));
+    if (tab === 'fusions' && !featOn('fusions')) tab = 'weapons';
     let body = '';
     if (tab === 'weapons') {
       body = WEAPON_IDS.map((id) => {
         const W = WEAPONS[id], known = c.weapons[id], evo = c.evolutions[id];
-        return `<div class="cx ${known ? '' : 'unknown'}"><img src="${wIcon(id, false)}"><div><div class="cn" style="color:${W.color}">${known ? W.name.toUpperCase() : '???'} ${elemTag(WEAPON_ELEM[id])}</div><div class="cd">${known ? escapeHtml(W.desc) : 'Not yet discovered.'}</div>
+        return `<div class="cx ${known ? '' : 'unknown'}"><img src="${wIcon(id, false)}"><div><div class="cn" style="color:${W.color}">${known ? W.name.toUpperCase() : '???'} ${featOn('synergy') ? elemTag(WEAPON_ELEM[id]) : ''}</div><div class="cd">${known ? escapeHtml(W.desc) : 'Not yet discovered.'}</div>
           <div class="evo">${evo ? `<b>EVOLUTION: ${W.evo.name}</b><br><span class="muted">${escapeHtml(W.evo.desc)}</span>` : `<b>EVOLUTION: ???</b>`}<br><span class="muted">Recipe: Max level + ${known ? PASSIVES[W.evo.passive].name : '???'}</span></div></div></div>`;
       }).join('');
     } else if (tab === 'passives') {
@@ -1147,7 +1154,7 @@ export const UI = {
       desc = owned ? W.levels.slice(cur - 1, to - 1).join(' · ') : W.desc;
       lvl = owned ? `LV ${cur} → ${to}` : 'LV 1';
       pips = Array.from({ length: 5 }, (_, k) => `<i class="${k < cur ? 'on' : k < (owned ? to : 1) ? 'new' : ''}"></i>`).join('');
-      evoHint = `<div class="hint" style="margin-top:8px">Evolves with ${PASSIVES[W.evo.passive].name}${P.passives.some((p) => p.id === W.evo.passive) ? CHK : ''}</div>` + weaponSynHint(P, o.id);
+      evoHint = `<div class="hint" style="margin-top:8px">Evolves with ${PASSIVES[W.evo.passive].name}${P.passives.some((p) => p.id === W.evo.passive) ? CHK : ''}</div>` + (synOn(App.run) ? weaponSynHint(P, o.id) : '');
     } else if (o.type === 'passive') {
       const p = PASSIVES[o.id];
       const owned = P.passives.find((x) => x.id === o.id);
@@ -1159,7 +1166,7 @@ export const UI = {
       pips = Array.from({ length: p.max }, (_, k) => `<i class="${k < cur ? 'on' : k < to ? 'new' : ''}"></i>`).join('');
       const evos = WEAPON_IDS.filter((w) => WEAPONS[w].evo.passive === o.id && P.weapons.some((x) => x.id === w && !x.evo));
       if (evos.length) evoHint = `<div class="hint" style="margin-top:8px;color:var(--gold)">Evolves your ${evos.map((w) => WEAPONS[w].name).join(', ')}</div>`;
-      evoHint += passiveSynHint(P, o.id);
+      if (synOn(App.run)) evoHint += passiveSynHint(P, o.id);
     } else if (o.type === 'evo' && o.fusion) {
       const F = FUSIONS[o.fusion], ps = fusionPassives(o.fusion, WEAPONS).filter((id) => P.passives.some((p) => p.id === id));
       color = '#ffe23d'; img = wIcon(o.id, true); name = F.name; type = 'FUSION EVOLUTION';
@@ -1215,13 +1222,13 @@ export const UI = {
     const W = WEAPONS[w.id];
     const lbT = w.lb ? ` · LIMIT BREAK ${w.lb} (+${Math.round(lbBonus(w.lb) * 100)}%)` : '';
     const els = weaponElements(w).map((e) => ELEMENTS[e].name).join(' + '), af = affixLine(w);
-    if (w.asc && ASCENDED[w.asc]) { const A = ASCENDED[w.asc], F = FUSIONS[w.fusion], d = run.dmgBySrc || {}; return [A.name + ' · ASCENDED' + lbT, `${F.name} + ${WEAPONS[A.third].evo.name}`, A.desc, `+${Math.round((ASC_MUL - 1) * 100)}% damage on everything it does.`, 'Elements: ' + els, ...(af ? [af] : []), `Damage dealt this run: ${Math.round((d[w.fusion] || 0) + (d[w.asc] || 0)).toLocaleString()}`].join('\n'); }
-    if (w.fusion) { const F = FUSIONS[w.fusion], A = !w.asc && ASCENDED['asc_' + w.fusion]; return [F.name + (w.evo ? ' · EVOLVED FUSION' : ' · FUSION') + lbT + (run.sigFusion === w.fusion ? ' · SIGNATURE +50%' : ''), 'Fused from ' + WEAPONS[F.a].name + ' + ' + WEAPONS[F.b].name, F.desc, ...(w.evo ? [`Evolved: +${Math.round((FUSION_EVO - 1) * 100)}% damage.`] : [`Evolve it for +${Math.round((FUSION_EVO - 1) * 100)}% damage with ${fusionPassives(w.fusion, WEAPONS).map((id) => PASSIVES[id].name).join(' or ')}.`]), ...(A ? [`Ascends with a max-level ${WEAPONS[A.third].name} once evolved: ${A.name}.`] : []), 'Elements: ' + els, ...(af ? [af] : []), `Damage dealt this run: ${Math.round((run.dmgBySrc || {})[w.fusion] || 0).toLocaleString()}`].join('\n'); }
+    if (w.asc && ASCENDED[w.asc]) { const A = ASCENDED[w.asc], F = FUSIONS[w.fusion], d = run.dmgBySrc || {}; return [A.name + ' · ASCENDED' + lbT, `${F.name} + ${WEAPONS[A.third].evo.name}`, A.desc, `+${Math.round((ASC_MUL - 1) * 100)}% damage on everything it does.`, ...(synOn(run) ? ['Elements: ' + els] : []), ...(af ? [af] : []), `Damage dealt this run: ${Math.round((d[w.fusion] || 0) + (d[w.asc] || 0)).toLocaleString()}`].join('\n'); }
+    if (w.fusion) { const F = FUSIONS[w.fusion], A = !w.asc && ASCENDED['asc_' + w.fusion]; return [F.name + (w.evo ? ' · EVOLVED FUSION' : ' · FUSION') + lbT + (run.sigFusion === w.fusion ? ' · SIGNATURE +50%' : ''), 'Fused from ' + WEAPONS[F.a].name + ' + ' + WEAPONS[F.b].name, F.desc, ...(w.evo ? [`Evolved: +${Math.round((FUSION_EVO - 1) * 100)}% damage.`] : [`Evolve it for +${Math.round((FUSION_EVO - 1) * 100)}% damage with ${fusionPassives(w.fusion, WEAPONS).map((id) => PASSIVES[id].name).join(' or ')}.`]), ...(A ? [`Ascends with a max-level ${WEAPONS[A.third].name} once evolved: ${A.name}.`] : []), ...(synOn(run) ? ['Elements: ' + els] : []), ...(af ? [af] : []), `Damage dealt this run: ${Math.round((run.dmgBySrc || {})[w.fusion] || 0).toLocaleString()}`].join('\n'); }
     const head = (w.evo ? W.evo.name : W.name.toUpperCase()) + ` · LV ${w.level}/5` + lbT + (run.sigWeapon === w.id ? ' · SIGNATURE +50%' : '');
     let rows = [];
     try { rows = w.evo ? [] : run.previewOffer({ type: 'weapon', id: w.id, current: true }); } catch { rows = []; }
     const dealt = (run.dmgBySrc || {})[w.id] || 0;
-    return [head, w.evo ? W.evo.desc : W.desc, ...rows.map(([l, , v]) => `${l}: ${v}`), 'Element: ' + els, ...(af ? [af] : []), `Damage dealt this run: ${Math.round(dealt).toLocaleString()}`].join('\n');
+    return [head, w.evo ? W.evo.desc : W.desc, ...rows.map(([l, , v]) => `${l}: ${v}`), ...(synOn(run) ? ['Element: ' + els] : []), ...(af ? [af] : []), `Damage dealt this run: ${Math.round(dealt).toLocaleString()}`].join('\n');
   },
   previewRows(o, run) {
     let rows = [];
@@ -1354,7 +1361,7 @@ export const UI = {
     set(`<div class="screen overlay">
       <h2 class="big-title">PAUSED</h2>
       <div class="muted mt">${arenaById(run.arena.id).name} · ${DIFFICULTIES[run.diff.id].name} · ${fmtTime(run.time)} · LV ${P.level} · ${fmtNum(run.score)} pts</div>
-      ${synRow(P)}
+      ${synOn(run) ? synRow(P) : ''}
       <div class="build mt tipped" style="justify-content:center">${P.weapons.map((w) => `<div class="it ${w.evo ? 'evo' : ''} ${w.fused ? 'fused' : ''} ${w.asc ? 'asc' : ''} ${w.affix ? 'afx' : ''}" tabindex="0" data-tip="${escapeHtml(UI.weaponTip(run, w))}"><img src="${wIcon(w.id, w.evo)}">${w.fused ? `<img class="f2" src="${wIcon(w.fused, true)}">` : ''}<i>${w.asc ? 'A' : w.fused ? 'F' : w.level}</i></div>`).join('')}${P.passives.map((p) => `<div class="it" tabindex="0" data-tip="${escapeHtml(`${PASSIVES[p.id].name.toUpperCase()} · LV ${p.level}/${PASSIVES[p.id].max}\n${PASSIVES[p.id].desc}`)}"><img src="${pIcon(p.id)}"><i>${p.level}</i></div>`).join('')}${Object.entries(P.mods).map(([id, n]) => `<div class="it mod" tabindex="0" data-tip="${escapeHtml(`${MODULES[id].name.toUpperCase()} · ×${n}/${MODULES[id].max}\n${MODULES[id].desc}`)}"><img src="${mIcon(id)}"><i>×${n}</i></div>`).join('')}${relicItems(P.relics)}${apexItems(P.apex)}</div>
       ${run.mutCount ? `<div class="mt muted" style="font-size:13px">ENEMY MUTATIONS: ${Object.entries(run.mut).map(([id, n]) => `<b style="color:${MUTATIONS[id].color}" title="${escapeHtml(MUTATIONS[id].desc)}">${MUTATIONS[id].name}${n > 1 ? ' ' + n : ''}</b>`).join(' · ')}</div>` : ''}
       <div class="menu mt" style="margin-top:28px">
@@ -1421,8 +1428,9 @@ export const UI = {
           <div class="build">${r.weaponList.map((w) => w.fusion && FUSIONS[w.fusion] ? `<div class="it fused" title="${FUSIONS[w.fusion].name}"><img src="${wIcon(w.id, true)}"><img class="f2" src="${wIcon(w.fused, true)}"><i>F</i></div>` : `<div class="it ${w.evo ? 'evo' : ''}" title="${w.evo ? WEAPONS[w.id].evo.name : WEAPONS[w.id].name}"><img src="${wIcon(w.id, w.evo)}"><i>${w.level}</i></div>`).join('')}${r.passiveList.map((p) => `<div class="it" title="${PASSIVES[p.id].name}"><img src="${pIcon(p.id)}"><i>${p.level}</i></div>`).join('')}${modItems(r.modList || [])}${relicItems(r.relics)}${apexItems(r.apex)}</div>
           ${r.prestigeTo ? `<div class="mres"><span class="gold">★ PRESTIGE ${r.prestigeTo}${prestigeTitle(r.prestigeTo) ? ' · ' + prestigeTitle(r.prestigeTo).toUpperCase() : ''}</span> · +${r.prestigeShards} shards</div>` : ''}
           ${r.masteryXp ? `<div class="mres"><b>${escapeHtml(shipById(r.ship).name)} MASTERY</b> +${r.masteryXp} XP${r.masteryTo > r.masteryFrom ? ` · <span class="gold">LEVEL ${r.masteryTo}!</span> ${SKINS.filter((k) => k.lvl > r.masteryFrom && k.lvl <= r.masteryTo).map((k) => `New skin: ${k.name}.`).join(' ')}${r.masteryFrom < ALT_ULT_LEVEL && r.masteryTo >= ALT_ULT_LEVEL ? ' Second ultimate unlocked in the Hangar.' : ''}` : ` · LV ${r.masteryTo}`}</div>` : ''}
-          ${newAchs.length || unlockedShips.length || r.rushBest || r.heatUnlocked || r.heatRecord || (r.heatSkins && r.heatSkins.length) || (r.newMarks && r.newMarks.length) ? '<h3 class="mt">UNLOCKED</h3>' : ''}
+          ${(r.newFeatures && r.newFeatures.length) || newAchs.length || unlockedShips.length || r.rushBest || r.heatUnlocked || r.heatRecord || (r.heatSkins && r.heatSkins.length) || (r.newMarks && r.newMarks.length) ? '<h3 class="mt">UNLOCKED</h3>' : ''}
           ${r.won && r.mode === 'bossrush' && r.rushBest ? `<div class="ach-pop"><span class="gold">${ico('trophy')}</span><div><b>${r.rushFirst ? 'BOSS RUSH CLEARED' : 'NEW BOSS RUSH RECORD'} · ${DIFFICULTIES[r.difficulty].name}</b><div class="muted">All five bosses in ${fmtTime(r.time)}. Marked on the Launch Bay.</div></div></div>` : ''}
+          ${(r.newFeatures || []).map((f) => `<div class="ach-pop feat"><span style="color:var(--c1)">${ico('star')}</span><div><b>NEW: ${f.name}</b><div class="muted">${escapeHtml(f.desc)}</div></div></div>`).join('')}
           ${r.heatUnlocked ? `<div class="ach-pop"><span style="color:#ff7b1c">${ico('star')}</span><div><b>HEAT UNLOCKED</b><div class="muted">Pick extra rules for Nightmare runs in the launch bay. Higher Heat pays more score and shards.</div></div></div>` : ''}
           ${r.heatRecord ? `<div class="ach-pop"><span style="color:#ff7b1c">${ico('star')}</span><div><b>NEW HEAT RECORD · ${r.heatRecord.now}</b><div class="muted">Previous best here: ${r.heatRecord.prev || 'none'} · +${r.heatRecord.bonus} shards</div></div></div>` : ''}
           ${(r.heatSkins || []).map((id) => { const k = SKINS.find((x) => x.id === id); return k ? `<div class="ach-pop"><span style="color:${k.color}">${ico('star')}</span><div><b>${k.name.toUpperCase()} PAINT UNLOCKED</b><div class="muted">Works on every ship. Equip it in the Hangar.</div></div></div>` : ''; }).join('')}

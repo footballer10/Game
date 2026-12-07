@@ -4,6 +4,7 @@ import { APEX, W_AFFIXES, FACTION_TRAITS, ARENA_FACTION, factionName, MUTATIONS,
 import { WEAPONS, WEAPON_IDS, ULTS, buildOffers, THREAT_MAX, LB_MAX, LB_PER, lbBonus } from './weapons.js';
 import { FUSIONS, FUSION_EVO } from './fusions.js';
 import { elementCounts, passiveElement, synMul } from './elements.js';
+import { featFlags } from './unlocks.js';
 import { ASCENDED, ASC_MUL, updateSpecial } from './ascended.js';
 import { DUEL_W, DUEL_H, DUEL_HP, DUEL_ROUNDS, DuelBot, cleanLoadout, loadoutFusion, evolvesIn } from './duel.js';
 import { AI, initEnemy, Director } from './enemies.js';
@@ -46,7 +47,7 @@ const COMBO_MILESTONES = { 25: ['KILLING SPREE', '#3dff9e'], 50: ['RAMPAGE', '#f
 // so every number that feeds the simulation comes from here, never straight from the local save.
 export function localProfile(shipId) {
   const s = Save.data;
-  return { lab: { ...s.lab }, labOC: { ...(s.labOC || {}) }, mastery: (s.mastery || {})[shipId] || 0, loadout: { ...((s.loadout || {})[shipId] || {}) }, paints: { ...(s.paints || {}) }, heatMax: s.heatMax || 0, fmast: { ...(s.fmast || {}) }, trail: s.trail || null };
+  return { lab: { ...s.lab }, labOC: { ...(s.labOC || {}) }, mastery: (s.mastery || {})[shipId] || 0, loadout: { ...((s.loadout || {})[shipId] || {}) }, paints: { ...(s.paints || {}) }, heatMax: s.heatMax || 0, fmast: { ...(s.fmast || {}) }, trail: s.trail || null, feat: featFlags(s) };
 }
 // the ship as this pilot flies it: mastery paint colour and (from mastery 5) the alternate ultimate
 function shipFor(id, prof) {
@@ -69,6 +70,8 @@ export class Run {
     this.arena = opts.mode === 'gauntlet' ? ARENAS[this.gStage] : arenaById(opts.arena);
     // pilots: one locally, or two in co-op (opts.coop = { local, players: [{ ship, name, prof }] })
     this.pilots = opts.coop ? opts.coop.players : [{ ship: opts.ship, name: Save.data.name || 'PILOT', prof: localProfile(opts.ship) }];
+    // daily and challenge runs must offer everyone the same upgrades, so every feature is on for them
+    if (opts.daily || opts.challenge) this.pilots = this.pilots.map((p) => ({ ...p, prof: { ...p.prof, feat: null } }));
     this.local = opts.coop ? opts.coop.local : 0;
     this.multi = this.pilots.length > 1;
     this.diff = DIFFICULTIES[opts.difficulty] || DIFFICULTIES.normal;
@@ -360,7 +363,7 @@ export class Run {
   }
   createPlayer(cfg, idx) {
     // duels are even: no Lab upgrades or fusion mastery, only cosmetics carry over
-    if (this.duel) { const lo = cleanLoadout(cfg.duel); cfg = { ...cfg, ship: lo.ship, duel: lo, prof: { ...cfg.prof, lab: {}, labOC: {}, fmast: {} } }; }
+    if (this.duel) { const lo = cleanLoadout(cfg.duel); cfg = { ...cfg, ship: lo.ship, duel: lo, prof: { ...cfg.prof, lab: {}, labOC: {}, fmast: {}, feat: null } }; }
     const s = shipFor(cfg.ship, cfg.prof);
     const off = this.multi ? (idx ? 45 : -45) : 0;
     const P = {
@@ -429,7 +432,7 @@ export class Run {
     const P = this.player, sh = this.ship.stats, L = (id) => labLevel(P.prof, id);
     const b = P.buffs;
     // element synergy: linked passives grow stronger with two or more weapons of the same element
-    const ec = elementCounts(P.weapons), pl = (id) => { const e = passiveElement(id); return this.plv(id) * (e ? synMul(ec[e] || 0) : 1); };
+    const ec = this.feat('synergy') ? elementCounts(P.weapons) : {}, pl = (id) => { const e = passiveElement(id); return this.plv(id) * (e ? synMul(ec[e] || 0) : 1); };
     P.syn = ec;
     const st = {};
     const glass = this.mod === 'glass';
@@ -1096,7 +1099,7 @@ export class Run {
       this.dropPickup('chest', b.x, b.y, { big: true });
       if (this.mod !== 'vampire') this.dropPickup('heal', b.x + rand(-40, 40), b.y + rand(-40, 40), { life: 40 });
       this.dropXp(b.x, b.y, b.xp * (1 + Math.min(this.time, 900) / 240) * P.st.xp + 40, 12);
-      if (Object.keys(RELICS).some((id) => !P.relics.includes(id))) { this.relicQueue = (this.relicQueue || 0) + 1; this.relicT = 1.6; }
+      if (this.feat('relics') && Object.keys(RELICS).some((id) => !P.relics.includes(id))) { this.relicQueue = (this.relicQueue || 0) + 1; this.relicT = 1.6; }
     }
     for (let i = 0; i < (b.final ? 20 : 8); i++) this.dropPickup('coin', b.x + rand(-80, 80), b.y + rand(-80, 80));
     if (b.final && this.mode === 'gauntlet') {
@@ -1405,7 +1408,7 @@ export class Run {
     }
     // a chest can also roll an affix onto a weapon that has none (always for a boss chest)
     const bare = P.weapons.filter((w) => !w.affix);
-    if (bare.length && Math.random() < (big ? 1 : 0.3) * (1 + P.st.luck * 0.5)) {
+    if (bare.length && this.feat('affixes') && Math.random() < (big ? 1 : 0.3) * (1 + P.st.luck * 0.5)) {
       const w = bare[Math.floor(Math.random() * bare.length)];
       const used = new Set(P.weapons.map((x) => x.affix).filter(Boolean));
       const fresh = Object.keys(W_AFFIXES).filter((a) => !used.has(a));
@@ -1664,6 +1667,8 @@ export class Run {
   }
   weaponName(w) { return w.asc && ASCENDED[w.asc] ? ASCENDED[w.asc].name : w.fusion ? FUSIONS[w.fusion].name : WEAPONS[w.id].name; }
   // Fusion mastery (from the pilot's profile, so co-op partners agree): +10% for a mastered fusion, +10% more once ascended
+  // whether a feature is unlocked for the acting pilot (missing flags: everything is on)
+  feat(id) { const f = this.player && this.player.prof && this.player.prof.feat; return !f || f[id] !== false; }
   fusionMastery(f) { const m = f && this.player.prof && this.player.prof.fmast ? this.player.prof.fmast[f] || 0 : 0; return 1 + 0.1 * Math.min(2, m); }
   // record mastery in the save; the bonus starts from the next run (the profile is fixed for this one)
   masterFusion(f, tier) {

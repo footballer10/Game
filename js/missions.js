@@ -2,6 +2,7 @@
 import { Save } from './save.js';
 import { RNG, hashString, todayKey } from './util.js';
 import { SHIPS, ARENAS, shipById, arenaById } from './data.js';
+import { featOn } from './unlocks.js';
 
 // kind 'sum' adds a value from each run; 'best' keeps the best single-run value.
 const POOL = [
@@ -29,6 +30,7 @@ function generate(date) {
   const arenas = ARENAS.filter((a, i) => i === 0 || s.beaten[ARENAS[i - 1].id]);
   const pool = POOL.filter((m) => {
     if (m.id === 'win') return s.stats.runs >= 3;
+    if (m.id === 'daily') return featOn('daily');
     if (m.id === 'flawless' || m.id === 'evolve') return s.stats.runs >= 2;
     if (m.id === 'ship') return ships.length >= 2;
     if (m.id === 'arena') return arenas.length >= 2;

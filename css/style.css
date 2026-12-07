@@ -765,3 +765,13 @@ b, strong { font-weight: 700; }
 @media (max-width: 900px) { .duel-wrap { grid-template-columns: 1fr; } .duel-ai { grid-template-columns: 1fr; } }
 .duel-builder .ship-grid { max-height: none; overflow: visible; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); flex: none; }
 .dpick .elem { font-size: 9px; padding: 0 4px; margin-top: 2px; }
+
+/* ---------- Feature unlocks ---------- */
+.next-unlock { --tick: var(--c1); }
+.next-unlock b { display: block; font-family: var(--head); font-size: 17px; letter-spacing: .05em; color: var(--c1); }
+.next-unlock p { margin: 6px 0 10px; color: var(--dim); font-size: 14px; line-height: 1.4; }
+.next-unlock .nu-need { display: flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 12px; letter-spacing: .08em; color: var(--gold); text-transform: uppercase; }
+.next-unlock .nu-need .ico { width: 14px; height: 14px; }
+.ach-pop.feat { background: rgba(34,228,255,.06); border-color: rgba(34,228,255,.3); border-left-color: var(--c1); }
+.ach-pop.feat b { color: var(--c1); }
+.ach-pop.feat > span .ico { width: 22px; height: 22px; }
