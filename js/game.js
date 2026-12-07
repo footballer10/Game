@@ -2,7 +2,7 @@
 import { TAU, clamp, lerp, rand, dist2, segDist2, angleTo, RNG, hashString, SpatialHash, pick } from './util.js';
 import { APEX, MUTATIONS, ENEMIES, ARENAS, arenaById, shipById, DIFFICULTIES, PASSIVES, BOSSES, LAB, SHIPS, ENDLESS_MARKS, MODULES, RELICS, SKINS, ALT_ULT, ALT_ULT_LEVEL, ultById, masteryLevel, masteryPrestige, prestigeShardBonus, skinOk, labLevel, heatScore, heatShards, HEAT_RULES, heatOf } from './data.js';
 import { WEAPONS, WEAPON_IDS, ULTS, buildOffers, THREAT_MAX, LB_MAX, LB_PER, lbBonus } from './weapons.js';
-import { FUSIONS, FUSION_BASE } from './fusions.js';
+import { FUSIONS, FUSION_EVO } from './fusions.js';
 import { AI, initEnemy, Director } from './enemies.js';
 import { BOSS_AI, shardAI } from './bosses.js';
 import { drawBoss, prewarmBoss } from './bossart.js';
@@ -969,7 +969,7 @@ export class Run {
         this.updateLb();
         this.fusions = (this.fusions || 0) + 1;
         this.discover('fusions', o.fusion);
-        this.banners.push({ text: F.name, sub: evolved ? 'EVOLVED FUSION · SLOT FREED' : 'WEAPONS FUSED · SLOT FREED · EVOLVE IT FOR FULL POWER', color: F.color, t: 0, life: 2.8, big: true });
+        this.banners.push({ text: F.name, sub: evolved ? 'EVOLVED FUSION · +40% DAMAGE · SLOT FREED' : 'WEAPONS FUSED · SLOT FREED', color: F.color, t: 0, life: 2.8, big: true });
         this.fx.particles.ring(P.x, P.y, F.color, 600, 0.8, 24);
         this.flash(F.color, 0.35);
         Audio.play('evolve');
@@ -995,7 +995,7 @@ export class Run {
         this.updateLb();
         Audio.play('evolve');
         this.flash(F.color, 0.5);
-        this.banners.push({ text: F.name, sub: 'FUSION EVOLVED · FULL POWER', color: F.color, t: 0, life: 2.4 });
+        this.banners.push({ text: F.name, sub: 'FUSION EVOLVED · +40% DAMAGE', color: F.color, t: 0, life: 2.4 });
         this.grid.impulse(P.x, P.y, 1500, 600);
         this.fx.particles.burst(P.x, P.y, F.color, 60, 600, 0.9, 5);
       }
@@ -1403,7 +1403,7 @@ export class Run {
   updateLb() {
     this.lbMul = {};
     for (const w of this.player.weapons) {
-      const m = (1 + lbBonus(w.lb || 0)) * (w.fusion && !w.evo ? FUSION_BASE : 1);
+      const m = (1 + lbBonus(w.lb || 0)) * (w.fusion && w.evo ? FUSION_EVO : 1);
       if (m !== 1) this.lbMul[w.fusion || w.id] = m;
     }
   }

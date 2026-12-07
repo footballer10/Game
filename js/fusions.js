@@ -906,8 +906,8 @@ const POW = { tesla: 2.7, gauss: 1.0, rocket: 3.4, dragon: 2.7, cluster: 1.4, mo
 for (const k of Object.keys(FUSIONS)) FUSIONS[k].pow = POW[k] || 1;
 export const FUSION_IDS = Object.keys(FUSIONS);
 export const fusionOf = (a, b) => FUSION_IDS.find((id) => { const f = FUSIONS[id]; return (f.a === a && f.b === b) || (f.a === b && f.b === a); }) || null;
-// a fusion fused from two unevolved weapons deals this share of its full damage until it is evolved
-export const FUSION_BASE = 0.7;
+// an evolved fusion (fused from an evolved weapon, or evolved later) deals this much more damage
+export const FUSION_EVO = 1.4;
 // the passives that can evolve a fusion: either parent weapon's evolution partner
 export const fusionPassives = (f, WEAPONS) => [WEAPONS[FUSIONS[f].a].evo.passive, WEAPONS[FUSIONS[f].b].evo.passive];
 export const fusionsFor = (id) => FUSION_IDS.filter((f) => FUSIONS[f].a === id || FUSIONS[f].b === id);

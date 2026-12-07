@@ -1,7 +1,7 @@
 // DOM-based menus and overlays.
 import { ARENAS, SHIPS, DIFFICULTIES, DIFF_ORDER, PASSIVES, ENEMIES, BOSSES, LAB, labCost, ACHIEVEMENTS, MODIFIERS, TIPS, shipById, arenaById, ENDLESS_MARKS, MODULES, RELICS, APEX, MUTATIONS, HEAT_RULES, HEAT_MAX, heatOf, heatKey, heatScore, heatShards, SKINS, ALT_ULT, ALT_ULT_LEVEL, ultById, masteryLevel, masteryNeed, MASTERY_MAX, masteryPrestige, prestigeTitle, prestigeShardBonus, PRESTIGE_XP, skinOk, LAB_OC, OC_MAX, ocCost } from './data.js';
 import { WEAPONS, WEAPON_IDS, LB_MAX, LB_PER, lbBonus } from './weapons.js';
-import { FUSIONS, FUSION_BASE, fusionPassives } from './fusions.js';
+import { FUSIONS, FUSION_EVO, fusionPassives } from './fusions.js';
 import { Save } from './save.js';
 import { Audio } from './audio.js';
 import { Input } from './input.js';
@@ -979,7 +979,7 @@ export const UI = {
     } else if (o.type === 'evo' && o.fusion) {
       const F = FUSIONS[o.fusion], ps = fusionPassives(o.fusion, WEAPONS).filter((id) => P.passives.some((p) => p.id === id));
       color = '#ffe23d'; img = wIcon(o.id, true); name = F.name; type = 'FUSION EVOLUTION';
-      desc = `Unlock this fusion's full power: +${Math.round((1 / FUSION_BASE - 1) * 100)}% damage.`;
+      desc = `Evolve this fusion: +${Math.round((FUSION_EVO - 1) * 100)}% damage.`;
       lvl = `${F.name} + ${ps.map((id) => PASSIVES[id].name).join(' or ')}`;
     } else if (o.type === 'evo') {
       const W = WEAPONS[o.id];
@@ -989,7 +989,7 @@ export const UI = {
       color = F.color; img = wIcon(o.id, true); name = F.name; type = 'WEAPON FUSION';
       const wn = (id) => { const x = P.weapons.find((q) => q.id === id); return x && x.evo ? WEAPONS[id].evo.name : WEAPONS[id].name.toUpperCase(); };
       const evoP = fusionPassives(o.fusion, WEAPONS).map((id) => PASSIVES[id].name);
-      desc = `${F.desc} Replaces ${wn(o.id)} and ${wn(o.b)}, freeing a weapon slot. ${o.evo ? 'Starts evolved, because one of them already is.' : `Starts unevolved at ${Math.round(FUSION_BASE * 100)}% power. Evolve it with ${evoP.join(' or ')}.`}`;
+      desc = `${F.desc} Replaces ${wn(o.id)} and ${wn(o.b)}, freeing a weapon slot. ${o.evo ? `Starts evolved (+${Math.round((FUSION_EVO - 1) * 100)}% damage), because one of them already is.` : `Evolve it later with ${evoP.join(' or ')} for +${Math.round((FUSION_EVO - 1) * 100)}% damage.`}`;
       lvl = `<span class="fus"><img src="${wIcon(o.id, true)}">+<img src="${wIcon(o.b, true)}"></span>`;
     } else if (o.type === 'mod') {
       const M = MODULES[o.id], cur = P.mods[o.id] || 0;
@@ -1025,7 +1025,7 @@ export const UI = {
   weaponTip(run, w) {
     const W = WEAPONS[w.id];
     const lbT = w.lb ? ` · LIMIT BREAK ${w.lb} (+${Math.round(lbBonus(w.lb) * 100)}%)` : '';
-    if (w.fusion) { const F = FUSIONS[w.fusion]; return [F.name + (w.evo ? ' · EVOLVED FUSION' : ' · FUSION') + lbT + (run.sigFusion === w.fusion ? ' · SIGNATURE +50%' : ''), 'Fused from ' + WEAPONS[F.a].name + ' + ' + WEAPONS[F.b].name, F.desc, ...(w.evo ? [] : [`Unevolved: ${Math.round(FUSION_BASE * 100)}% power. Evolve it with ${fusionPassives(w.fusion, WEAPONS).map((id) => PASSIVES[id].name).join(' or ')}.`]), `Damage dealt this run: ${Math.round((run.dmgBySrc || {})[w.fusion] || 0).toLocaleString()}`].join('\n'); }
+    if (w.fusion) { const F = FUSIONS[w.fusion]; return [F.name + (w.evo ? ' · EVOLVED FUSION' : ' · FUSION') + lbT + (run.sigFusion === w.fusion ? ' · SIGNATURE +50%' : ''), 'Fused from ' + WEAPONS[F.a].name + ' + ' + WEAPONS[F.b].name, F.desc, ...(w.evo ? [`Evolved: +${Math.round((FUSION_EVO - 1) * 100)}% damage.`] : [`Evolve it for +${Math.round((FUSION_EVO - 1) * 100)}% damage with ${fusionPassives(w.fusion, WEAPONS).map((id) => PASSIVES[id].name).join(' or ')}.`]), `Damage dealt this run: ${Math.round((run.dmgBySrc || {})[w.fusion] || 0).toLocaleString()}`].join('\n'); }
     const head = (w.evo ? W.evo.name : W.name.toUpperCase()) + ` · LV ${w.level}/5` + lbT + (run.sigWeapon === w.id ? ' · SIGNATURE +50%' : '');
     let rows = [];
     try { rows = w.evo ? [] : run.previewOffer({ type: 'weapon', id: w.id, current: true }); } catch { rows = []; }
