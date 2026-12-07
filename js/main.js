@@ -15,6 +15,8 @@ import { ACHIEVEMENTS, SHIPS, ENEMIES, BOSSES, PASSIVES, MODIFIERS, arenaById , 
 import { WEAPONS } from './weapons.js';
 import { boardKey } from './leaderboard.js';
 import { Missions } from './missions.js';
+import { AI_LEVELS, aiLoadout, cleanLoadout } from './duel.js';
+import { localProfile } from './game.js';
 import { TAU, rand, pick } from './util.js';
 
 Save.load();
@@ -136,7 +138,7 @@ const App = {
   run: null,
   lastOpts: null,
   startRun(opts) {
-    if (opts.coop) return this.startCoop(opts);
+    if (opts.coop && !opts.duelAI) return this.startCoop(opts);
     const saveable = opts.mode === 'endless' || opts.mode === 'gauntlet';
     if (saveable && !opts.resume && Save.data.suspended && !confirm('Starting a new Endless or Gauntlet run will discard your saved run. Continue?')) return;
     if (saveable) { Save.data.suspended = null; Save.save(); }
@@ -150,9 +152,37 @@ const App = {
       onEnd: (summary) => this.onEnd(summary),
     });
     if (run.mod) run.modName = (MODIFIERS.find((m) => m.id === opts.mod) || {}).name;
-    run.tutorial = !Save.data.seenTutorial;
+    run.tutorial = !Save.data.seenTutorial && opts.mode !== 'duel';
     this.run = run;
     document.body.classList.add('in-run');
+  },
+  // duel against the computer: a fresh random opponent each time
+  startDuelAI(level, lo) {
+    const s = Save.data, me = cleanLoadout(lo), foe = aiLoadout();
+    const names = { easy: 'ROOKIE AI', normal: 'VETERAN AI', hard: 'ACE AI' };
+    this.startRun({
+      mode: 'duel', arena: 'grid', difficulty: 'normal', duelAI: level, ship: me.ship,
+      coop: { local: 0, players: [{ name: (s.name || 'PILOT').slice(0, 12), ship: me.ship, prof: localProfile(me.ship), duel: me }, { name: names[level] || 'AI', ship: foe.ship, prof: { lab: {}, mastery: 0, loadout: {}, paints: {} }, duel: foe }] },
+    });
+  },
+  onDuelEnd(r) {
+    const d = Save.data.duel || (Save.data.duel = { loadout: null, wins: 0, losses: 0, aiWins: {} });
+    document.body.classList.remove('in-run');
+    r.shards = 0;
+    if (r.winner !== null && r.reason !== 'abandoned') {
+      if (r.won) d.wins++; else d.losses++;
+      if (r.won && r.ai) {
+        const L = AI_LEVELS[r.ai];
+        r.firstWin = !(d.aiWins || {})[r.ai];
+        r.shards = L.reward * (r.firstWin ? 3 : 1);
+        d.aiWins = { ...(d.aiWins || {}), [r.ai]: ((d.aiWins || {})[r.ai] || 0) + 1 };
+      } else if (r.won && r.online) r.shards = 25;
+      Save.data.shards += r.shards; Save.data.totalShards += r.shards;
+    }
+    Save.save();
+    Audio.music('menu');
+    Audio.play(r.won ? 'victory' : 'defeat');
+    UI.duelResults(r);
   },
   // co-op: both machines build the same run from the same seed, then advance it in lockstep
   startCoop(opts) {
@@ -280,6 +310,7 @@ const App = {
     return { fresh, ships };
   },
   onEnd(r) {
+    if (r.duel) return this.onDuelEnd(r);
     const s = Save.data, st = s.stats;
     document.body.classList.remove('in-run');
     st.runs++;

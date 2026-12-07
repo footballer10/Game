@@ -729,3 +729,39 @@ b, strong { font-weight: 700; }
 .syn-row { display: flex; flex-wrap: wrap; gap: 6px 16px; justify-content: center; margin-top: 10px; font-size: 13px; color: var(--mute); }
 .trail-btn { margin-left: 8px; padding: 3px 9px; font-size: 11px; border-color: var(--tc); }
 .trail-btn.on { background: var(--tc); color: #05060c; }
+
+/* duels */
+.menu .btn.duelbtn { padding: 11px 22px; border-color: #ff2b55; color: #ff6b84; background: rgba(255,43,85,.07); }
+.menu .btn.duelbtn .ms2 { margin-left: auto; font-size: 11px; letter-spacing: .08em; color: var(--dim); font-family: var(--mono); }
+.duel-wrap { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 14px; flex: 1; min-height: 0; overflow: auto; }
+.duel-builder { overflow: auto; }
+.duel-side { gap: 12px; overflow: auto; }
+.ship-grid.small .ship-card img { width: 44px; height: 44px; }
+.ship-card.locked { opacity: .35; cursor: default; }
+.duel-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.dpick { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; text-align: left; padding: 6px 8px; background: rgba(255,255,255,.03); border: 1px solid var(--hair2); color: var(--text); cursor: pointer; font: 600 13px var(--body); }
+.dpick img { width: 28px; height: 28px; }
+.dpick span { flex: 1; min-width: 0; }
+.dpick em { flex-basis: 100%; font-style: normal; font-size: 10px; color: var(--gold); font-family: var(--mono); letter-spacing: .04em; }
+.dpick.on { border-color: var(--cc); background: color-mix(in srgb, var(--cc) 14%, transparent); box-shadow: inset 0 0 0 1px var(--cc); }
+.duel-fuse { display: block; margin-top: 12px; font-size: 14px; cursor: pointer; }
+.duel-me { display: flex; gap: 12px; align-items: center; }
+.duel-me img { width: 64px; height: 64px; }
+.duel-build { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+.db-w { display: flex; gap: 8px; align-items: center; border-left: 3px solid var(--cc); padding-left: 8px; }
+.db-w img { width: 30px; height: 30px; }
+.db-w b { display: block; font-family: var(--head); letter-spacing: .03em; color: var(--cc); }
+.db-w span { font-size: 11px; color: var(--mute); font-family: var(--mono); }
+.db-p { display: flex; gap: 4px; }
+.db-p img { width: 26px; height: 26px; }
+.duel-build .syn-row { justify-content: flex-start; margin-top: 4px; }
+.duel-ai { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.duel-ai .btn { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px; text-align: left; white-space: normal; }
+.duel-ai .btn span { font-size: 12px; color: var(--mute); font-family: var(--body); letter-spacing: 0; }
+.duel-ai .btn .gold { color: var(--gold); font-family: var(--mono); }
+.duel-lobby { display: flex; gap: 16px; align-items: stretch; justify-content: center; flex-wrap: wrap; margin: 16px 0; }
+.duel-card { width: 340px; max-width: 100%; }
+.duel-vs { align-self: center; font: 700 34px var(--head); color: #ff2b55; letter-spacing: .1em; }
+@media (max-width: 900px) { .duel-wrap { grid-template-columns: 1fr; } .duel-ai { grid-template-columns: 1fr; } }
+.duel-builder .ship-grid { max-height: none; overflow: visible; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); flex: none; }
+.dpick .elem { font-size: 9px; padding: 0 4px; margin-top: 2px; }

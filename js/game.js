@@ -5,6 +5,7 @@ import { WEAPONS, WEAPON_IDS, ULTS, buildOffers, THREAT_MAX, LB_MAX, LB_PER, lbB
 import { FUSIONS, FUSION_EVO } from './fusions.js';
 import { elementCounts, passiveElement, synMul } from './elements.js';
 import { ASCENDED, ASC_MUL, updateSpecial } from './ascended.js';
+import { DUEL_W, DUEL_H, DUEL_HP, DUEL_ROUNDS, DuelBot, cleanLoadout, loadoutFusion, evolvesIn } from './duel.js';
 import { AI, initEnemy, Director } from './enemies.js';
 import { BOSS_AI, shardAI, applyVariant, variantUpdate, VARIANT_NAMES } from './bosses.js';
 import { drawBoss, prewarmBoss } from './bossart.js';
@@ -77,6 +78,9 @@ export class Run {
     this.heat = heatOf(this.heatCfg);
     this.mod = opts.mode === 'daily' ? opts.mod || null : null; // modifiers belong to the Daily Challenge only
     this.W = this.arena.w; this.H = this.arena.h;
+    // Duels: two pilots in a compact arena, no enemies, no levelling
+    this.duel = opts.mode === 'duel';
+    if (this.duel) { this.W = DUEL_W; this.H = DUEL_H; }
     const seed = opts.seed !== undefined ? opts.seed : (Math.random() * 2 ** 32) >>> 0;
     this.seed = seed;
     this.offerRng = new RNG(seed ^ 0x9e3779b9);
@@ -115,9 +119,10 @@ export class Run {
     this.director = new Director(this);
     this.players = this.pilots.map((c, i) => this.createPlayer(c, i));
     this.player = this.players[this.local];
+    if (this.duel) this.setupDuel(opts);
     this.view = null;
     this.endless = { next: 120, idx: 0, ev: 180, evIdx: Math.floor(Math.random() * 4) };
-    Audio.music(this.mode === 'bossrush' ? 'boss' : this.arena.music);
+    Audio.music(this.mode === 'bossrush' || this.duel ? 'boss' : this.arena.music);
     Audio.setIntensity(0);
     if (this.mode === 'bossrush') {
       this.levelQueue = 15;
@@ -126,6 +131,116 @@ export class Run {
       this.rushGap = 2.5;
     }
     if (opts.resume) this.applySnapshot(opts.resume);
+  }
+
+  // ---------------- Duels ----------------
+  applyLoadout(P, lo) {
+    P.weapons = []; P.passives = [];
+    this.sigWeapon = null; this.sigFusion = null;
+    for (const id of lo.weapons) { const w = this.addWeapon(id); w.level = 5; w.evo = evolvesIn(lo, id); }
+    P.passives = lo.passives.map((id) => ({ id, level: PASSIVES[id].max }));
+    const fu = lo.fuse ? loadoutFusion(lo) : null;
+    if (fu) {
+      const a = P.weapons.find((w) => w.id === fu.a), bi = P.weapons.findIndex((w) => w.id === fu.b);
+      const bw = P.weapons.splice(bi, 1)[0];
+      a.fused = fu.b; a.fusion = fu.f; a.fname = FUSIONS[fu.f].name; a.evo = !!(a.evo || bw.evo);
+    }
+    P.loadout = lo;
+    this.updateLb();
+    this.recompute(true);
+    P.hp = P.st.maxHp; P.dashCharges = P.st.dashMax;
+  }
+  setupDuel(opts) {
+    this.duelWins = [0, 0]; this.round = 0; this.duelOver = 0; this.duelCount = 0;
+    if (opts.duelAI) this.duelBot = new DuelBot(opts.duelAI);
+    this.duelAI = opts.duelAI || null;
+    // each pilot has a body the other pilot's weapons can hit (it follows the ship every tick)
+    this.avatars = this.players.map((P) => ({
+      id: EID++, avatar: true, owner: P.idx, type: 'avatar', def: { name: P.name, score: 0, xp: 0 }, x: P.x, y: P.y, vx: 0, vy: 0, kx: 0, ky: 0,
+      r: P.r + 3, hp: 1, maxHp: 1, color: P.ship.color, heavy: true, hitT: {}, flash: 0, shield: 0, burn: 0, burnT: 0, burnAcc: 0, stun: 0, spawnT: 0, fade: 1, dmg: 0, xp: 0, score: 0, dead: false,
+    }));
+    // queries made while a pilot's weapons act never see that pilot's own body
+    const q = this.hash.query.bind(this.hash);
+    this.hash.query = (x, y, r, fn) => q(x, y, r, (e) => (e.avatar && e.owner === this.player.idx ? undefined : fn(e)));
+    this.dmgTo = [0, 0];
+    this.startRound();
+  }
+  startRound() {
+    this.round++;
+    this.bullets = []; this.objs = []; this.beams = []; this.lightnings = []; this.warnZones = [];
+    this.enemies = this.avatars.slice();
+    const keep = this.player;
+    this.players.forEach((P, i) => {
+      this.player = P;
+      P.buffs = {}; this.recompute(true);
+      P.x = this.W / 2 + (i ? 1 : -1) * this.W * 0.3; P.y = this.H / 2; P.vx = P.vy = 0; P.kickX = P.kickY = 0; P.trail = [];
+      P.aim = i ? Math.PI : 0;
+      P.hp = P.st.maxHp; P.ult = 0; P.ultLock = 0; P.ultBudget = 14; P.dashCharges = P.st.dashMax; P.invuln = 0; P.stunT = 0; P.slowT = 0; P.chill = 0;
+      for (const w of P.weapons) { w.t = 0.4; w.st = 1.5; if (w.sub) w.sub.t = 0.4; }
+    });
+    this.player = keep;
+    for (const a of this.avatars) { a.burn = 0; a.burnT = 0; a.burnAcc = 0; a.dead = false; a.hitT = {}; }
+    this.duelCount = 2.4;
+    this.banners.push({ text: 'ROUND ' + this.round, sub: `${this.players[0].name} ${this.duelWins[0]} – ${this.duelWins[1]} ${this.players[1].name}`, color: '#ffffff', t: 0, life: 2.2 });
+    Audio.play('warning');
+  }
+  updateDuel(dt) {
+    if (this.duelCount > 0) { const before = Math.ceil(this.duelCount); this.duelCount -= dt; if (this.duelCount <= 0) { this.banners.push({ text: 'FIGHT', color: '#ff2b55', t: 0, life: 1, small: true }); Audio.play('levelup'); } else if (Math.ceil(this.duelCount) !== before) Audio.play('select'); }
+    if (this.duelOver > 0) {
+      this.duelOver -= dt;
+      if (this.duelOver <= 0) {
+        const w = this.duelWins.findIndex((n) => n >= DUEL_ROUNDS);
+        if (w >= 0) { this.duelWinner = w; this.won = w === this.local; this.finish(); }
+        else this.startRound();
+      }
+    }
+  }
+  // one pilot's weapons hit the other pilot
+  duelHit(e, amt, crit, o, af) {
+    const Q = this.players[e.owner], P = this.player;
+    if (Q.invuln > 0 || this.duelCount > 0 || this.duelOver > 0 || (Q.buffs && Q.buffs.aegis > 0)) return 0;
+    // armour shaves a share off each hit instead of a flat amount, since weapons hit pilots very differently
+    amt *= (1 - Math.min(0.45, Math.max(0, Q.st.armor) * 0.03)) * (Q.st.dmgTaken || 1);
+    Q.hp -= amt / DUEL_HP;
+    Q.hurtT = 0.12;
+    this.dmgTo[e.owner] += amt;
+    P.dmgDealt = (P.dmgDealt || 0) + amt;
+    (P.dmgBy || (P.dmgBy = {}))[this.src] = ((P.dmgBy || {})[this.src] || 0) + amt;
+    if (P.idx === this.local) { this.damageDealt += amt; this.dmgBySrc[this.src] = (this.dmgBySrc[this.src] || 0) + amt; }
+    e.flash = 0.08;
+    if (o.burn) { e.burn = Math.max(e.burn, o.burn); e.burnT = 2.5; e.burnSrc = this.src; e.burnOwner = P; }
+    if (af === 'freeze') Q.chill = 1;
+    if (o.knock) { const k = Math.min(260, o.knock) * 0.6; let kx = o.kx, ky = o.ky; if (kx === undefined) { const a = angleTo(P.x, P.y, Q.x, Q.y); kx = Math.cos(a); ky = Math.sin(a); } Q.kickX += kx * k; Q.kickY += ky * k; }
+    if (Save.data.settings.dmgNumbers && !o.noText) { const v = Math.round(amt); if (v >= 1) this.fx.texts.add(Q.x, Q.y - 22, crit ? v + '!' : String(v), crit ? '#ffe23d' : (o.color || '#ffffff'), crit ? 16 : 12, crit ? 0.7 : 0.5); }
+    // dealing damage charges your ultimate: about two thirds of a full hull fills it
+    if (this.src !== 'ult') this.gainUlt(amt / (Q.st.maxHp * DUEL_HP) * 150 * P.st.ultRate);
+    if (Q.idx === this.local) { this.hurtA = Math.min(0.5, this.hurtA + 0.05); }
+    Audio.play(crit ? 'crit' : 'hit', 1 + Math.random() * 0.3);
+    if (Q.hp <= 0 && !(this.duelOver > 0)) this.endRound(P.idx);
+    return amt;
+  }
+  endRound(w) {
+    const L = this.players[1 - w];
+    L.hp = 0;
+    this.duelWins[w]++;
+    this.duelOver = 2.6;
+    this.bullets = []; this.objs = [];
+    this.fx.particles.burst(L.x, L.y, L.ship.color, 90, 700, 1.2, 5);
+    this.fx.particles.ring(L.x, L.y, '#ffffff', 420, 0.8, 18);
+    this.grid.impulse(L.x, L.y, 2200, 700);
+    this.shake(0.7); this.flash('#ffffff', 0.5);
+    Audio.play('bossdie');
+    const last = this.duelWins[w] >= DUEL_ROUNDS;
+    this.banners.push({ text: last ? this.players[w].name + ' WINS' : 'ROUND TO ' + this.players[w].name, sub: `${this.duelWins[0]} – ${this.duelWins[1]}`, color: this.players[w].ship.color, t: 0, life: 2.4 });
+  }
+  duelSummary() {
+    const P = this.players[this.local];
+    return {
+      mode: 'duel', duel: true, won: !!this.won, reason: this.reason || (this.won ? 'victory' : 'destroyed'), time: this.time, ship: P.ship.id, arena: this.arena.id, difficulty: 'normal',
+      ai: this.duelAI, online: !!this.net, wins: [...(this.duelWins || [0, 0])], winner: this.duelWinner ?? null, local: this.local, rounds: this.round,
+      players: this.players.map((Q) => ({ name: Q.name, ship: Q.ship.id, color: Q.ship.color, damage: Math.round(Q.dmgDealt || 0), dmgBy: { ...(Q.dmgBy || {}) }, loadout: Q.loadout, weapons: Q.weapons.map((w) => ({ id: w.id, evo: w.evo, fusion: w.fusion, fused: w.fused })) })),
+      dmgBySrc: this.dmgBySrc, damage: Math.round(this.damageDealt), kills: 0, score: 0, shards: 0,
+    };
   }
 
   // ---------------- Suspend / resume (Endless) ----------------
@@ -244,6 +359,8 @@ export class Run {
     return (h >>> 0).toString(36) + '.' + this.state;
   }
   createPlayer(cfg, idx) {
+    // duels are even: no Lab upgrades or fusion mastery, only cosmetics carry over
+    if (this.duel) { const lo = cleanLoadout(cfg.duel); cfg = { ...cfg, ship: lo.ship, duel: lo, prof: { ...cfg.prof, lab: {}, labOC: {}, fmast: {} } }; }
     const s = shipFor(cfg.ship, cfg.prof);
     const off = this.multi ? (idx ? 45 : -45) : 0;
     const P = {
@@ -267,6 +384,7 @@ export class Run {
     if (wid === 'random') wid = WEAPON_IDS[Math.floor(this.offerRng.next() * WEAPON_IDS.length)];
     this.addWeapon(wid);
     this.sigWeapon = wid; // the ship's own weapon hits harder for the whole run
+    if (this.duel) this.applyLoadout(P, cfg.duel);
     return P;
   }
   gainUlt(amt) {
@@ -665,11 +783,12 @@ export class Run {
   damage(target, amount, o = {}) {
     const e = target.parent || target;
     if (e.dead || e.spawnT > 0 || e.invuln || e.invulnT > 0 || e.hidden) return 0;
+    if (e.avatar && e.owner === this.player.idx) return 0; // your own weapons never hit you
     const P = this.player, st = P.st;
     const af = (P.affixBy && P.affixBy[this.src]) || null;
     const crit = o.crit !== undefined ? o.crit : (P.buffs.phase > 0 || Math.random() < st.crit + (af === 'keen' ? 0.15 : 0));
     let amt = amount * (crit ? st.critDmg : 1) * (e.dazed ? 1.5 : 1) * (this.src === this.sigWeapon || this.src === this.sigFusion ? SIG_BONUS : 1);
-    { const F = FUSIONS[this.src]; if (F) amt *= F.pow; }
+    { const F = FUSIONS[this.src]; if (F) amt *= F.pow * (this.duel ? 0.6 : 1); } // in duels a fusion is a sidegrade, not a power spike
     amt *= this.lbMul[this.src] || 1;
     if (af === 'heavy') { amt *= 1.2; if (o.knock) o = { ...o, knock: o.knock * 2 }; }
     else if (af === 'execute' && e.hp < e.maxHp * 0.3) amt *= 1.6;
@@ -681,6 +800,7 @@ export class Run {
       if (e.bucket > cap * 1.5) { amt *= 0.25; e.resist = 0.15; }
       e.bucket = (e.bucket || 0) + amt;
     }
+    if (e.avatar) return this.duelHit(e, amt, crit, o, af);
     if (e.shield > 0) {
       const ab = Math.min(e.shield, amt);
       e.shield -= ab; amt -= ab;
@@ -1382,6 +1502,7 @@ export class Run {
   }
   finish() {
     this.state = 'ended';
+    if (this.duel) { this.player = this.players[this.local]; this.hook('onEnd', this.duelSummary()); return; }
     const P = this.player = this.players[this.local];
     const won = !!this.won;
     if (won) {
@@ -1416,6 +1537,7 @@ export class Run {
   update(rawDt) {
     // single player reads the devices directly; co-op inputs are fed in by the lockstep before each tick
     if (!this.net) this.player.input = this.sampleLocalInput();
+    if (this.duelBot && this.state === 'play') { const me = this.players[1 - this.local]; me.input = this.duelBot.input(this, me, this.players[this.local]); }
     // co-op: every tick starts from the same acting player on both machines, and ends on the local one for drawing
     this.player = this.players[0];
     try { this.step(rawDt); } finally { this.player = this.players[this.local]; }
@@ -1437,7 +1559,8 @@ export class Run {
     if (playing) this.time += gdt;
     this.eachPlayer(() => this.updatePlayer(gdt, playing), false);
     if (this.multi && playing) this.updateRevives(gdt);
-    if (playing && !(this.stageT > 0)) this.updateTimeline(gdt);
+    if (this.duel && playing) this.updateDuel(dt);
+    if (playing && !(this.stageT > 0) && !this.duel) this.updateTimeline(gdt);
     // cumulative damage snapshot every 10s for the results chart
     if (playing && this.time >= this.dmgSnapT) { this.dmgTime.push({ t: Math.round(this.time + this.gTime), d: { ...this.dmgBySrc } }); this.dmgSnapT += 10; }
     if (playing && this.mode === 'endless') {
@@ -1449,14 +1572,14 @@ export class Run {
       this.markT = this.time;
     }
     if (this.stageT > 0 && this.state === 'play' && !this.relicQueue && !this.levelQueue) { this.stageT -= dt; if (this.stageT <= 0) this.nextStage(); }
-    if (playing && !(this.stageT > 0)) { this.director.update(gdt, this.time); this.updateThreat(gdt); this.updateMutations(); }
+    if (playing && !(this.stageT > 0) && !this.duel) { this.director.update(gdt, this.time); this.updateThreat(gdt); this.updateMutations(); }
     // announce the arena's faction once its first members are about
     if (playing && !this.duel && this.time > 4 && this.facShown !== this.arena.id) {
       this.facShown = this.arena.id;
       const f = ARENA_FACTION[this.arena.id];
       if (f) this.banners.push({ text: 'FACTION · ' + factionName(this.arena.id), sub: (f === 'all' ? 'ALL FOUR FACTIONS FIGHT HERE' : FACTION_TRAITS[f].desc).toUpperCase(), color: f === 'all' ? '#ff2bd6' : FACTION_TRAITS[f].color, t: 0, life: 3.4, small: true });
     }
-    if (playing) this.updateSurge(gdt);
+    if (playing && !this.duel) this.updateSurge(gdt);
     this.hazards.update(gdt);
     // world time scale for enemies
     let edt = gdt;
@@ -1472,7 +1595,7 @@ export class Run {
     this.objs = this.objs.filter((o) => { this.src = o.src || 'other'; if (this.multi && o.owner) this.player = o.owner; return o.update(gdt) !== false; });
     this.src = 'other';
     this.player = this.players[0];
-    if (playing) this.updateCrates(gdt);
+    if (playing && !this.duel) this.updateCrates(gdt);
     this.updatePickups(gdt);
     // effects
     for (const b of this.beams) b.life -= gdt;
@@ -1494,7 +1617,7 @@ export class Run {
     // music follows the action: crowd size, combo and bosses can push it above the clock-based level
     const byTime = t < 20 ? 0 : t < 75 ? 1 : t < 150 ? 2 : 3;
     const byAction = this.bosses.length ? 3 : this.enemies.length > 160 || this.combo > 100 ? 3 : this.enemies.length > 80 || this.combo > 40 ? 2 : this.enemies.length > 25 ? 1 : 0;
-    Audio.setIntensity(this.mode === 'bossrush' ? 3 : Math.max(byTime, byAction));
+    Audio.setIntensity(this.mode === 'bossrush' || this.duel ? 3 : Math.max(byTime, byAction));
     Audio.setDanger(this.state === 'play' && this.player.hp < this.player.st.maxHp * 0.3);
     // level up
     if (playing && this.levelQueue > 0 && !this.warning) this.openLevelUp();
@@ -1558,7 +1681,7 @@ export class Run {
     this.lbMul = {};
     for (const w of this.player.weapons) {
       const lb = 1 + lbBonus(w.lb || 0), mast = this.fusionMastery(w.fusion);
-      const m = lb * (w.fusion && w.evo ? FUSION_EVO : 1) * (w.asc ? ASC_MUL : 1) * mast;
+      const m = lb * (w.fusion && w.evo && !this.duel ? FUSION_EVO : 1) * (w.asc ? ASC_MUL : 1) * mast;
       if (m !== 1) this.lbMul[w.fusion || w.id] = m;
       if (w.asc) this.lbMul[w.asc] = lb * ASC_MUL * mast;
     }
@@ -1644,6 +1767,12 @@ export class Run {
     P.invuln = Math.max(0, P.invuln - dt);
     P.hurtT = Math.max(0, P.hurtT - dt);
     if ((!playing && this.state !== 'victory') || P.down) { P.vx *= 0.9; P.vy *= 0.9; return; }
+    // duels: nobody moves during the round count-in, and Time Stop freezes the other pilot
+    if (this.duel) {
+      if (P.slowT > 0) P.slowT -= dt;
+      if (P.stunT > 0) P.stunT -= dt;
+      if (this.duelCount > 0 || this.duelOver > 0 || P.stunT > 0) { P.vx *= 0.85; P.vy *= 0.85; P.x = clamp(P.x + P.vx * dt, P.r, this.W - P.r); P.y = clamp(P.y + P.vy * dt, P.r, this.H - P.r); return; }
+    }
     // aim (from this pilot's input: 1 = stick direction, 2 = auto-aim, 3 = world point)
     const I = P.input || NOIN;
     if (I.aim === 1) {
@@ -1658,11 +1787,11 @@ export class Run {
     }
     // focus fire
     P.focus = !!I.focus && this.state === 'play';
-    P.fireMult = P.focus ? 1.35 : 1;
+    P.fireMult = (P.focus ? 1.35 : 1) * (P.slowT > 0 ? 0.6 : 1);
     // movement
     const mv = { x: I.mx || 0, y: I.my || 0 };
     if (P.chill > 0) P.chill -= dt;
-    const sp = st.speed * (P.focus ? 0.62 : 1) * this.hazards.speedFactorAt(P.x, P.y) ** 0.5 * (P.chill > 0 ? 0.7 : 1);
+    const sp = st.speed * (P.focus ? 0.62 : 1) * (P.slowT > 0 ? 0.55 : 1) * this.hazards.speedFactorAt(P.x, P.y) ** 0.5 * (P.chill > 0 ? 0.7 : 1);
     const ice = this.hazards.onIce(P.x, P.y);
     const traction = ice ? 2.2 : 14;
     P.vx += (mv.x * sp - P.vx) * Math.min(1, dt * traction);
@@ -1696,6 +1825,12 @@ export class Run {
       this.src = 'ult';
       ULTS[this.ship.ult.id](this);
       this.src = 'other';
+      if (this.duel) {
+        // world-wide ultimates turn against the other pilot: Time Stop freezes them, Phase Shift slows them
+        const foe = this.players[1 - P.idx];
+        if (this.timestop > 0) { foe.stunT = Math.max(foe.stunT || 0, 2.2); this.timestop = 0; }
+        if (this.slowmo > 0) { foe.slowT = 4; this.slowmo = 0; }
+      }
       Audio.play('ult');
       this.shake(0.6);
       this.banners.push({ text: this.ship.ult.name, color: this.ship.color, t: 0, life: 1.4, small: true });
@@ -1714,7 +1849,7 @@ export class Run {
     for (const tr of P.trail) tr.t -= dt;
     P.trail = P.trail.filter((t) => t.t > 0);
     // regen
-    if (st.regen > 0 && P.hp < st.maxHp) P.hp = Math.min(st.maxHp, P.hp + st.regen * dt);
+    if (st.regen > 0 && P.hp < st.maxHp) P.hp = Math.min(st.maxHp, P.hp + st.regen * dt * (this.duel ? 0.4 : 1));
     // engine particles
     const spd = Math.hypot(P.vx, P.vy);
     if (spd > 40 && Math.random() < 0.8) {
@@ -1756,6 +1891,7 @@ export class Run {
           if (e.dead) continue;
         }
       }
+      if (e.avatar) { const Q = this.players[e.owner]; e.x = Q.x; e.y = Q.y; e.vx = Q.vx; e.vy = Q.vy; e.chill = 0; this.hash.insert(e); continue; }
       if (e.stun > 0) e.stun -= edt;
       // mutations: regeneration and return fire
       if (this.mutCount && !e.boss) {
@@ -1813,7 +1949,7 @@ export class Run {
     if (this.state === 'play') this.eachPlayer((P) => {
       this.hash.query(P.x, P.y, P.r + 10, (e) => {
         const tg = e.parent || e;
-        if (tg.dead || tg.spawnT > 0 || tg.hidden) return;
+        if (tg.dead || tg.spawnT > 0 || tg.hidden || tg.avatar) return;
         if (dist2(P.x, P.y, e.x, e.y) < (P.r * 0.8 + e.r) ** 2) {
           if (P.st.ram && tg.hitT && (tg.hitT.ram || 0) <= this.time) {
             tg.hitT.ram = this.time + 0.3;
@@ -2197,7 +2333,7 @@ export class Run {
     // enemies
     ctx.globalCompositeOperation = 'source-over';
     for (const e of this.enemies) {
-      if (e.dead) continue;
+      if (e.dead || e.avatar) continue;
       if (e.boss) continue;
       if (!view.visible(e.x, e.y, e.r * 2)) continue;
       if (e.warnLine) {

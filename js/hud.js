@@ -179,7 +179,7 @@ export function drawHUD(run, ctx, cw, ch, dpr, fps) {
   }
 
   // ---- Co-op partner ----
-  if (run.multi) {
+  if (run.multi && !run.duel) {
     const Q = run.players.find((x) => x !== P);
     const qy = hy + hh + 70 * u, qf = Q.down ? 0 : clamp(Q.hp / Q.st.maxHp, 0, 1);
     panel(ctx, hx - 10 * u, qy - 8 * u, hw + 20 * u, 34 * u, u, Q.ship.color);
@@ -200,6 +200,25 @@ export function drawHUD(run, ctx, cw, ch, dpr, fps) {
     txt(ctx, 'WAITING FOR PARTNER' + '.'.repeat(1 + Math.floor(run.realTime * 2 + run.net.stallT * 2) % 3), cw / 2, ch * 0.3, 15 * u, '#ff9a3d', 'center', 700, 'middle', MONO);
   }
   if (run.net && run.net.desync) txt(ctx, 'SYNC ERROR · the two games have drifted apart', cw / 2, ch - 14 * u, 11 * u, '#ff3d5e', 'center', 600, 'middle', MONO);
+
+  // ---- Duel scoreboard: both hulls, rounds won, count-in ----
+  if (run.duel) {
+    const bw = Math.min(300 * u, cw * 0.28), by = pad + xpH + 58 * u, gap2 = 70 * u, cx0 = cw / 2;
+    run.players.forEach((Q, i) => {
+      const left = i === 0, x0 = left ? cx0 - gap2 / 2 - bw : cx0 + gap2 / 2, f = clamp(Q.hp / Q.st.maxHp, 0, 1);
+      panel(ctx, x0 - 8 * u, by - 22 * u, bw + 16 * u, 44 * u, u, Q.ship.color);
+      txt(ctx, Q.name + (Q.idx === run.local ? ' (YOU)' : ''), left ? x0 : x0 + bw, by - 9 * u, 11 * u, Q.ship.color, left ? 'left' : 'right', 700, 'middle', MONO);
+      txt(ctx, Math.round(f * 100) + '%', left ? x0 + bw : x0, by - 9 * u, 11 * u, 'rgba(214,226,255,0.8)', left ? 'right' : 'left', 600, 'middle', MONO);
+      ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fillRect(x0, by + 2 * u, bw, 9 * u);
+      ctx.fillStyle = f < 0.3 ? '#ff3d5e' : Q.ship.color;
+      const fw = bw * f; ctx.fillRect(left ? x0 + bw - fw : x0, by + 2 * u, fw, 9 * u);
+      for (let k = 0; k < 2; k++) { ctx.fillStyle = k < run.duelWins[i] ? '#ffd23b' : 'rgba(255,255,255,0.15)'; const px = left ? cx0 - gap2 / 2 + 8 * u + k * 12 * u : cx0 + gap2 / 2 - 16 * u - k * 12 * u; ctx.fillRect(px, by + 16 * u, 8 * u, 4 * u); }
+    });
+    txt(ctx, 'R' + run.round, cx0, by, 14 * u, '#ffffff', 'center', 700, 'middle', MONO);
+    if (run.duelCount > 0 && run.state === 'play') stxt(ctx, String(Math.ceil(run.duelCount)), cx0, ch * 0.42, 72 * u, '#ffffff', 'center', 700, 6 * u);
+    if (P.stunT > 0) stxt(ctx, 'FROZEN', cx0, ch * 0.62, 22 * u, '#39ff88', 'center', 700, 4 * u);
+    else if (P.slowT > 0) stxt(ctx, 'SLOWED', cx0, ch * 0.62, 22 * u, '#c03dff', 'center', 700, 4 * u);
+  }
 
   // ---- Timer & timeline ----
   const cx = cw / 2;

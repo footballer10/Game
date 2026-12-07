@@ -2,6 +2,7 @@
 import { Save } from './save.js';
 import { localProfile } from './game.js';
 import { PeerTransport, LocalTransport, NATIVE_RANDOM } from './net.js';
+import { cleanLoadout } from './duel.js';
 
 export const Coop = {
   link: null,      // transport
@@ -20,7 +21,9 @@ export const Coop = {
   pilot() {
     const s = Save.data;
     const ship = (this.me && this.me.ship) || s.lastShip || 'vanguard';
-    return { name: (s.name || 'PILOT').slice(0, 12), ship, prof: localProfile(ship), ready: !!(this.me && this.me.ready) };
+    // the duel loadout travels with the pilot so a Duel can start from the same lobby
+    const duel = cleanLoadout(s.duel && s.duel.loadout, (id) => !!(s.ships || {})[id]);
+    return { name: (s.name || 'PILOT').slice(0, 12), ship, prof: localProfile(ship), duel, ready: !!(this.me && this.me.ready) };
   },
   wire(link) {
     this.link = link;
@@ -29,8 +32,11 @@ export const Coop = {
   },
   // URL ?coop=local:ROOM uses a BroadcastChannel between two tabs (for testing on one computer)
   localRoom() { const p = new URLSearchParams(location.search).get('coop'); return p && p.startsWith('local:') ? p.slice(6) : null; },
-  async host() {
+  // a pilot whose loadout changed tells the partner
+  refreshPilot() { if (!this.me) return; this.me = { ...this.pilot(), ready: false }; this.send({ t: 'pilot', p: this.me }); this.emit('update'); },
+  async host(cfg) {
     this.leave(true);
+    if (cfg) this.cfg = { ...this.cfg, ...cfg };
     this.role = 'host';
     this.me = this.pilot();
     const room = this.localRoom();
@@ -94,7 +100,7 @@ export const Coop = {
     const opts = {
       mode: this.cfg.mode, arena: this.cfg.mode === 'gauntlet' ? 'grid' : this.cfg.arena, difficulty: this.cfg.difficulty,
       seed: (NATIVE_RANDOM() * 2 ** 32) >>> 0,
-      players: [this.me, this.them].map((p) => ({ name: p.name, ship: p.ship, prof: p.prof })),
+      players: [this.me, this.them].map((p) => ({ name: p.name, ship: this.cfg.mode === 'duel' && p.duel ? p.duel.ship : p.ship, prof: p.prof, duel: p.duel || null })),
     };
     this.send({ t: 'start', opts });
     if (this.onStart) this.onStart(this.runOpts(opts, 0));

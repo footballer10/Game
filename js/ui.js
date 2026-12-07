@@ -16,6 +16,7 @@ import { ico } from './icons.js';
 import { toggleFullscreen, isFullscreen } from './screen.js';
 import { Floor } from './backdrop.js';
 import { Coop } from './coop.js';
+import { AI_LEVELS, DUEL_WEAPONS, DUEL_PASSIVES, DUEL_PASSIVE_IDS, DUEL_HP, cleanLoadout, loadoutFusion, evolvesIn, aiLoadout } from './duel.js';
 const SH = ico('shard', 'i-shard');
 const LOCK = ' ' + ico('lock');
 const CHK = ' ' + ico('check', 'i-inline');
@@ -338,6 +339,7 @@ export const UI = {
             <button class="btn primary play" data-go="setup">${ico('play')}<span>PLAY</span><span class="kbd">ENTER</span></button>
             ${s.suspended ? `<button class="btn resumebtn" data-resumerun>${ico('play')}<span>RESUME ${s.suspended.opts.mode === 'gauntlet' ? 'GAUNTLET' : 'ENDLESS'}<span class="rs">${s.suspended.opts.mode === 'gauntlet' ? `STAGE ${(s.suspended.gStage || 0) + 1}/6 · ` : ''}${escapeHtml((arenaById(s.suspended.opts.arena) || {}).name || '')} · ${(DIFFICULTIES[s.suspended.opts.difficulty] || {}).name || ''} · ${fmtTime(s.suspended.time)} · LV ${s.suspended.player.level}</span></span></button>` : ''}
             <button class="btn coopbtn" data-go="coop">${ico('target')}<span>CO-OP</span><span class="ms2">2 PLAYERS ONLINE</span></button>
+            <button class="btn duelbtn" data-go="duels">${ico('target')}<span>DUELS</span><span class="ms2">1V1 · COMPUTER OR ONLINE</span></button>
             <button class="btn gold dailybtn" data-go="daily">${ico('calendar')}<span>DAILY CHALLENGE</span>${dailyNew ? '<span class="badge-new">NEW</span>' : ''}</button>
             <div class="mgrid">
               ${item('hangar', 'HANGAR', `${SHIPS.filter((x) => s.ships[x.id]).length}/${SHIPS.length} ships`)}
@@ -543,7 +545,7 @@ export const UI = {
         const saveName = () => { const el = root().querySelector('[data-pname]'); const v = ((el && el.value) || '').trim().slice(0, 12); if (v !== (s.name || '')) { s.name = v; Save.save(); } };
         click('[data-host]', async () => {
           saveName(); Audio.play('select'); st('Creating a room…');
-          try { await Coop.host(); render(); } catch (e) { Coop.leave(true); st(`<span style="color:var(--red)">${escapeHtml(e.message || 'Could not create a room.')}</span>`); }
+          try { await Coop.host(Coop.cfg.mode === 'duel' ? { mode: 'main' } : null); render(); } catch (e) { Coop.leave(true); st(`<span style="color:var(--red)">${escapeHtml(e.message || 'Could not create a room.')}</span>`); }
         });
         const join = async () => {
           const inp = root().querySelector('[data-code]');
@@ -561,6 +563,7 @@ export const UI = {
         return;
       }
       const host = Coop.role === 'host', me = Coop.me, them = Coop.them, cfg = Coop.cfg;
+      if (cfg.mode === 'duel') { UI.duels(); return; }
       const pilotCard = (p, mine) => {
         if (!p) return `<div class="coop-pilot empty"><div class="cp-wait">WAITING FOR PARTNER…</div><div class="hint">Send them the code <b class="coop-code">${escapeHtml(Coop.code)}</b></div></div>`;
         const sh = shipById(p.ship) || SHIPS[0];
@@ -617,6 +620,155 @@ export const UI = {
     };
     UI._coopRender = render;
     render();
+  },
+  // ---------------- Duels ----------------
+  duels(msg) {
+    const s = Save.data, d = s.duel || (s.duel = { loadout: null, wins: 0, losses: 0, aiWins: {} });
+    const shipOk = (id) => Unlocks.ship(shipById(id));
+    let lo = cleanLoadout(d.loadout, shipOk);
+    const store = () => { d.loadout = lo; Save.save(); if (Coop.link && Coop.cfg.mode === 'duel') Coop.refreshPilot(); };
+    // what a loadout turns into in the arena
+    const build = (L) => {
+      const fu = L.fuse ? loadoutFusion(L) : null, out = [];
+      for (const id of L.weapons) {
+        if (fu && id === fu.b) continue;
+        if (fu && id === fu.a) out.push({ name: FUSIONS[fu.f].name, color: FUSIONS[fu.f].color, img: wIcon(id, true), tag: (evolvesIn(L, fu.a) || evolvesIn(L, fu.b)) ? 'EVOLVED FUSION' : 'FUSION' });
+        else out.push({ name: evolvesIn(L, id) ? WEAPONS[id].evo.name : WEAPONS[id].name.toUpperCase(), color: WEAPONS[id].color, img: wIcon(id, evolvesIn(L, id)), tag: evolvesIn(L, id) ? 'EVOLVED' : 'LV 5' });
+      }
+      return out;
+    };
+    const buildHtml = (L) => `<div class="duel-build">${build(L).map((b) => `<div class="db-w" style="--cc:${b.color}"><img src="${b.img}" alt=""><div><b>${escapeHtml(b.name)}</b><span>${b.tag}</span></div></div>`).join('')}
+      <div class="db-p">${L.passives.map((id) => `<img src="${pIcon(id)}" title="${PASSIVES[id].name}" alt="">`).join('')}</div>${synRow({ weapons: L.weapons.map((id) => ({ id })) })}</div>`;
+    const render = (status = msg || '') => {
+      if (Coop.link && Coop.cfg.mode !== 'duel') { UI.coop(); return; }
+      if (Coop.link) return lobby(status);
+      const ship = shipById(lo.ship), fu = loadoutFusion(lo);
+      set(`<div class="screen dim" data-coop-lobby>
+        ${topbar('DUELS')}
+        <div class="duel-wrap">
+          <div class="panel col duel-builder">
+            <h3>LOADOUT <span class="muted">· ${DUEL_WEAPONS} WEAPONS AND ${DUEL_PASSIVES} PASSIVES, ALL AT MAX LEVEL</span></h3>
+            <div class="ship-grid small">${SHIPS.map((sh) => { const ok = Unlocks.ship(sh); return `<div class="ship-card ${lo.ship === sh.id ? 'sel' : ''} ${ok ? '' : 'locked'}" ${ok ? `data-dship="${sh.id}"` : ''} style="--sc:${sh.color}"><img src="${shipImg(sh, 56)}" alt=""><div class="sn" style="color:${sh.color}">${sh.name}${ok ? '' : LOCK}</div></div>`; }).join('')}</div>
+            <h3 class="mt">WEAPONS <span class="muted">${lo.weapons.length}/${DUEL_WEAPONS}</span></h3>
+            <div class="duel-picks">${WEAPON_IDS.map((id) => `<button class="dpick ${lo.weapons.includes(id) ? 'on' : ''}" data-dw="${id}" style="--cc:${WEAPONS[id].color}" title="${escapeHtml(WEAPONS[id].desc)}"><img src="${wIcon(id, evolvesIn(lo, id) && lo.weapons.includes(id))}" alt=""><span>${WEAPONS[id].name}<br>${elemTag(WEAPON_ELEM[id])}</span></button>`).join('')}</div>
+            <h3 class="mt">PASSIVES <span class="muted">${lo.passives.length}/${DUEL_PASSIVES} · a weapon's evolution passive evolves it</span></h3>
+            <div class="duel-picks">${DUEL_PASSIVE_IDS.map((id) => { const ev = lo.weapons.filter((w) => WEAPONS[w].evo.passive === id); return `<button class="dpick ${lo.passives.includes(id) ? 'on' : ''}" data-dp="${id}" style="--cc:${PASSIVES[id].color}" title="${escapeHtml(PASSIVES[id].desc)}"><img src="${pIcon(id)}" alt=""><span>${PASSIVES[id].name}</span>${ev.length ? `<em>EVOLVES ${ev.map((w) => WEAPONS[w].name.toUpperCase()).join(', ')}</em>` : ''}</button>`; }).join('')}</div>
+            ${fu ? `<label class="duel-fuse"><input type="checkbox" data-dfuse ${lo.fuse ? 'checked' : ''}> Fuse ${WEAPONS[fu.a].name} and ${WEAPONS[fu.b].name} into <b style="color:${FUSIONS[fu.f].color}">${FUSIONS[fu.f].name}</b> (two weapons become one stronger weapon)</label>` : '<div class="hint mt">Pick two weapons that form a fusion recipe to fuse them.</div>'}
+          </div>
+          <div class="col duel-side">
+            <div class="panel" style="--sc:${ship.color}"><h3>YOUR DUELIST</h3>
+              <div class="duel-me"><img src="${shipImg(ship, 72)}" alt=""><div><div class="cp-name">${escapeHtml(s.name || 'PILOT')}</div><div style="color:${ship.color}">${ship.name} · ${escapeHtml(ship.perk)}</div><div class="muted">Ultimate: ${ship.ult.name}</div></div></div>
+              ${buildHtml(lo)}
+              <div class="hint mt">Record: <b>${d.wins}</b> wins · <b>${d.losses}</b> losses. Lab upgrades do not apply in duels, so both pilots start even.</div>
+            </div>
+            <div class="panel"><h3>VS COMPUTER</h3>
+              <div class="duel-ai">${Object.entries(AI_LEVELS).map(([k, L]) => `<button class="btn" data-dai="${k}" style="--dc:${L.color};border-color:${L.color};color:${L.color}"><b>${L.name}</b><span>${escapeHtml(L.desc)}</span><span class="gold">${SH} ${L.reward}${(d.aiWins || {})[k] ? '' : ` · first win ×3`}</span></button>`).join('')}</div>
+            </div>
+            <div class="panel"><h3>ONLINE DUEL</h3>
+              <div class="submit-row"><input type="text" maxlength="12" placeholder="PILOT NAME" value="${escapeHtml(s.name || '')}" data-pname autocomplete="off"></div>
+              <div class="submit-row mt"><button class="btn primary" data-dhost>CREATE A ROOM</button><input type="text" maxlength="5" placeholder="CODE" data-code autocomplete="off" spellcheck="false"><button class="btn gold" data-djoin>JOIN</button></div>
+              <div class="hint mt coop-status" data-status>${escapeHtml(status)}</div>
+            </div>
+            <div class="panel duel-rules"><h3>RULES</h3><div class="hint">First to two rounds. Each pilot's duel hull is ${DUEL_HP}× their ship's max hull. Dashing makes you untouchable for a moment. Dealing damage charges your ultimate. Time Stop freezes your opponent for 2s and Phase Shift slows them.</div></div>
+          </div>
+        </div>
+      </div>`);
+      backTo(() => UI.title());
+      const st = (t) => { const el = root().querySelector('[data-status]'); if (el) el.innerHTML = t; };
+      const saveName = () => { const el = root().querySelector('[data-pname]'); const v = ((el && el.value) || '').trim().slice(0, 12); if (v !== (s.name || '')) { s.name = v; Save.save(); } };
+      click('[data-dship]', (e, el) => { lo.ship = el.dataset.dship; store(); Audio.play('select'); render(); });
+      click('[data-dw]', (e, el) => {
+        const id = el.dataset.dw, i = lo.weapons.indexOf(id);
+        if (i >= 0) { if (lo.weapons.length > 1) lo.weapons.splice(i, 1); }
+        else { if (lo.weapons.length >= DUEL_WEAPONS) lo.weapons.shift(); lo.weapons.push(id); }
+        if (!loadoutFusion(lo)) lo.fuse = false;
+        store(); Audio.play('select'); render();
+      });
+      click('[data-dp]', (e, el) => {
+        const id = el.dataset.dp, i = lo.passives.indexOf(id);
+        if (i >= 0) lo.passives.splice(i, 1); else { if (lo.passives.length >= DUEL_PASSIVES) lo.passives.shift(); lo.passives.push(id); }
+        store(); Audio.play('select'); render();
+      });
+      on('[data-dfuse]', 'change', (e, el) => { lo.fuse = el.checked; store(); Audio.play('select'); render(); });
+      click('[data-dai]', (e, el) => { saveName(); store(); Audio.play('select'); App.startDuelAI(el.dataset.dai, lo); });
+      click('[data-dhost]', async () => {
+        saveName(); store(); Audio.play('select'); st('Creating a room…');
+        try { await Coop.host({ mode: 'duel', arena: 'grid', difficulty: 'normal' }); render(); } catch (e) { Coop.leave(true); st(`<span style="color:var(--red)">${escapeHtml(e.message || 'Could not create a room.')}</span>`); }
+      });
+      const join = async () => {
+        const inp = root().querySelector('[data-code]'), code = ((inp && inp.value) || '').trim().toUpperCase();
+        if (!/^[A-Z]{5}$/.test(code)) { st('<span style="color:var(--red)">Room codes are five letters.</span>'); return; }
+        saveName(); store(); Audio.play('select'); st('Connecting…');
+        try { await Coop.join(code); render(); } catch (e) { Coop.leave(true); st(`<span style="color:var(--red)">${escapeHtml(e.message || 'Could not join.')}</span>`); }
+      };
+      click('[data-djoin]', join);
+      setKeys((e) => {
+        if (e.target && e.target.tagName === 'INPUT') { if (e.key === 'Enter' && e.target.dataset.code !== undefined) join(); return true; }
+        if (e.key === 'Escape') { Audio.play('back'); UI.title(); return true; }
+      });
+    };
+    // online: both pilots' loadouts, ready and start
+    const lobby = (status) => {
+      const host = Coop.role === 'host', me = Coop.me, them = Coop.them;
+      const card = (p, mine) => {
+        if (!p) return `<div class="coop-pilot empty"><div class="cp-wait">WAITING FOR OPPONENT…</div><div class="hint">Send them the code <b class="coop-code">${escapeHtml(Coop.code)}</b></div></div>`;
+        const L = cleanLoadout(p.duel), sh = shipById(L.ship), ready = host ? (mine || p.ready) : p.ready;
+        return `<div class="panel duel-card" style="--sc:${sh.color}"><div class="duel-me"><img src="${shipImg(sh, 64)}" alt=""><div><div class="cp-name">${escapeHtml(p.name || 'PILOT')}${mine ? ' <span class="muted">(YOU)</span>' : ''}</div><div style="color:${sh.color}">${sh.name}</div><div class="cp-ready ${ready ? 'on' : ''}">${mine && host ? 'HOST' : ready ? 'READY' : 'NOT READY'}</div></div></div>${buildHtml(L)}</div>`;
+      };
+      set(`<div class="screen dim" data-coop-lobby>
+        ${topbar('DUEL · ROOM ' + escapeHtml(Coop.code))}
+        <div class="duel-lobby">${card(me, true)}<div class="duel-vs">VS</div>${card(them, false)}</div>
+        <div class="launch" style="text-align:center">
+          ${host ? `<button class="btn primary" data-start ${Coop.canStart() ? '' : 'disabled'}>START DUEL${ico('arrow')}</button><div class="hint mt">${!them ? 'Waiting for your opponent to join.' : them.ready ? 'Your opponent is ready.' : 'Waiting for your opponent to press READY.'}</div>`
+          : `<button class="btn ${me.ready ? 'gold' : 'primary'}" data-ready>${me.ready ? 'READY · WAITING FOR HOST' : 'READY'}</button>`}
+          <button class="btn mt" data-editlo>EDIT MY LOADOUT</button>
+          <div class="hint mt coop-status" data-status>${escapeHtml(status || '')}</div>
+        </div>
+      </div>`);
+      backTo(() => { Coop.leave(true); render('You left the room.'); });
+      click('[data-ready]', () => { Audio.play('select'); Coop.setReady(!Coop.me.ready); });
+      click('[data-start]', () => { if (Coop.canStart()) { Audio.play('select'); Coop.start(); } });
+      click('[data-editlo]', () => { Audio.play('select'); editing(); });
+      setKeys((e) => {
+        if (e.key === 'Escape') { Audio.play('back'); Coop.leave(true); render('You left the room.'); return true; }
+        if (e.key === 'Enter') { if (host) { if (Coop.canStart()) Coop.start(); } else Coop.setReady(!Coop.me.ready); return true; }
+      });
+    };
+    // edit the loadout while staying in the room: the builder without the room controls
+    const editing = () => {
+      const link = Coop.link; Coop.link = null;
+      try { render(); } finally { Coop.link = link; }
+      const done = document.createElement('button');
+      done.className = 'btn primary'; done.textContent = 'DONE · BACK TO ROOM'; done.style.marginLeft = '12px';
+      const bar = root().querySelector('.topbar h2'); if (bar) bar.after(done);
+      done.addEventListener('click', () => { Audio.play('select'); Coop.refreshPilot(); render(); });
+      for (const el of root().querySelectorAll('.duel-side .panel:nth-child(2), .duel-side .panel:nth-child(3)')) el.style.display = 'none';
+      backTo(() => { Coop.refreshPilot(); render(); });
+    };
+    UI._coopRender = () => { if (!root().querySelector('.duel-builder')) render(); };
+    render();
+  },
+  duelResults(r) {
+    const me = r.players[r.local], foe = r.players[1 - r.local], won = r.won;
+    const row = (p, i) => { const sh = shipById(p.ship); return `<div class="panel duel-card" style="--sc:${p.color}"><div class="duel-me"><img src="${shipImg(sh, 56)}" alt=""><div><div class="cp-name">${escapeHtml(p.name)}${i === r.local ? ' <span class="muted">(YOU)</span>' : ''}</div><div style="color:${p.color}">${sh.name}</div><div class="gold">${r.wins[i]} ROUND${r.wins[i] === 1 ? '' : 'S'}</div></div></div><div class="hint">Damage dealt: <b>${fmtNum(p.damage)}</b></div></div>`; };
+    set(`<div class="screen overlay">
+      <div class="lvl-title" style="color:${won ? 'var(--gold)' : '#ff3d5e'}">${r.reason === 'disconnected' ? 'LINK LOST' : r.reason === 'abandoned' ? 'DUEL ABANDONED' : won ? 'VICTORY' : 'DEFEAT'}</div>
+      <div class="lvl-sub">${escapeHtml(me.name)} ${r.wins[r.local]} – ${r.wins[1 - r.local]} ${escapeHtml(foe.name)}${r.ai ? ' · ' + AI_LEVELS[r.ai].name + ' COMPUTER' : ' · ONLINE'}</div>
+      <div class="duel-lobby mt">${row(r.players[0], 0)}<div class="duel-vs">VS</div>${row(r.players[1], 1)}</div>
+      ${r.shards ? `<div class="gold mt" style="text-align:center">+${SH} ${r.shards} shards${r.firstWin ? ' · first win against this level' : ''}</div>` : ''}
+      <div class="res-actions" style="justify-content:center">
+        ${r.ai ? '<button class="btn primary" data-rematch data-primary>REMATCH · ENTER</button>' : Coop.link ? '<button class="btn primary" data-dlobby data-primary>BACK TO ROOM · ENTER</button>' : ''}
+        <button class="btn" data-dmenu>DUELS MENU</button>
+      </div>
+    </div>`);
+    const back = () => { App.toMenu(); UI.duels(); };
+    click('[data-rematch]', () => { Audio.play('select'); App.retry(); });
+    click('[data-dlobby]', () => { Audio.play('select'); App.toMenu(); if (Coop.link) Coop.backToLobby(); UI.duels(); });
+    click('[data-dmenu]', () => { Audio.play('back'); if (Coop.link) Coop.leave(true); back(); });
+    setKeys((e) => {
+      if (e.key === 'Enter') { const b = root().querySelector('[data-primary]'); if (b) b.click(); return true; }
+      if (e.key === 'Escape') { if (Coop.link) Coop.leave(true); back(); return true; }
+    });
   },
   // co-op level-up / relic: show who is still choosing
   coopWait() {
@@ -1211,7 +1363,7 @@ export const UI = {
         <button class="btn" data-settings>SETTINGS</button>
         <button class="btn" data-fs>${isFullscreen() ? 'EXIT FULLSCREEN' : 'FULLSCREEN'} <span class="kbd">F</span></button>
         ${!run.net && (run.mode === 'endless' || run.mode === 'gauntlet') ? '<button class="btn" data-savequit>SAVE &amp; QUIT</button>' : ''}
-        <button class="btn danger" data-quit>${run.net ? 'LEAVE CO-OP RUN' : 'ABANDON RUN'}</button>
+        <button class="btn danger" data-quit>${run.duel ? 'LEAVE DUEL' : run.net ? 'LEAVE CO-OP RUN' : 'ABANDON RUN'}</button>
       </div>
       ${run.net ? '<div class="gold mt">CO-OP: THE GAME KEEPS RUNNING. YOUR SHIP HOLDS STILL WHILE THIS MENU IS OPEN.</div>' : ''}
       <div class="hint mt">Tip: ${escapeHtml(pick(TIPS))}</div>
