@@ -14,7 +14,10 @@ function defaults() {
       kills: 0, runs: 0, wins: 0, timePlayed: 0, bossKills: 0, eliteKills: 0, dashes: 0, ults: 0,
       evolutions: 0, labBought: 0, bestCombo: 0, shipRuns: {}, shipWins: {}, endlessBest: 0, damageDealt: 0,
     },
-    codex: { enemies: {}, weapons: {}, passives: {}, evolutions: {}, bosses: {}, fusions: {} },
+    codex: { enemies: {}, weapons: {}, passives: {}, evolutions: {}, bosses: {}, fusions: {}, ascended: {} },
+    fmast: {},           // fusion -> 1 mastered (evolved) | 2 ascended
+    trail: null,         // engine trail colour from a mastered fusion
+    duel: { loadout: null, wins: 0, losses: 0, aiWins: {} },
     best: {},            // board key -> best score
     heat: 0,             // (old Heat ladder, kept so older saves still unlock Heat)
     lastHeat: 0,

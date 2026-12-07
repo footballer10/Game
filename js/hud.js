@@ -286,7 +286,7 @@ export function drawHUD(run, ctx, cw, ch, dpr, fps) {
     const w = P.weapons[i];
     const x = ix + i * (isz + gap);
     ctx.fillStyle = 'rgba(6,8,15,0.72)'; ctx.fillRect(x, iy, isz, isz);
-    ctx.strokeStyle = w ? (w.fused ? (w.evo ? '#ff3bd4' : 'rgba(255,59,212,0.45)') : w.evo ? '#ffd23b' : rgba(WEAPONS[w.id].color, 0.45)) : 'rgba(214,226,255,0.1)';
+    ctx.strokeStyle = w ? (w.asc ? '#ffd23b' : w.fused ? (w.evo ? '#ff3bd4' : 'rgba(255,59,212,0.45)') : w.evo ? '#ffd23b' : rgba(WEAPONS[w.id].color, 0.45)) : 'rgba(214,226,255,0.1)';
     ctx.lineWidth = w && w.evo ? 2 * u : 1 * u;
     ctx.strokeRect(x, iy, isz, isz);
     if (!w) continue;

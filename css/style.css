@@ -717,3 +717,15 @@ b, strong { font-weight: 700; }
   .coop-lobby { overflow-y: auto; }
   .coop-pilots { grid-template-columns: 1fr; }
 }
+
+/* elements, affixes, ascension */
+.elem { display: inline-block; font-family: var(--mono); font-size: 10px; font-weight: 700; letter-spacing: .12em; padding: 1px 6px; border: 1px solid var(--ec); color: var(--ec); margin-right: 4px; vertical-align: 1px; }
+.hint.syn { margin-top: 6px; color: var(--ec); }
+.card.rarity-ascend { border-color: #ffd23b; box-shadow: 0 0 36px rgba(255,210,59,.35), inset 0 0 40px rgba(255,210,59,.08); }
+.rar.ascend { background: linear-gradient(90deg, #ffd23b, #ff3bd4); color: #160b00; }
+.chest-item .cl.affix { font-family: var(--body); font-weight: 600; color: var(--cc); }
+.build .it.asc { border-color: #ffd23b; box-shadow: 0 0 12px rgba(255,210,59,.45); }
+.build .it.afx::before { content: ''; position: absolute; left: 2px; bottom: 2px; width: 7px; height: 7px; background: #9ab0ff; transform: rotate(45deg); }
+.syn-row { display: flex; flex-wrap: wrap; gap: 6px 16px; justify-content: center; margin-top: 10px; font-size: 13px; color: var(--mute); }
+.trail-btn { margin-left: 8px; padding: 3px 9px; font-size: 11px; border-color: var(--tc); }
+.trail-btn.on { background: var(--tc); color: #05060c; }

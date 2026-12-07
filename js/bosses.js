@@ -623,3 +623,31 @@ export function shardAI(run, e, dt) {
 }
 
 export { BOSSES };
+
+// ---------- Boss variants ----------
+// At high Threat, Heat or deep into Endless/Gauntlet, bosses arrive as ASCENDANT (tier 1) or APEX (tier 2)
+// variants: they learn one or two attacks from other bosses, fire a constant ring of bullets, and enter an
+// OVERDRIVE phase at 30% HP where they attack much faster.
+const VARIANT_MOVES = {
+  overseer: ['rain', 'crossLaser'], hydra: ['spikes', 'rain'], crystal: ['crossLaser', 'orbitRing'],
+  singularity: ['twinSpiral', 'laser'], architect: ['crossLaser', 'rain'], omega: ['nova', 'walls'],
+  juggernaut: ['burst', 'spikes'], carrier: ['spiral', 'rain'], weaver: ['laser', 'spikes'], sentinels: ['twinSpiral', 'spikes'],
+};
+export const VARIANT_NAMES = ['', 'ASCENDANT', 'APEX'];
+export function applyVariant(run, b, tier) {
+  b.variant = tier;
+  const moves = (VARIANT_MOVES[b.bossId] || []).slice(0, tier).filter((m) => ATK[m]);
+  for (const k of ['atk1', 'atk2', 'atk3']) if (Array.isArray(b[k])) { b[k] = b[k].slice(); for (const m of moves) b[k].splice(1 + Math.floor(Math.random() * b[k].length), 0, m); }
+  b.aT = 2;
+}
+export function variantUpdate(run, b, dt) {
+  if (!b.variant || b.dead || b.spawnT > 0) return;
+  if (!b.od && b.hp < b.maxHp * 0.3) { b.od = true; run.bossPhase(b, 'OVERDRIVE'); }
+  // overdrive: the pause between attacks runs out 60% faster
+  if (b.od && !b.cur && b.gap > 0) b.gap -= dt * 0.6;
+  b.aT -= dt;
+  if (b.aT <= 0) {
+    b.aT = (b.variant >= 2 ? 1.7 : 2.4) * (b.od ? 0.7 : 1);
+    ring(run, b.x, b.y, 8 + b.variant * 4, 165, run.time * 0.7, { color: b.variant >= 2 ? '#ffd23b' : '#ff2b55', r: 7 });
+  }
+}

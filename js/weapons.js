@@ -4,6 +4,7 @@ import { glowSprite, dotSprite } from './fx.js';
 import { Audio } from './audio.js';
 import { MODULES, APEX } from './data.js';
 import { FUSIONS, FUSION_IDS, fusionOf, fusionPassives } from './fusions.js';
+import { ascFor } from './ascended.js';
 
 const lv = (arr, l) => arr[Math.min(l, arr.length) - 1];
 
@@ -698,6 +699,9 @@ export function buildOffers(run, count, rng, PASSIVES, opts = {}) {
   for (const w of P.weapons) {
     // an unevolved fusion evolves once you hold the evolution passive of either weapon it was fused from
     if (w.fusion) {
+      // an evolved fusion ascends by absorbing its one partner weapon at max level
+      const A = w.evo && !w.asc ? ascFor(w.fusion) : null;
+      if (A && P.weapons.some((x) => x.id === A.third && !x.fusion && (x.evo || x.level >= 5)) && !opts.ownedOnly) pool.push({ type: 'ascend', id: w.id, fusion: w.fusion, b: A.third, asc: A.id, weight: 30 });
       if (!w.evo && fusionPassives(w.fusion, WEAPONS).some((id) => P.passives.some((p) => p.id === id))) pool.push({ type: 'evo', id: w.id, fusion: w.fusion, weight: 30 });
       continue;
     }
@@ -724,7 +728,7 @@ export function buildOffers(run, count, rng, PASSIVES, opts = {}) {
   }
   // chests (ownedOnly) only upgrade what you already have, so they never fill a slot you wanted for something else
   if (P.weapons.length < wslots && !opts.ownedOnly) {
-    for (const id of WEAPON_IDS) if (!P.weapons.some((w) => w.id === id || w.fused === id)) pool.push({ type: 'weapon', id, weight: 5.5 });
+    for (const id of WEAPON_IDS) if (!P.weapons.some((w) => w.id === id || w.fused === id || (w.sub && w.sub.id === id))) pool.push({ type: 'weapon', id, weight: 5.5 });
   }
   for (const p of P.passives) if (p.level < PASSIVES[p.id].max) pool.push({ type: 'passive', id: p.id, weight: 8 });
   if (P.passives.length < pslots && !opts.ownedOnly) {
@@ -737,7 +741,7 @@ export function buildOffers(run, count, rng, PASSIVES, opts = {}) {
   const out = [];
   const taken = new Set();
   // evolutions always shown first if available
-  for (const o of pool) if ((o.type === 'evo' || o.type === 'fusion') && out.length < count) { out.push(o); taken.add(o.type + (o.fusion || o.id)); }
+  for (const o of pool) if ((o.type === 'evo' || o.type === 'fusion' || o.type === 'ascend') && out.length < count) { out.push(o); taken.add(o.type + (o.fusion || o.id)); }
   while (out.length < count) {
     const avail = pool.filter((o) => !taken.has(o.type + (o.fusion || o.id)));
     if (!avail.length) break;
@@ -780,6 +784,7 @@ export function buildOffers(run, count, rng, PASSIVES, opts = {}) {
     }
     if (o.type === 'evo') o.rarity = 'evo';
     if (o.type === 'fusion') o.rarity = 'fusion';
+    if (o.type === 'ascend') o.rarity = 'ascend';
     if (o.type === 'limit') o.rarity = 'limit';
     if (o.type === 'apex') {
       const r = rng.next();

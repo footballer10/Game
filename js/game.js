@@ -1,10 +1,12 @@
 // The Run: one play session of NEON ONSLAUGHT.
 import { TAU, clamp, lerp, rand, dist2, segDist2, angleTo, RNG, hashString, SpatialHash, pick } from './util.js';
-import { APEX, MUTATIONS, ENEMIES, ARENAS, arenaById, shipById, DIFFICULTIES, PASSIVES, BOSSES, LAB, SHIPS, ENDLESS_MARKS, MODULES, RELICS, SKINS, ALT_ULT, ALT_ULT_LEVEL, ultById, masteryLevel, masteryPrestige, prestigeShardBonus, skinOk, labLevel, heatScore, heatShards, HEAT_RULES, heatOf } from './data.js';
+import { APEX, W_AFFIXES, FACTION_TRAITS, ARENA_FACTION, factionName, MUTATIONS, ENEMIES, ARENAS, arenaById, shipById, DIFFICULTIES, PASSIVES, BOSSES, LAB, SHIPS, ENDLESS_MARKS, MODULES, RELICS, SKINS, ALT_ULT, ALT_ULT_LEVEL, ultById, masteryLevel, masteryPrestige, prestigeShardBonus, skinOk, labLevel, heatScore, heatShards, HEAT_RULES, heatOf } from './data.js';
 import { WEAPONS, WEAPON_IDS, ULTS, buildOffers, THREAT_MAX, LB_MAX, LB_PER, lbBonus } from './weapons.js';
 import { FUSIONS, FUSION_EVO } from './fusions.js';
+import { elementCounts, passiveElement, synMul } from './elements.js';
+import { ASCENDED, ASC_MUL, updateSpecial } from './ascended.js';
 import { AI, initEnemy, Director } from './enemies.js';
-import { BOSS_AI, shardAI } from './bosses.js';
+import { BOSS_AI, shardAI, applyVariant, variantUpdate, VARIANT_NAMES } from './bosses.js';
 import { drawBoss, prewarmBoss } from './bossart.js';
 import { Hazards } from './hazards.js';
 import { Particles, Texts, WarpGrid, View, glowSprite, dotSprite, setRenderScale, GFX } from './fx.js';
@@ -43,7 +45,7 @@ const COMBO_MILESTONES = { 25: ['KILLING SPREE', '#3dff9e'], 50: ['RAMPAGE', '#f
 // so every number that feeds the simulation comes from here, never straight from the local save.
 export function localProfile(shipId) {
   const s = Save.data;
-  return { lab: { ...s.lab }, labOC: { ...(s.labOC || {}) }, mastery: (s.mastery || {})[shipId] || 0, loadout: { ...((s.loadout || {})[shipId] || {}) }, paints: { ...(s.paints || {}) }, heatMax: s.heatMax || 0 };
+  return { lab: { ...s.lab }, labOC: { ...(s.labOC || {}) }, mastery: (s.mastery || {})[shipId] || 0, loadout: { ...((s.loadout || {})[shipId] || {}) }, paints: { ...(s.paints || {}) }, heatMax: s.heatMax || 0, fmast: { ...(s.fmast || {}) }, trail: s.trail || null };
 }
 // the ship as this pilot flies it: mastery paint colour and (from mastery 5) the alternate ultimate
 function shipFor(id, prof) {
@@ -136,7 +138,7 @@ export class Run {
       opts: { mode: o.mode, arena: this.arena.id, gStage: this.gStage, gTime: this.gTime, ship: o.ship, difficulty: o.difficulty, heatCfg: { ...this.heatCfg }, seed: this.seed },
       time: this.time, realTime: this.realTime, score: this.score, kills: this.kills, maxCombo: this.maxCombo, maxComboMult: this.maxComboMult,
       coins: this.coins, eliteKills: this.eliteKills, bossKills: this.bossKills, evolutions: this.evolutions, epics: this.epics,
-      dashCount: this.dashCount, ultCount: this.ultCount, fusions: this.fusions || 0, rerolls: this.rerolls, threat: this.threat, maxThreat: this.maxThreat,
+      dashCount: this.dashCount, ultCount: this.ultCount, fusions: this.fusions || 0, ascensions: this.ascensions || 0, rerolls: this.rerolls, threat: this.threat, maxThreat: this.maxThreat,
       mut: { ...(this.mut || {}) }, mutCount: this.mutCount || 0, apexTotal: this.apexTotal || 0,
       levelQueue: this.levelQueue + (this.state === 'levelup' ? 1 : 0),
       relicQueue: (this.relicQueue || 0) + (this.state === 'relic' ? 1 : 0),
@@ -147,14 +149,14 @@ export class Run {
       sig: this.sigWeapon,
       player: {
         hp: P.hp, level: P.level, xp: P.xp, xpNext: P.xpNext, ult: P.ult, revives: P.revives,
-        weapons: P.weapons.map((w) => ({ id: w.id, level: w.level, evo: !!w.evo, fused: w.fused || null, fusion: w.fusion || null, lb: w.lb || 0 })),
+        weapons: P.weapons.map((w) => ({ id: w.id, level: w.level, evo: !!w.evo, fused: w.fused || null, fusion: w.fusion || null, lb: w.lb || 0, affix: w.affix || null, asc: w.asc || null })),
         passives: P.passives.map((p) => ({ id: p.id, level: p.level })), mods: { ...P.mods }, relics: [...P.relics], apex: { ...P.apex },
       },
     };
   }
   applySnapshot(s) {
     const P = this.player;
-    for (const k of ['time', 'realTime', 'score', 'kills', 'maxCombo', 'maxComboMult', 'coins', 'eliteKills', 'bossKills', 'evolutions', 'epics', 'dashCount', 'ultCount', 'fusions', 'rerolls', 'levelQueue', 'damageDealt', 'threat', 'maxThreat', 'mutCount', 'apexTotal']) if (s[k] !== undefined) this[k] = s[k];
+    for (const k of ['time', 'realTime', 'score', 'kills', 'maxCombo', 'maxComboMult', 'coins', 'eliteKills', 'bossKills', 'evolutions', 'epics', 'dashCount', 'ultCount', 'fusions', 'ascensions', 'rerolls', 'levelQueue', 'damageDealt', 'threat', 'maxThreat', 'mutCount', 'apexTotal']) if (s[k] !== undefined) this[k] = s[k];
     this.mut = { ...(s.mut || {}) };
     if (s.breakdown) this.breakdown = { ...this.breakdown, ...s.breakdown };
     this.dmgBySrc = s.dmgBySrc || {}; this.dmgBoss = s.dmgBoss || {}; this.dmgTime = s.dmgTime || [];
@@ -164,6 +166,8 @@ export class Run {
     const sp = s.player;
     P.weapons = sp.weapons.map((w) => {
       const x = { id: w.id, level: w.level, t: 0.5, evo: w.evo, lb: w.lb || 0 };
+      if (w.affix) x.affix = w.affix;
+      if (w.asc && ASCENDED[w.asc] && x.fusion) { x.asc = w.asc; x.sub = { id: ASCENDED[w.asc].third, level: 5, evo: true, t: 0.5 }; }
       if (w.fusion && FUSIONS[w.fusion]) { x.fused = w.fused; x.fusion = w.fusion; x.fname = FUSIONS[w.fusion].name; if (w.id === this.sigWeapon || w.fused === this.sigWeapon) this.sigFusion = w.fusion; }
       return x;
     });
@@ -249,6 +253,8 @@ export class Run {
       dashT: 0, fireMult: 1, buffs: {}, ex: 0, ey: 0, kickX: 0, kickY: 0, trail: [], hurtT: 0, focus: false,
       relics: [], apex: {}, revives: (cfg.prof.lab || {}).revive ? 1 : 0, hp: 1, st: {}, tilt: 0,
     };
+    // engine trail from a mastered fusion (cosmetic)
+    { const tr = cfg.prof && cfg.prof.trail; P.trailC = tr && FUSIONS[tr] && (cfg.prof.fmast || {})[tr] ? FUSIONS[tr].color : null; }
     P.rerolls = this.hx('fate') ? 0 : ((cfg.prof.lab || {}).reroll || 0) + 1;
     P.kick = (amt) => { P.kickX -= Math.cos(P.aim) * amt; P.kickY -= Math.sin(P.aim) * amt; };
     P.buff = (id, dur) => { P.buffs[id] = dur; this.recompute(); };
@@ -304,22 +310,25 @@ export class Run {
   recompute(initial = false) {
     const P = this.player, sh = this.ship.stats, L = (id) => labLevel(P.prof, id);
     const b = P.buffs;
+    // element synergy: linked passives grow stronger with two or more weapons of the same element
+    const ec = elementCounts(P.weapons), pl = (id) => { const e = passiveElement(id); return this.plv(id) * (e ? synMul(ec[e] || 0) : 1); };
+    P.syn = ec;
     const st = {};
     const glass = this.mod === 'glass';
-    st.dmg = (sh.dmg || 1) * (1 + 0.1 * this.plv('power')) * (1 + 0.05 * L('dmg')) * (glass ? 2 : 1);
-    st.fireRate = (sh.fireRate || 1) * (1 + 0.08 * this.plv('overclock')) * (b.overdrive > 0 ? 3 : 1) * (b.surge > 0 ? 1.4 : 1);
-    st.cdr = (sh.cdr || 1) * (1 - 0.03 * this.plv('capacitor'));
-    st.speed = sh.speed * (1 + 0.07 * this.plv('thrusters')) * (1 + 0.03 * L('speed')) * (this.mod === 'speed' ? 1.3 : 1) * (b.overdrive > 0 ? 1.5 : 1);
-    st.maxHp = Math.round((sh.hp + 15 * this.plv('plating') + 10 * L('hp')) * (glass ? 0.5 : 1) * (1 - 0.15 * this.hx('fragile')));
-    st.armor = (sh.armor || 0) + this.plv('plating') + L('armor');
-    st.pickup = 115 * (sh.pickup || 1) * (1 + 0.3 * this.plv('magnet')) * (1 + 0.12 * L('pickup'));
-    st.crit = 0.05 + (sh.crit || 0) + 0.05 * this.plv('lens');
-    st.critDmg = 1.75 + 0.15 * this.plv('lens');
-    st.area = (sh.area || 1) * (1 + 0.1 * this.plv('amp'));
-    st.dashCd = 1.7 * (sh.dashCd || 1) * (1 - 0.1 * this.plv('capacitor')) * (this.hx('sluggish') ? 1.3 : 1);
+    st.dmg = (sh.dmg || 1) * (1 + 0.1 * pl('power')) * (1 + 0.05 * L('dmg')) * (glass ? 2 : 1);
+    st.fireRate = (sh.fireRate || 1) * (1 + 0.08 * pl('overclock')) * (b.overdrive > 0 ? 3 : 1) * (b.surge > 0 ? 1.4 : 1);
+    st.cdr = (sh.cdr || 1) * (1 - 0.03 * pl('capacitor'));
+    st.speed = sh.speed * (1 + 0.07 * pl('thrusters')) * (1 + 0.03 * L('speed')) * (this.mod === 'speed' ? 1.3 : 1) * (b.overdrive > 0 ? 1.5 : 1);
+    st.maxHp = Math.round((sh.hp + 15 * pl('plating') + 10 * L('hp')) * (glass ? 0.5 : 1) * (1 - 0.15 * this.hx('fragile')));
+    st.armor = (sh.armor || 0) + Math.round(pl('plating')) + L('armor');
+    st.pickup = 115 * (sh.pickup || 1) * (1 + 0.3 * pl('magnet')) * (1 + 0.12 * L('pickup'));
+    st.crit = 0.05 + (sh.crit || 0) + 0.05 * pl('lens');
+    st.critDmg = 1.75 + 0.15 * pl('lens');
+    st.area = (sh.area || 1) * (1 + 0.1 * pl('amp'));
+    st.dashCd = 1.7 * (sh.dashCd || 1) * Math.max(0.4, 1 - 0.1 * pl('capacitor')) * (this.hx('sluggish') ? 1.3 : 1);
     st.dashMax = 1 + L('dash');
-    st.ultRate = (1 + 0.15 * this.plv('capacitor')) * (1 + 0.1 * L('ult')) * (this.mod === 'overcharge' ? 2 : 1);
-    st.regen = this.mod === 'vampire' ? 0 : 0.35 * this.plv('nanobots') + (this.diff.regen || 0);
+    st.ultRate = (1 + 0.15 * pl('capacitor')) * (1 + 0.1 * L('ult')) * (this.mod === 'overcharge' ? 2 : 1);
+    st.regen = this.mod === 'vampire' ? 0 : 0.35 * pl('nanobots') + (this.diff.regen || 0);
     const M = (id) => P.mods[id] || 0;
     st.dmg *= (1 + 0.08 * M('m_dmg')) * (1 + 0.25 * M('m_glass')) * (1 - 0.06 * M('m_bulwark'));
     st.fireRate *= 1 + 0.07 * M('m_rate');
@@ -341,11 +350,11 @@ export class Run {
     if (R('r_phase')) { st.dashMax += 1; st.maxHp = Math.round(st.maxHp * 0.9); }
     if (R('r_reaper')) st.fireRate *= 0.9;
     if (R('r_titan')) { st.maxHp += 60; st.armor += 1; st.speed *= 0.88; st.area *= 0.9; }
-    st.projSpeed = 1 + 0.12 * this.plv('velocity');
-    st.duration = 1 + 0.1 * this.plv('velocity');
-    st.extra = this.plv('splitter');
-    st.pierce = this.plv('conductor');
-    st.chain = 2 * this.plv('conductor');
+    st.projSpeed = 1 + 0.12 * pl('velocity');
+    st.duration = 1 + 0.1 * pl('velocity');
+    st.extra = pl('splitter');
+    st.pierce = pl('conductor');
+    st.chain = 2 * pl('conductor');
     st.luck = (sh.luck || 0) + 0.1 * L('luck');
     st.xp = (1 + 0.06 * L('xp')) * ((P.relics || []).includes('r_magnet') ? 1.2 : 1) * (this.hx('starved') ? 0.85 : 1);
     st.burn = sh.burn || 1;
@@ -465,6 +474,13 @@ export class Run {
       const gr = this.mutRank('gunners');
       if (gr && type !== 'shard' && Math.random() < Math.min(0.5, 0.08 * gr)) { e.gunner = true; e.gunT = rand(1.5, 3.5); }
     }
+    // arena faction trait on a share of ordinary enemies
+    const fac = !elite && !e.child && !o.child && type !== 'shard' && !this.duel ? ARENA_FACTION[this.arena.id] : null;
+    if (fac && Math.random() < Math.min(0.45, 0.15 + this.time / 600)) {
+      e.fac = fac === 'all' ? pick(Object.keys(FACTION_TRAITS)) : fac;
+      if (e.fac === 'phase') e.ck = rand(1.5, 4);
+      if (e.fac === 'merge') { e.merges = 0; e.mt = rand(0.2, 0.6); }
+    }
     initEnemy(e);
     if (type === 'shard') e.t = rand(0.8, 1.6);
     this.enemies.push(e);
@@ -492,6 +508,8 @@ export class Run {
     hp *= 1 + 0.12 * this.threat;
     if (this.multi) hp *= 1.6;
     hp *= (1 + 0.3 * this.mutRank('hardened')) * this.apexPressure;
+    const vt = this.variantTier();
+    if (vt) hp *= vt >= 2 ? 1.35 : 1.15;
     const b = {
       id: EID++, type: 'boss', bossId: id, def: { ...def, score: final ? 25000 : 5000, xp: final ? 0 : 60 }, boss: true, final: !!final,
       x, y, vx: 0, vy: 0, kx: 0, ky: 0, r: ai.r, hp, maxHp: hp, color: def.color, heavy: true, hitT: {}, flash: 0, shield: 0,
@@ -499,15 +517,22 @@ export class Run {
       xp: final ? 0 : 60, score: final ? 25000 : 5000, nm: this.diff.id === 'nightmare', p2: false, startT: this.time, hurtDuring: false, dead: false,
     };
     ai.init(this, b);
+    if (vt) { applyVariant(this, b, vt); b.score = Math.round(b.score * (vt >= 2 ? 2 : 1.5)); b.def.score = b.score; }
     this.enemies.push(b);
     this.bosses.push(b);
     this.boss = b;
     this.discover('bosses', id);
-    this.banners.push({ text: def.name, sub: final ? def.title : def.desc, color: def.color, color2: def.color2, t: 0, life: 3.2, intro: true, bossId: id, tag: final ? (id === 'omega' ? 'TRUE FINAL BOSS' : 'FINAL BOSS') : this.mode === 'bossrush' ? 'BOSS ' + ((this.rushIdx || 0) + 1) : 'MINI-BOSS' });
+    this.banners.push({ text: (vt ? VARIANT_NAMES[vt] + ' ' : '') + def.name, sub: vt ? (vt >= 2 ? 'APEX VARIANT · STOLEN ATTACKS · BULLET AURA · OVERDRIVE AT 30%' : 'ASCENDANT VARIANT · A STOLEN ATTACK · BULLET AURA · OVERDRIVE AT 30%') : final ? def.title : def.desc, color: def.color, color2: def.color2, t: 0, life: 3.2, intro: true, bossId: id, tag: final ? (id === 'omega' ? 'TRUE FINAL BOSS' : 'FINAL BOSS') : this.mode === 'bossrush' ? 'BOSS ' + ((this.rushIdx || 0) + 1) : 'MINI-BOSS' });
     this.grid.impulse(x, y, 1600, 600);
     this.shake(0.5);
     if (final) Audio.music(id === 'omega' || id === 'architect' ? 'omega' : 'boss');
     return b;
+  }
+  // boss variants: tier 1 (Ascendant) and tier 2 (Apex) from Threat, Heat, Gauntlet depth, Endless bosses and mutations
+  variantTier() {
+    if (this.duel) return 0;
+    const lvl = Math.max(this.threat || 0, this.heat || 0, this.mode === 'gauntlet' ? (this.gStage - 1) * 3 : 0, this.mode === 'endless' ? this.endless.idx * 1.5 : 0) + (this.mutCount || 0);
+    return lvl >= 12 ? 2 : lvl >= 6 ? 1 : 0;
   }
   startBossWarning(id, final) {
     this.warning = 2.6;
@@ -616,7 +641,7 @@ export class Run {
     let best = null, bd = maxR * maxR;
     this.hash.query(x, y, maxR, (e) => {
       const tg = e.parent || e;
-      if (tg.dead || tg.spawnT > 0 || tg.hidden || (exclude && exclude.has(tg))) return;
+      if (tg.dead || tg.spawnT > 0 || tg.hidden || tg.cloaked || (exclude && exclude.has(tg))) return;
       const d = dist2(x, y, e.x, e.y);
       if (d < bd) { bd = d; best = e; }
     });
@@ -641,10 +666,13 @@ export class Run {
     const e = target.parent || target;
     if (e.dead || e.spawnT > 0 || e.invuln || e.invulnT > 0 || e.hidden) return 0;
     const P = this.player, st = P.st;
-    const crit = o.crit !== undefined ? o.crit : (P.buffs.phase > 0 || Math.random() < st.crit);
+    const af = (P.affixBy && P.affixBy[this.src]) || null;
+    const crit = o.crit !== undefined ? o.crit : (P.buffs.phase > 0 || Math.random() < st.crit + (af === 'keen' ? 0.15 : 0));
     let amt = amount * (crit ? st.critDmg : 1) * (e.dazed ? 1.5 : 1) * (this.src === this.sigWeapon || this.src === this.sigFusion ? SIG_BONUS : 1);
     { const F = FUSIONS[this.src]; if (F) amt *= F.pow; }
     amt *= this.lbMul[this.src] || 1;
+    if (af === 'heavy') { amt *= 1.2; if (o.knock) o = { ...o, knock: o.knock * 2 }; }
+    else if (af === 'execute' && e.hp < e.maxHp * 0.3) amt *= 1.6;
     if (!e.boss && e.hitAt === undefined) e.hitAt = this.time;
     if (this.hasRelic('r_berserk')) amt *= 1 + 0.6 * clamp(1 - P.hp / st.maxHp, 0, 1);
     if (e.boss) {
@@ -682,8 +710,69 @@ export class Run {
       this.gainUlt(amt * 0.0025 * st.ultRate);
     }
     if (crit) Audio.play('crit'); else Audio.play('hit', 1 + Math.random() * 0.3);
-    if (e.hp <= 0) this.killEnemy(e);
+    if (af) this.affixHit(af, e, amt);
+    if (e.hp <= 0) { if (af && !e.boss) this.affixKill(af, e, amt); this.killEnemy(e); }
     return amt;
+  }
+  // faction traits that run every tick
+  updateFaction(e, dt) {
+    if (e.rage > 0) e.rage -= dt;
+    if (e.fac === 'phase' && e.spawnT <= 0) {
+      e.ck -= dt;
+      if (e.ck <= 0) {
+        e.cloaked = !e.cloaked;
+        e.ck = e.cloaked ? 1.6 : rand(3, 5.5);
+        if (!e.cloaked) {
+          // blink closer on reappearing
+          const T = this.nearestPlayer(e.x, e.y);
+          if (T) { const a = angleTo(e.x, e.y, T.x, T.y), d = Math.min(140, Math.max(0, Math.hypot(T.x - e.x, T.y - e.y) - 90)); e.x += Math.cos(a) * d; e.y += Math.sin(a) * d; }
+          this.fx.particles.burst(e.x, e.y, '#c86bff', 8, 220, 0.3, 3);
+        }
+      }
+    } else if (e.fac === 'merge' && e.merges < 3) {
+      e.mt -= dt;
+      if (e.mt > 0) return;
+      e.mt = 0.4;
+      let other = null;
+      this.hash.query(e.x, e.y, e.r + 30, (q) => {
+        if (other || q === e || q.dead || q.fac !== 'merge' || q.merges >= 3 || q.spawnT > 0 || q.parent) return;
+        if (dist2(e.x, e.y, q.x, q.y) < (e.r + q.r) ** 2) other = q;
+      });
+      if (!other) return;
+      e.hp += other.hp; e.maxHp += other.maxHp; e.r = Math.min(60, e.r * 1.2); e.dmg *= 1.2;
+      e.xp += other.xp; e.score += other.score; e.merges += 1 + (other.merges || 0);
+      other.dead = true;
+      this.fx.particles.burst(e.x, e.y, '#39ff88', 14, 260, 0.4, 3.5);
+      this.fx.particles.ring(e.x, e.y, '#39ff88', e.r * 2.4, 0.35, 6);
+    }
+  }
+  // weapon affixes: extra effects on hits and kills, credited to 'affix' so they never chain into each other
+  affixHit(af, e, amt) {
+    if (af === 'freeze') e.chill = 1.5;
+    else if (af === 'ignite') { e.burn = Math.max(e.burn, amt * 0.5 + 4); e.burnT = 2.5; e.burnSrc = 'affix'; e.burnOwner = this.player; }
+    else if (af === 'chain' && !e.dead && Math.random() < 0.2) {
+      const src = this.src, seen = new Set([e]), pts = [[e.x, e.y]];
+      this.src = 'affix';
+      let cx = e.x, cy = e.y;
+      for (let i = 0; i < 2; i++) {
+        const n = this.nearestEnemy(cx, cy, 220, seen);
+        if (!n) break;
+        seen.add(n.parent || n); pts.push([n.x, n.y]);
+        this.damage(n, amt * 0.4, { color: '#9ab0ff', noText: true });
+        cx = n.x; cy = n.y;
+      }
+      if (pts.length > 1) this.addLightning(pts, '#9ab0ff', 0.14);
+      this.src = src;
+    }
+  }
+  affixKill(af, e, amt) {
+    if (af === 'leech') this.heal(0.25, true);
+    else if (af === 'split') {
+      const src = this.src, a0 = Math.random() * TAU;
+      this.src = 'affix';
+      for (let i = 0; i < 4; i++) this.addBullet({ x: e.x, y: e.y, a: a0 + i * TAU / 4, speed: 640, dmg: Math.max(4, amt * 0.35), r: 5, pierce: 2, life: 0.4, color: '#ffffff', shape: 'bolt', size: 7 });
+      this.src = src;
+    }
   }
   explode(x, y, r, dmg, color, o = {}) {
     for (const c of this.crates) if (!c.dead && dist2(x, y, c.x, c.y) < (r + 18) ** 2) this.hitCrate(c, 3);
@@ -815,6 +904,12 @@ export class Run {
         const n = this.diff.id === 'normal' ? 10 : 14, a0 = Math.random() * TAU;
         for (let i = 0; i < n; i++) this.enemyShot(e.x, e.y, a0 + (i / n) * TAU, 175, { dmg: e.dmg * 0.6, color: '#c08bff', r: 7 });
       }
+    }
+    // faction deaths: the Bloodpack enrages, the Frost Legion bursts into a chilling cloud
+    if (e.fac === 'pack') this.queryEnemies(e.x, e.y, 230, (q) => { const tg = q.parent || q; if (tg.fac === 'pack' && !tg.dead) tg.rage = 3; });
+    else if (e.fac === 'frost') {
+      this.fx.particles.ring(e.x, e.y, '#9feaff', 120, 0.4, 6);
+      this.eachPlayer((Q) => { if (dist2(Q.x, Q.y, e.x, e.y) < 120 * 120) Q.chill = Math.max(Q.chill || 0, 1.5); });
     }
     // Unstable mutation: some enemies leave a blast zone
     if (!e.elite && !e.boss && !e.child && this.mutRank('volatile') && Math.random() < Math.min(0.3, 0.06 * this.mutRank('volatile'))) this.addWarnZone(e.x, e.y, 70, 0.9, e.dmg * 0.8, '#ff7b1c', 'volatile');
@@ -963,12 +1058,15 @@ export class Run {
       if (a && bi >= 0 && !a.fusion && F) {
         const bw = P.weapons.splice(bi, 1)[0];
         a.lb = Math.max(a.lb || 0, bw.lb || 0);
+        a.affix = a.affix || bw.affix;
         const evolved = !!(a.evo || bw.evo); // evolved if either weapon was evolved before fusing
         a.fused = o.b; a.fusion = o.fusion; a.fname = F.name; a.t = 0; a.evo = evolved; a.level = 5;
         if (a.id === this.sigWeapon || o.b === this.sigWeapon) this.sigFusion = o.fusion;
         this.updateLb();
+        this.recompute();
         this.fusions = (this.fusions || 0) + 1;
         this.discover('fusions', o.fusion);
+        if (evolved) this.masterFusion(o.fusion, 1);
         this.banners.push({ text: F.name, sub: evolved ? 'EVOLVED FUSION · +40% DAMAGE · SLOT FREED' : 'WEAPONS FUSED · SLOT FREED', color: F.color, t: 0, life: 2.8, big: true });
         this.fx.particles.ring(P.x, P.y, F.color, 600, 0.8, 24);
         this.flash(F.color, 0.35);
@@ -976,9 +1074,32 @@ export class Run {
       }
       return;
     }
+    if (o.type === 'ascend') {
+      const w = P.weapons.find((x) => x.fusion === o.fusion), ti = P.weapons.findIndex((x) => x.id === o.b && !x.fusion);
+      const A = ASCENDED[o.asc];
+      if (w && !w.asc && ti >= 0 && A) {
+        const tw = P.weapons.splice(ti, 1)[0];
+        w.asc = o.asc; w.sub = { id: o.b, level: 5, evo: true, t: 0.3 }; w.st = 0.5;
+        w.lb = Math.max(w.lb || 0, tw.lb || 0);
+        w.affix = w.affix || tw.affix;
+        this.updateLb();
+        this.recompute();
+        this.ascensions = (this.ascensions || 0) + 1;
+        this.discover('ascended', o.asc);
+        this.masterFusion(w.fusion, 2);
+        this.banners.push({ text: A.name, sub: 'ASCENDED WEAPON · SLOT FREED', color: '#ffd23b', t: 0, life: 3, big: true });
+        this.fx.particles.ring(P.x, P.y, A.color, 800, 1, 30);
+        this.fx.particles.burst(P.x, P.y, '#ffd23b', 80, 700, 1, 5);
+        this.grid.impulse(P.x, P.y, 2000, 800);
+        this.flash('#ffd23b', 0.5);
+        this.shake(0.4);
+        Audio.play('evolve');
+      }
+      return;
+    }
     if (o.type === 'weapon') {
       let w = P.weapons.find((x) => x.id === o.id);
-      if (!w) { w = this.addWeapon(o.id); w.level = Math.min(5, o.levels); }
+      if (!w) { w = this.addWeapon(o.id); w.level = Math.min(5, o.levels); this.recompute(); }
       else w.level = Math.min(5, w.level + o.levels);
     } else if (o.type === 'passive') {
       let p = P.passives.find((x) => x.id === o.id);
@@ -992,6 +1113,7 @@ export class Run {
         w.evo = true; w.t = 0;
         this.evolutions++;
         Save.data.stats.evolutions++;
+        this.masterFusion(o.fusion, 1);
         this.updateLb();
         Audio.play('evolve');
         this.flash(F.color, 0.5);
@@ -1161,9 +1283,20 @@ export class Run {
       pick1.to = lvOf();
       items.push(pick1);
     }
+    // a chest can also roll an affix onto a weapon that has none (always for a boss chest)
+    const bare = P.weapons.filter((w) => !w.affix);
+    if (bare.length && Math.random() < (big ? 1 : 0.3) * (1 + P.st.luck * 0.5)) {
+      const w = bare[Math.floor(Math.random() * bare.length)];
+      const used = new Set(P.weapons.map((x) => x.affix).filter(Boolean));
+      const fresh = Object.keys(W_AFFIXES).filter((a) => !used.has(a));
+      const pool = fresh.length ? fresh : Object.keys(W_AFFIXES);
+      w.affix = pool[Math.floor(Math.random() * pool.length)];
+      this.updateLb();
+      items.push({ type: 'affix', id: w.id, fusion: w.fusion || null, asc: w.asc || null, affix: w.affix, rarity: 'affix' });
+    }
     if (this.multi) {
       // co-op: chests never stop the action; the opener's upgrades are announced instead
-      const name = (o) => o.type === 'weapon' ? WEAPONS[o.id].name : o.type === 'passive' ? PASSIVES[o.id].name : o.type === 'evo' ? (o.fusion ? FUSIONS[o.fusion].name + ' evolved' : WEAPONS[o.id].evo.name) : o.type === 'mod' ? MODULES[o.id].name : o.type === 'limit' ? 'Limit Break' : o.type === 'apex' ? APEX[o.id].name : o.type === 'heal' ? 'Repair' : 'Shards';
+      const name = (o) => o.type === 'weapon' ? WEAPONS[o.id].name : o.type === 'passive' ? PASSIVES[o.id].name : o.type === 'evo' ? (o.fusion ? FUSIONS[o.fusion].name + ' evolved' : WEAPONS[o.id].evo.name) : o.type === 'mod' ? MODULES[o.id].name : o.type === 'limit' ? 'Limit Break' : o.type === 'apex' ? APEX[o.id].name : o.type === 'affix' ? W_AFFIXES[o.affix].name + ' ' + this.weaponName(o) : o.type === 'heal' ? 'Repair' : 'Shards';
       this.banners.push({ text: P.name + ' OPENED A CHEST', sub: items.map(name).join(' · ').toUpperCase(), color: COOP_COLORS[P.idx], t: 0, life: 2.6, small: true });
       Audio.play('chest');
       return;
@@ -1269,7 +1402,7 @@ export class Run {
     const summary = {
       mode: this.mode, arena: this.arena.id, ship: this.ship.id, difficulty: this.diff.id, mod: this.mod, heat: this.heat, heatCfg: { ...this.heatCfg }, won, reason: this.reason || (won ? 'victory' : 'destroyed'),
       time: this.time + this.gTime, gStage: this.gStage, maxThreat: this.maxThreat, score, kills: this.kills, level: P.level, maxCombo: this.maxCombo, maxComboMult: this.maxComboMult, evolutions: this.evolutions,
-      weapons: P.weapons.length, weaponList: P.weapons.map((w) => ({ id: w.id, level: w.level, evo: w.evo, fused: w.fused, fusion: w.fusion, fname: w.fname })), passiveList: P.passives.map((p) => ({ ...p })), modList: Object.entries(P.mods).map(([id, n]) => ({ id, n })), relics: [...P.relics],
+      weapons: P.weapons.length, weaponList: P.weapons.map((w) => ({ id: w.id, level: w.level, evo: w.evo, fused: w.fused, fusion: w.fusion, fname: w.fname, asc: w.asc || null })), newMastery: this.newMastery || [], ascensions: this.ascensions || 0, passiveList: P.passives.map((p) => ({ ...p })), modList: Object.entries(P.mods).map(([id, n]) => ({ id, n })), relics: [...P.relics],
       bossesKilled: this.bossKills, flawlessBoss: this.flawlessBoss, fastFinal: this.fastFinal, hpFrac: P.hp / P.st.maxHp, epics: this.epics,
       shards, damage: Math.round(this.damageDealt), dmgBySrc: this.dmgBySrc, dmgBoss: this.dmgBoss, dmgTime: [...this.dmgTime, { t: Math.round(this.time), d: { ...this.dmgBySrc } }], ultName: this.ship.ult.name, eliteKills: this.eliteKills, breakdown: this.breakdown, seed: this.seed, daily: this.opts.daily || null,
       discovered: [...this.discovered], challenge: this.opts.challenge || null, dashes: this.dashCount, ults: this.ultCount,
@@ -1317,6 +1450,12 @@ export class Run {
     }
     if (this.stageT > 0 && this.state === 'play' && !this.relicQueue && !this.levelQueue) { this.stageT -= dt; if (this.stageT <= 0) this.nextStage(); }
     if (playing && !(this.stageT > 0)) { this.director.update(gdt, this.time); this.updateThreat(gdt); this.updateMutations(); }
+    // announce the arena's faction once its first members are about
+    if (playing && !this.duel && this.time > 4 && this.facShown !== this.arena.id) {
+      this.facShown = this.arena.id;
+      const f = ARENA_FACTION[this.arena.id];
+      if (f) this.banners.push({ text: 'FACTION · ' + factionName(this.arena.id), sub: (f === 'all' ? 'ALL FOUR FACTIONS FIGHT HERE' : FACTION_TRAITS[f].desc).toUpperCase(), color: f === 'all' ? '#ff2bd6' : FACTION_TRAITS[f].color, t: 0, life: 3.4, small: true });
+    }
     if (playing) this.updateSurge(gdt);
     this.hazards.update(gdt);
     // world time scale for enemies
@@ -1400,11 +1539,28 @@ export class Run {
     }
     this.thHits = 0; this.thTtk = 0; this.thN = 0;
   }
+  weaponName(w) { return w.asc && ASCENDED[w.asc] ? ASCENDED[w.asc].name : w.fusion ? FUSIONS[w.fusion].name : WEAPONS[w.id].name; }
+  // Fusion mastery (from the pilot's profile, so co-op partners agree): +10% for a mastered fusion, +10% more once ascended
+  fusionMastery(f) { const m = f && this.player.prof && this.player.prof.fmast ? this.player.prof.fmast[f] || 0 : 0; return 1 + 0.1 * Math.min(2, m); }
+  // record mastery in the save; the bonus starts from the next run (the profile is fixed for this one)
+  masterFusion(f, tier) {
+    if (!f || this.player.idx !== this.local || this.duel) return;
+    const fm = Save.data.fmast || (Save.data.fmast = {});
+    if ((fm[f] || 0) >= tier) return;
+    fm[f] = tier;
+    (this.newMastery = this.newMastery || []).push({ f, tier });
+    this.banners.push({ text: (tier === 2 ? 'ASCENDED MASTERY · ' : 'FUSION MASTERED · ') + FUSIONS[f].name, sub: 'PERMANENT +10% DAMAGE WITH THIS FUSION · NEW ENGINE TRAIL', color: '#ffd23b', t: 0, life: 3, small: true });
+  }
   updateLb() {
+    const P = this.player;
+    P.affixBy = {};
+    for (const w of P.weapons) if (w.affix) { P.affixBy[w.fusion || w.id] = w.affix; if (w.sub) P.affixBy[w.sub.id] = w.affix; if (w.asc) P.affixBy[w.asc] = w.affix; }
     this.lbMul = {};
     for (const w of this.player.weapons) {
-      const m = (1 + lbBonus(w.lb || 0)) * (w.fusion && w.evo ? FUSION_EVO : 1);
+      const lb = 1 + lbBonus(w.lb || 0), mast = this.fusionMastery(w.fusion);
+      const m = lb * (w.fusion && w.evo ? FUSION_EVO : 1) * (w.asc ? ASC_MUL : 1) * mast;
       if (m !== 1) this.lbMul[w.fusion || w.id] = m;
+      if (w.asc) this.lbMul[w.asc] = lb * ASC_MUL * mast;
     }
   }
   updateTimeline(dt) {
@@ -1505,7 +1661,8 @@ export class Run {
     P.fireMult = P.focus ? 1.35 : 1;
     // movement
     const mv = { x: I.mx || 0, y: I.my || 0 };
-    const sp = st.speed * (P.focus ? 0.62 : 1) * this.hazards.speedFactorAt(P.x, P.y) ** 0.5;
+    if (P.chill > 0) P.chill -= dt;
+    const sp = st.speed * (P.focus ? 0.62 : 1) * this.hazards.speedFactorAt(P.x, P.y) ** 0.5 * (P.chill > 0 ? 0.7 : 1);
     const ice = this.hazards.onIce(P.x, P.y);
     const traction = ice ? 2.2 : 14;
     P.vx += (mv.x * sp - P.vx) * Math.min(1, dt * traction);
@@ -1527,7 +1684,7 @@ export class Run {
       if (P.idx === this.local) { Save.data.stats.dashes++; this.dashCount++; }
       Audio.play('dash');
       this.grid.impulse(P.x, P.y, 600, 180);
-      this.fx.particles.burst(P.x, P.y, this.ship.color, 12, 260, 0.35, 3);
+      this.fx.particles.burst(P.x, P.y, P.trailC || this.ship.color, 12, 260, 0.35, 3);
     }
     // ultimate: charge budget refills over time, so a full bar always takes a while however fast you kill
     if (P.ultLock > 0) P.ultLock -= dt;
@@ -1562,11 +1719,15 @@ export class Run {
     const spd = Math.hypot(P.vx, P.vy);
     if (spd > 40 && Math.random() < 0.8) {
       const ba = Math.atan2(P.vy, P.vx) + Math.PI;
-      this.fx.particles.add(P.x + Math.cos(ba) * 12, P.y + Math.sin(ba) * 12, Math.cos(ba + rand(-0.3, 0.3)) * 160, Math.sin(ba + rand(-0.3, 0.3)) * 160, 0.3, 2.5, this.ship.color, 0, 0.9);
+      this.fx.particles.add(P.x + Math.cos(ba) * 12, P.y + Math.sin(ba) * 12, Math.cos(ba + rand(-0.3, 0.3)) * 160, Math.sin(ba + rand(-0.3, 0.3)) * 160, 0.3, 2.5, P.trailC || this.ship.color, 0, 0.9);
     }
     if (spd > 60 && Math.random() < 0.25) this.grid.impulse(P.x, P.y, 40, 90);
     // weapons
-    if (this.state === 'play') for (const w of P.weapons) { if (w.fusion) { this.src = w.fusion; FUSIONS[w.fusion].update(this, w, dt); } else { this.src = w.id; WEAPONS[w.id].update(this, w, dt); } }
+    if (this.state === 'play') for (const w of P.weapons) {
+      if (w.fusion) { this.src = w.fusion; FUSIONS[w.fusion].update(this, w, dt); } else { this.src = w.id; WEAPONS[w.id].update(this, w, dt); }
+      // Ascended: the absorbed third weapon fires in its evolved form, plus the signature attack
+      if (w.asc && w.sub) { this.src = w.asc; WEAPONS[w.sub.id].update(this, w.sub, dt); updateSpecial(this, w, dt); }
+    }
     this.src = 'other';
   }
 
@@ -1615,10 +1776,13 @@ export class Run {
       }
       if (hasAffix(e, 'swift') && Math.random() < 0.4) this.fx.particles.add(e.x, e.y, 0, 0, 0.25, e.r * 0.45, '#22e4ff', 0, 0.9);
       const frost = this.hazards.frost.length ? this.hazards.speedFactorAt(e.x, e.y) : 1;
-      const dt = edt * frost;
+      if (e.chill > 0) e.chill -= edt;
+      if (e.fac) this.updateFaction(e, edt);
+      if (e.dead) continue;
+      const dt = edt * frost * (e.chill > 0 ? (e.boss ? 0.85 : 0.6) : 1) * (e.rage > 0 ? 1.5 : 1);
       if (dt > 0 && e.stun <= 0) {
         if (this.multi) this.player = this.nearestPlayer(e.x, e.y);
-        if (e.boss) BOSS_AI[e.bossId].update(this, e, dt);
+        if (e.boss) { BOSS_AI[e.bossId].update(this, e, dt); if (e.variant) variantUpdate(this, e, dt); }
         else if (e.type === 'shard') shardAI(this, e, dt);
         else AI[e.type](this, e, dt);
       }
@@ -1659,6 +1823,7 @@ export class Run {
             this.fx.particles.burst(e.x, e.y, '#3dff9e', 6, 220, 0.25, 2.5);
           }
           this.hurtPlayer(tg.dmg, e.x, e.y);
+          if (tg.fac === 'frost') P.chill = 1.5;
           if (!tg.boss && !tg.heavy) { const a = angleTo(P.x, P.y, tg.x, tg.y); tg.kx += Math.cos(a) * 300; tg.ky += Math.sin(a) * 300; }
         }
       });
@@ -2059,7 +2224,14 @@ export class Run {
         ctx.globalCompositeOperation = 'source-over';
       }
       const col = e.flash > 0 ? '#ffffff' : e.color;
+      if (e.fac) {
+        // faction ring (red pulse when the Bloodpack is enraged); Phase Cult members fade out while cloaked
+        const FT = FACTION_TRAITS[e.fac];
+        if (e.cloaked) ctx.globalAlpha = 0.14;
+        view.sprite(glowSprite('orb', e.rage > 0 ? '#ff2b2b' : FT.color, e.r + 6, { lw: e.rage > 0 ? 3 : 1.5, fill: 0, core: false }), e.x, e.y, 0);
+      }
       view.sprite(this.enemyImg(e, col), e.x, e.y, e.angle);
+      if (e.cloaked) ctx.globalAlpha = 1;
       const core = enemyCore(e.type);
       if (core) {
         // animated reactor core: pulses faster as the enemy gets hurt
@@ -2106,6 +2278,16 @@ export class Run {
         this.fx.particles.add(b.x + rand(-200, 200) * (1 - k), b.y + rand(-200, 200) * (1 - k), 0, 0, 0.3, 5, b.color, 0);
         continue;
       }
+      if (b.variant) {
+        // variant aura: a slowly turning ring, red for Ascendant, gold for Apex, faster in Overdrive
+        const vc = b.variant >= 2 ? '#ffd23b' : '#ff2b55';
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.5 + 0.2 * Math.sin(this.time * (b.od ? 9 : 4));
+        view.sprite(glowSprite('hex', vc, b.r * 1.45, { lw: 3, fill: 0 }), b.x, b.y, this.time * (b.od ? 1.6 : 0.6));
+        if (b.variant >= 2) view.sprite(glowSprite('hex', vc, b.r * 1.7, { lw: 2, fill: 0 }), b.x, b.y, -this.time * 0.4);
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = 'source-over';
+      }
       if (!drawBoss(this, b, view)) {
         ctx.globalCompositeOperation = 'lighter';
         BOSS_AI[b.bossId].draw(this, b, view);
@@ -2125,7 +2307,7 @@ export class Run {
     // player-weapon visuals and ships (each pilot drawn as the acting player)
     for (const Q of this.players) {
       this.player = Q;
-      if (!Q.down) for (const w of Q.weapons) { const W = w.fusion ? FUSIONS[w.fusion] : WEAPONS[w.id]; if (W.draw) W.draw(this, w, view); }
+      if (!Q.down) for (const w of Q.weapons) { const W = w.fusion ? FUSIONS[w.fusion] : WEAPONS[w.id]; if (W.draw) W.draw(this, w, view); if (w.sub && WEAPONS[w.sub.id].draw) WEAPONS[w.sub.id].draw(this, w.sub, view); }
       if (this.state !== 'dying' && this.state !== 'ended') this.drawPlayer(view);
     }
     this.player = P;
@@ -2305,7 +2487,7 @@ export class Run {
     }
     for (const t of P.trail) {
       ctx.globalAlpha = t.t / 0.25 * 0.35;
-      view.sprite(shipSprite(this.ship.id, col, 15), t.x, t.y, t.a);
+      view.sprite(shipSprite(this.ship.id, P.trailC || col, 15), t.x, t.y, t.a);
     }
     ctx.globalAlpha = 1;
     // engine exhaust: length follows movement speed, flickers
@@ -2315,7 +2497,7 @@ export class Run {
       const c = Math.cos(P.aim), s = Math.sin(P.aim);
       const wx = P.x + (ex * c - ey * s) * 15, wy = P.y + (ex * s + ey * c) * 15;
       const f = fl * (0.85 + Math.random() * 0.3);
-      view.stretch(dotSprite(col, 4), wx - c * 7 * f, wy - s * 7 * f, P.aim, 1.9 * f, 0.6);
+      view.stretch(dotSprite(P.trailC || col, 4), wx - c * 7 * f, wy - s * 7 * f, P.aim, 1.9 * f, 0.6);
       view.stretch(dotSprite('#ffffff', 2), wx - c * 4 * f, wy - s * 4 * f, P.aim, 1.6 * f, 0.6);
     }
     const blink = P.invuln > 0 && P.dashing <= 0 && Math.floor(this.realTime * 20) % 2 === 0;

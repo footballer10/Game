@@ -9,6 +9,17 @@ export const DIFF_ORDER = ['normal', 'hard', 'nightmare'];
 // Endless milestones (seconds) and the shards each one pays the first time on each difficulty.
 export const ENDLESS_MARKS = [[300, 40], [600, 80], [900, 150], [1200, 250]];
 
+// Enemy factions: each arena past the Neon Grid has its own faction. A share of the enemies there
+// (15% at the start, rising to 45%) carry the faction's trait and a coloured ring.
+export const FACTION_TRAITS = {
+  pack: { name: 'BLOODPACK', color: '#ff3d3d', desc: 'When one dies, the pack around it enrages and moves 50% faster for 3 seconds.' },
+  frost: { name: 'FROST LEGION', color: '#9feaff', desc: 'Their hits chill you (30% slower for 1.5s), and they burst into a chilling cloud when they die.' },
+  phase: { name: 'PHASE CULT', color: '#c86bff', desc: 'They cloak every few seconds, cannot be auto-targeted while hidden, and blink closer when they reappear.' },
+  merge: { name: 'SWARM COLLECTIVE', color: '#39ff88', desc: 'Members that touch merge into one bigger, tougher enemy, up to three times.' },
+};
+export const ARENA_FACTION = { rift: 'pack', cryo: 'frost', void: 'phase', mainframe: 'merge', core: 'all' };
+export const factionName = (arenaId) => { const f = ARENA_FACTION[arenaId]; return !f ? null : f === 'all' ? 'THE CONVERGENCE' : FACTION_TRAITS[f].name; };
+
 export const ARENAS = [
   {
     id: 'grid', name: 'NEON GRID', desc: 'Where every pilot starts. No hazards, just the swarm.',
@@ -118,6 +129,18 @@ export const PASSIVES = {
   velocity: { name: 'Velocity', color: '#3d9bff', max: 5, desc: '+12% projectile speed and +10% duration per level.' },
   splitter: { name: 'Splitter', color: '#ffffff', max: 2, desc: '+1 projectile / blade / drone per level.' },
   conductor: { name: 'Conductor', color: '#ffd23b', max: 3, desc: '+1 pierce and +2 lightning chains per level.' },
+};
+
+// Weapon affixes: a chest can roll one onto a weapon that has none, changing how it plays for the rest of the run
+export const W_AFFIXES = {
+  chain: { name: 'Chaining', color: '#9ab0ff', desc: 'Hits can arc lightning to 2 nearby enemies.' },
+  freeze: { name: 'Freezing', color: '#7fe7ff', desc: 'Hits chill enemies, slowing them by 40% for 1.5s.' },
+  split: { name: 'Splitting', color: '#ffffff', desc: 'Enemies it kills burst into 4 piercing shards.' },
+  ignite: { name: 'Igniting', color: '#ff7a2a', desc: 'Hits set enemies on fire.' },
+  keen: { name: 'Keen', color: '#ff9a3d', desc: '+15% crit chance with this weapon.' },
+  execute: { name: 'Executing', color: '#ff2b55', desc: '+60% damage to enemies under 30% HP.' },
+  leech: { name: 'Leeching', color: '#9dff3d', desc: 'Kills with this weapon repair 0.25 hull.' },
+  heavy: { name: 'Heavy', color: '#ffae00', desc: '+20% damage and much stronger knockback.' },
 };
 
 // Overdrive modules: stackable endgame upgrades offered once your weapons and passives are

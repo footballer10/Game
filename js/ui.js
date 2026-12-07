@@ -1,7 +1,9 @@
 // DOM-based menus and overlays.
-import { ARENAS, SHIPS, DIFFICULTIES, DIFF_ORDER, PASSIVES, ENEMIES, BOSSES, LAB, labCost, ACHIEVEMENTS, MODIFIERS, TIPS, shipById, arenaById, ENDLESS_MARKS, MODULES, RELICS, APEX, MUTATIONS, HEAT_RULES, HEAT_MAX, heatOf, heatKey, heatScore, heatShards, SKINS, ALT_ULT, ALT_ULT_LEVEL, ultById, masteryLevel, masteryNeed, MASTERY_MAX, masteryPrestige, prestigeTitle, prestigeShardBonus, PRESTIGE_XP, skinOk, LAB_OC, OC_MAX, ocCost } from './data.js';
+import { ARENAS, SHIPS, DIFFICULTIES, DIFF_ORDER, PASSIVES, ENEMIES, BOSSES, LAB, labCost, ACHIEVEMENTS, MODIFIERS, W_AFFIXES, FACTION_TRAITS, factionName, TIPS, shipById, arenaById, ENDLESS_MARKS, MODULES, RELICS, APEX, MUTATIONS, HEAT_RULES, HEAT_MAX, heatOf, heatKey, heatScore, heatShards, SKINS, ALT_ULT, ALT_ULT_LEVEL, ultById, masteryLevel, masteryNeed, MASTERY_MAX, masteryPrestige, prestigeTitle, prestigeShardBonus, PRESTIGE_XP, skinOk, LAB_OC, OC_MAX, ocCost } from './data.js';
 import { WEAPONS, WEAPON_IDS, LB_MAX, LB_PER, lbBonus } from './weapons.js';
 import { FUSIONS, FUSION_EVO, fusionPassives } from './fusions.js';
+import { ASCENDED, ASC_MUL } from './ascended.js';
+import { ELEMENTS, WEAPON_ELEM, weaponElements, elementCounts, passiveElement, synMul } from './elements.js';
 import { Save } from './save.js';
 import { Audio } from './audio.js';
 import { Input } from './input.js';
@@ -23,6 +25,30 @@ const root = () => document.getElementById('ui');
 let App = null;
 let keyHandler = null;
 let cardFocus = -1;
+
+// ---------- element / affix helpers ----------
+const elemTag = (e) => `<span class="elem" style="--ec:${ELEMENTS[e].color}">${ELEMENTS[e].name}</span>`;
+const pctSyn = (n) => Math.round((synMul(n) - 1) * 100);
+// what picking up weapon id would do to your element synergy
+function weaponSynHint(P, id) {
+  const e = WEAPON_ELEM[id], has = P.weapons.some((w) => w.id === id);
+  const n = (elementCounts(P.weapons)[e] || 0) + (has ? 0 : 1);
+  const ps = ELEMENTS[e].passives.map((p) => PASSIVES[p].name).join(' and ');
+  if (!has && n >= 2 && synMul(n) > synMul(n - 1)) return `<div class="hint syn" style="--ec:${ELEMENTS[e].color}">${elemTag(e)} ×${n}: ${ps} +${pctSyn(n)}%</div>`;
+  return `<div class="hint syn" style="--ec:${ELEMENTS[e].color}">${elemTag(e)} ${n >= 2 ? `×${n} · ${ps} +${pctSyn(n)}%` : `· synergy with ${ps}`}</div>`;
+}
+function passiveSynHint(P, id) {
+  const e = passiveElement(id);
+  if (!e) return '';
+  const n = elementCounts(P.weapons)[e] || 0;
+  return `<div class="hint syn" style="--ec:${ELEMENTS[e].color}">${elemTag(e)} ${n >= 2 ? `synergy active: +${pctSyn(n)}% stronger` : `+40% with 2 ${ELEMENTS[e].name} weapons, +75% with 3`}</div>`;
+}
+function synRow(P) {
+  const c = elementCounts(P.weapons), on = Object.keys(c).filter((e) => c[e] >= 2);
+  if (!on.length) return '';
+  return `<div class="syn-row">${on.map((e) => `<span>${elemTag(e)} ×${c[e]} · ${ELEMENTS[e].passives.map((p) => PASSIVES[p].name).join(', ')} +${pctSyn(c[e])}%</span>`).join('')}</div>`;
+}
+const affixLine = (w) => (w.affix && W_AFFIXES[w.affix] ? `AFFIX · ${W_AFFIXES[w.affix].name.toUpperCase()}: ${W_AFFIXES[w.affix].desc}` : null);
 
 // ---------- image helpers ----------
 const imgCache = new Map();
@@ -434,7 +460,7 @@ export const UI = {
                   <div class="medals">${DIFF_ORDER.map((d) => `<i class="medal ${d} ${b[d] ? 'on' : ''}" title="${d}"></i>`).join('')}</div>
                   <div class="an">${ok ? a.name : '??? ' + a.name.replace(/./g, (c) => (c === ' ' ? ' ' : '·')).slice(0, 8)}</div>
                   <div class="ad">${ok ? escapeHtml(a.desc) : 'Beat ' + ARENAS[i - 1].name + ' to unlock.'}</div>
-                  ${ok ? `<div class="ad" style="margin-top:4px">Hazard: ${a.hazardName} · Boss: ${BOSSES[a.boss].name}</div>` : ''}
+                  ${ok ? `<div class="ad" style="margin-top:4px">Hazard: ${a.hazardName} · Boss: ${BOSSES[a.boss].name}${factionName(a.id) ? ` · Faction: ${factionName(a.id)}` : ''}</div>` : ''}
                 </div>`;
               }).join('')}
             </div>
@@ -844,7 +870,7 @@ export const UI = {
     if (tab === 'weapons') {
       body = WEAPON_IDS.map((id) => {
         const W = WEAPONS[id], known = c.weapons[id], evo = c.evolutions[id];
-        return `<div class="cx ${known ? '' : 'unknown'}"><img src="${wIcon(id, false)}"><div><div class="cn" style="color:${W.color}">${known ? W.name.toUpperCase() : '???'}</div><div class="cd">${known ? escapeHtml(W.desc) : 'Not yet discovered.'}</div>
+        return `<div class="cx ${known ? '' : 'unknown'}"><img src="${wIcon(id, false)}"><div><div class="cn" style="color:${W.color}">${known ? W.name.toUpperCase() : '???'} ${elemTag(WEAPON_ELEM[id])}</div><div class="cd">${known ? escapeHtml(W.desc) : 'Not yet discovered.'}</div>
           <div class="evo">${evo ? `<b>EVOLUTION: ${W.evo.name}</b><br><span class="muted">${escapeHtml(W.evo.desc)}</span>` : `<b>EVOLUTION: ???</b>`}<br><span class="muted">Recipe: Max level + ${known ? PASSIVES[W.evo.passive].name : '???'}</span></div></div></div>`;
       }).join('');
     } else if (tab === 'passives') {
@@ -854,11 +880,15 @@ export const UI = {
         return `<div class="cx ${known ? '' : 'unknown'}"><img src="${pIcon(id)}"><div><div class="cn" style="color:${p.color}">${known ? p.name.toUpperCase() : '???'}</div><div class="cd">${known ? escapeHtml(p.desc) + ' Max level ' + p.max + '.' : 'Not yet discovered.'}</div>${known ? `<div class="evo muted">Evolves: ${evos.join(', ')}</div>` : ''}</div></div>`;
       }).join('');
     } else if (tab === 'fusions') {
-      const cf = c.fusions || {};
+      const cf = c.fusions || {}, ca = c.ascended || {}, fm = s.fmast || {};
       body = Object.keys(FUSIONS).map((id) => {
-        const F = FUSIONS[id], known = cf[id];
-        return `<div class="cx ${known ? '' : 'unknown'}"><span class="fic2"><img src="${wIcon(F.a, true)}"><img src="${wIcon(F.b, true)}"></span><div><div class="cn" style="color:${F.color}">${known ? F.name : '???'}</div><div class="cd">${known ? escapeHtml(F.desc) : 'Not yet fused.'}</div>
-          <div class="evo"><span class="muted">Recipe: ${WEAPONS[F.a].name} + ${WEAPONS[F.b].name} (one evolved, the other at LV 5)</span></div></div></div>`;
+        const F = FUSIONS[id], known = cf[id], A = ASCENDED['asc_' + id], m = fm[id] || 0;
+        const els = [...new Set([WEAPON_ELEM[F.a], WEAPON_ELEM[F.b]])].map(elemTag).join('');
+        const mast = m ? `<div class="evo" style="color:var(--gold)">${m >= 2 ? '★★ ASCENDED MASTERY · +20% damage with this fusion' : '★ MASTERED · +10% damage with this fusion (ascend it for +10% more)'}
+            <button class="btn small trail-btn ${s.trail === id ? 'on' : ''}" data-trail="${id}" style="--tc:${F.color}">${s.trail === id ? 'ENGINE TRAIL ON' : 'USE ENGINE TRAIL'}</button></div>` : known ? '<div class="evo muted">Evolve this fusion in a run to master it: +10% damage with it forever and its engine trail.</div>' : '';
+        const asc = A ? `<div class="evo"><span class="muted">Ascension: evolved + max-level ${WEAPONS[A.third].name} → </span><b style="color:${ca[A.id] ? '#ffd23b' : 'inherit'}">${ca[A.id] ? A.name : '???'}</b></div>` : '';
+        return `<div class="cx ${known ? '' : 'unknown'}"><span class="fic2"><img src="${wIcon(F.a, true)}"><img src="${wIcon(F.b, true)}"></span><div><div class="cn" style="color:${F.color}">${known ? F.name : '???'} ${m ? '<span style="color:var(--gold)">' + '★'.repeat(m) + '</span>' : ''}</div><div>${els}</div><div class="cd">${known ? escapeHtml(F.desc) : 'Not yet fused.'}</div>
+          <div class="evo"><span class="muted">Recipe: ${WEAPONS[F.a].name} + ${WEAPONS[F.b].name}, both at max level</span></div>${known ? asc : ''}${mast}</div></div>`;
       }).join('');
     } else if (tab === 'enemies') {
       body = Object.keys(ENEMIES).map((id) => {
@@ -875,11 +905,12 @@ export const UI = {
     set(`<div class="screen dim">
       ${topbar('CODEX')}
       <div class="tabs wide" style="margin-bottom:14px">${tabs.map(([t, n]) => `<button class="tab ${tab === t ? 'active' : ''}" data-t="${t}">${n}</button>`).join('')}
-        <span class="hint" style="margin-left:auto">${tab === 'fusions' ? `Fusions discovered: ${Object.keys(c.fusions || {}).length}/${Object.keys(FUSIONS).length}` : `Evolutions discovered: ${Object.keys(c.evolutions).length}/12`}</span></div>
+        <span class="hint" style="margin-left:auto">${tab === 'fusions' ? `Discovered ${Object.keys(c.fusions || {}).length}/${Object.keys(FUSIONS).length} · Mastered ${Object.keys(s.fmast || {}).length} · Ascended ${Object.keys(c.ascended || {}).length}` : `Evolutions discovered: ${Object.keys(c.evolutions).length}/12`}</span></div>
       <div class="codex-grid">${body}</div>
     </div>`);
     backTo(() => UI.title());
     click('[data-t]', (e, el) => UI.codex(el.dataset.t));
+    click('[data-trail]', (e, el) => { const id = el.dataset.trail; s.trail = s.trail === id ? null : id; Save.save(); Audio.play('select'); UI.codex('fusions'); });
   },
 
   // ---------------- Stats ----------------
@@ -964,7 +995,7 @@ export const UI = {
       desc = owned ? W.levels.slice(cur - 1, to - 1).join(' · ') : W.desc;
       lvl = owned ? `LV ${cur} → ${to}` : 'LV 1';
       pips = Array.from({ length: 5 }, (_, k) => `<i class="${k < cur ? 'on' : k < (owned ? to : 1) ? 'new' : ''}"></i>`).join('');
-      evoHint = `<div class="hint" style="margin-top:8px">Evolves with ${PASSIVES[W.evo.passive].name}${P.passives.some((p) => p.id === W.evo.passive) ? CHK : ''}</div>`;
+      evoHint = `<div class="hint" style="margin-top:8px">Evolves with ${PASSIVES[W.evo.passive].name}${P.passives.some((p) => p.id === W.evo.passive) ? CHK : ''}</div>` + weaponSynHint(P, o.id);
     } else if (o.type === 'passive') {
       const p = PASSIVES[o.id];
       const owned = P.passives.find((x) => x.id === o.id);
@@ -976,6 +1007,7 @@ export const UI = {
       pips = Array.from({ length: p.max }, (_, k) => `<i class="${k < cur ? 'on' : k < to ? 'new' : ''}"></i>`).join('');
       const evos = WEAPON_IDS.filter((w) => WEAPONS[w].evo.passive === o.id && P.weapons.some((x) => x.id === w && !x.evo));
       if (evos.length) evoHint = `<div class="hint" style="margin-top:8px;color:var(--gold)">Evolves your ${evos.map((w) => WEAPONS[w].name).join(', ')}</div>`;
+      evoHint += passiveSynHint(P, o.id);
     } else if (o.type === 'evo' && o.fusion) {
       const F = FUSIONS[o.fusion], ps = fusionPassives(o.fusion, WEAPONS).filter((id) => P.passives.some((p) => p.id === id));
       color = '#ffe23d'; img = wIcon(o.id, true); name = F.name; type = 'FUSION EVOLUTION';
@@ -984,6 +1016,11 @@ export const UI = {
     } else if (o.type === 'evo') {
       const W = WEAPONS[o.id];
       color = '#ffe23d'; img = wIcon(o.id, true); name = W.evo.name; type = 'EVOLUTION'; desc = W.evo.desc; lvl = `${W.name} + ${PASSIVES[W.evo.passive].name}`;
+    } else if (o.type === 'ascend') {
+      const A = ASCENDED[o.asc], F = FUSIONS[o.fusion];
+      color = '#ffd23b'; img = wIcon(o.id, true); name = A.name; type = 'ASCENSION · TRIPLE FUSION';
+      desc = `${A.desc} Absorbs ${WEAPONS[o.b].name}, freeing a weapon slot. Everything it does deals +${Math.round((ASC_MUL - 1) * 100)}% damage.`;
+      lvl = `<span class="fus"><img src="${wIcon(o.id, true)}">+<img src="${wIcon(o.b, true)}"></span>`;
     } else if (o.type === 'fusion') {
       const F = FUSIONS[o.fusion];
       color = F.color; img = wIcon(o.id, true); name = F.name; type = 'WEAPON FUSION';
@@ -999,7 +1036,7 @@ export const UI = {
     } else if (o.type === 'limit') {
       const w = P.weapons.find((x) => x.id === o.id), cur = (w && w.lb) || 0;
       color = '#ff2b55'; img = wIcon(o.id, true);
-      name = w && w.fusion ? FUSIONS[w.fusion].name : w && w.evo ? WEAPONS[o.id].evo.name : WEAPONS[o.id].name.toUpperCase();
+      name = w && w.fusion ? run.weaponName(w) : w && w.evo ? WEAPONS[o.id].evo.name : WEAPONS[o.id].name.toUpperCase();
       type = 'LIMIT BREAK'; desc = `Push this weapon past its max: +${cur < LB_MAX ? Math.round(LB_PER * 100) : 6}% damage this rank (now +${Math.round(lbBonus(cur) * 100)}%). +15% per rank up to 5, then +6% per rank with no cap.`;
       lvl = `LB ${cur} → ${cur + 1}`;
       pips = cur < LB_MAX ? Array.from({ length: LB_MAX }, (_, k) => `<i class="${k < cur ? 'on' : k === cur ? 'new' : ''}"></i>`).join('') : '';
@@ -1016,7 +1053,7 @@ export const UI = {
     } else {
       color = '#ffd23b'; img = iconURL('m', 'shards', '#ffd23b'); name = 'SHARD CACHE'; type = 'SUPPLY'; desc = '+15 Shards at the end of the run.';
     }
-    const rarTag = o.rarity === 'rare' ? '<span class="rar rare">RARE +2</span>' : o.rarity === 'epic' ? '<span class="rar epic">EPIC +3</span>' : o.rarity === 'evo' ? '<span class="rar evo">EVOLVE</span>' : o.rarity === 'fusion' ? '<span class="rar fusion">FUSE</span>' : o.rarity === 'limit' ? '<span class="rar limit">LIMIT</span>' : o.rarity === 'apex' ? '<span class="rar apex">APEX</span>' : '';
+    const rarTag = o.rarity === 'rare' ? '<span class="rar rare">RARE +2</span>' : o.rarity === 'epic' ? '<span class="rar epic">EPIC +3</span>' : o.rarity === 'evo' ? '<span class="rar evo">EVOLVE</span>' : o.rarity === 'fusion' ? '<span class="rar fusion">FUSE</span>' : o.rarity === 'ascend' ? '<span class="rar ascend">ASCEND</span>' : o.rarity === 'limit' ? '<span class="rar limit">LIMIT</span>' : o.rarity === 'apex' ? '<span class="rar apex">APEX</span>' : '';
     return `<div class="card rarity-${o.rarity}" data-card="${i}" style="--cc:${color};animation-delay:${i * 0.06}s">
       <span class="key">${i + 1}</span>${rarTag}
       <div class="cimg"><img src="${img}"></div><div class="ct">${type}</div><div class="cn">${name}</div>${lvl ? `<div class="cl">${lvl}</div>` : ''}<div class="cd">${escapeHtml(desc)}</div>${UI.previewRows(o, run)}${evoHint}
@@ -1025,12 +1062,14 @@ export const UI = {
   weaponTip(run, w) {
     const W = WEAPONS[w.id];
     const lbT = w.lb ? ` · LIMIT BREAK ${w.lb} (+${Math.round(lbBonus(w.lb) * 100)}%)` : '';
-    if (w.fusion) { const F = FUSIONS[w.fusion]; return [F.name + (w.evo ? ' · EVOLVED FUSION' : ' · FUSION') + lbT + (run.sigFusion === w.fusion ? ' · SIGNATURE +50%' : ''), 'Fused from ' + WEAPONS[F.a].name + ' + ' + WEAPONS[F.b].name, F.desc, ...(w.evo ? [`Evolved: +${Math.round((FUSION_EVO - 1) * 100)}% damage.`] : [`Evolve it for +${Math.round((FUSION_EVO - 1) * 100)}% damage with ${fusionPassives(w.fusion, WEAPONS).map((id) => PASSIVES[id].name).join(' or ')}.`]), `Damage dealt this run: ${Math.round((run.dmgBySrc || {})[w.fusion] || 0).toLocaleString()}`].join('\n'); }
+    const els = weaponElements(w).map((e) => ELEMENTS[e].name).join(' + '), af = affixLine(w);
+    if (w.asc && ASCENDED[w.asc]) { const A = ASCENDED[w.asc], F = FUSIONS[w.fusion], d = run.dmgBySrc || {}; return [A.name + ' · ASCENDED' + lbT, `${F.name} + ${WEAPONS[A.third].evo.name}`, A.desc, `+${Math.round((ASC_MUL - 1) * 100)}% damage on everything it does.`, 'Elements: ' + els, ...(af ? [af] : []), `Damage dealt this run: ${Math.round((d[w.fusion] || 0) + (d[w.asc] || 0)).toLocaleString()}`].join('\n'); }
+    if (w.fusion) { const F = FUSIONS[w.fusion], A = !w.asc && ASCENDED['asc_' + w.fusion]; return [F.name + (w.evo ? ' · EVOLVED FUSION' : ' · FUSION') + lbT + (run.sigFusion === w.fusion ? ' · SIGNATURE +50%' : ''), 'Fused from ' + WEAPONS[F.a].name + ' + ' + WEAPONS[F.b].name, F.desc, ...(w.evo ? [`Evolved: +${Math.round((FUSION_EVO - 1) * 100)}% damage.`] : [`Evolve it for +${Math.round((FUSION_EVO - 1) * 100)}% damage with ${fusionPassives(w.fusion, WEAPONS).map((id) => PASSIVES[id].name).join(' or ')}.`]), ...(A ? [`Ascends with a max-level ${WEAPONS[A.third].name} once evolved: ${A.name}.`] : []), 'Elements: ' + els, ...(af ? [af] : []), `Damage dealt this run: ${Math.round((run.dmgBySrc || {})[w.fusion] || 0).toLocaleString()}`].join('\n'); }
     const head = (w.evo ? W.evo.name : W.name.toUpperCase()) + ` · LV ${w.level}/5` + lbT + (run.sigWeapon === w.id ? ' · SIGNATURE +50%' : '');
     let rows = [];
     try { rows = w.evo ? [] : run.previewOffer({ type: 'weapon', id: w.id, current: true }); } catch { rows = []; }
     const dealt = (run.dmgBySrc || {})[w.id] || 0;
-    return [head, w.evo ? W.evo.desc : W.desc, ...rows.map(([l, , v]) => `${l}: ${v}`), `Damage dealt this run: ${Math.round(dealt).toLocaleString()}`].join('\n');
+    return [head, w.evo ? W.evo.desc : W.desc, ...rows.map(([l, , v]) => `${l}: ${v}`), 'Element: ' + els, ...(af ? [af] : []), `Damage dealt this run: ${Math.round(dealt).toLocaleString()}`].join('\n');
   },
   previewRows(o, run) {
     let rows = [];
@@ -1134,21 +1173,22 @@ export const UI = {
   chest(items) {
     const run = App.run;
     const card = (o) => {
-      let color, name, img, lvl = '';
+      let color, name, img, lvl = '', cls = '';
       if (o.type === 'weapon') { color = WEAPONS[o.id].color; name = WEAPONS[o.id].name; img = wIcon(o.id); const w = run.player.weapons.find((x) => x.id === o.id); lvl = w && o.from ? `LV ${o.from} → ${o.to}` : `LV ${w ? w.level : 1}`; }
       else if (o.type === 'passive') { color = PASSIVES[o.id].color; name = PASSIVES[o.id].name; img = pIcon(o.id); const p = run.player.passives.find((x) => x.id === o.id); lvl = p && o.from ? `LV ${o.from} → ${o.to}` : `LV ${p ? p.level : 1}`; }
       else if (o.type === 'evo') { color = '#ffe23d'; name = o.fusion ? FUSIONS[o.fusion].name : WEAPONS[o.id].evo.name; img = wIcon(o.id, true); lvl = 'EVOLVED!'; }
       else if (o.type === 'mod') { color = MODULES[o.id].color; name = MODULES[o.id].name; img = mIcon(o.id); lvl = o.from ? `×${o.from} → ×${o.to}` : '×' + (run.player.mods[o.id] || 1); }
-      else if (o.type === 'limit') { color = '#ff2b55'; const w = run.player.weapons.find((x) => x.id === o.id); name = 'Limit Break · ' + (w && w.fusion ? FUSIONS[w.fusion].name : WEAPONS[o.id].name); img = wIcon(o.id, true); lvl = `LB ${o.from} → ${o.to}`; }
+      else if (o.type === 'affix') { const A = W_AFFIXES[o.affix], w = run.player.weapons.find((x) => x.id === o.id); color = A.color; name = A.name + ' ' + (w ? run.weaponName(w) : WEAPONS[o.id].name); img = wIcon(o.id, true); lvl = 'AFFIX · ' + A.desc; cls = 'affix'; }
+      else if (o.type === 'limit') { color = '#ff2b55'; const w = run.player.weapons.find((x) => x.id === o.id); name = 'Limit Break · ' + (w ? run.weaponName(w) : WEAPONS[o.id].name); img = wIcon(o.id, true); lvl = `LB ${o.from} → ${o.to}`; }
       else if (o.type === 'apex') { color = APEX[o.id].color; name = APEX[o.id].name; img = iconURL('p', APEX[o.id].icon, APEX[o.id].color); lvl = `RANK ${o.from} → ${o.to}`; }
       else if (o.type === 'heal') { color = '#3dff9e'; name = 'Nano Repair'; img = iconURL('m', 'heal', '#3dff9e'); lvl = '+30% HP'; }
       else { color = '#ffd23b'; name = 'Shard Cache'; img = iconURL('m', 'shards', '#ffd23b'); lvl = '+15'; }
-      return { color, name, img, lvl };
+      return { color, name, img, lvl, cls };
     };
     set(`<div class="screen overlay">
       <div class="lvl-title" style="color:var(--gold)">SUPPLY CACHE</div>
       <div class="lvl-sub">${items.length > 1 ? 'JACKPOT! ' : ''}${items.length} UPGRADE${items.length > 1 ? 'S' : ''} INSTALLED</div>
-      <div class="chest-items">${items.map((o, i) => { const c = card(o); return `<div class="chest-item" style="--cc:${c.color};animation-delay:${0.2 + i * 0.35}s"><img src="${c.img}"><div class="cn" style="color:${c.color}">${c.name.toUpperCase()}</div><div class="cl">${c.lvl}</div></div>`; }).join('')}</div>
+      <div class="chest-items">${items.map((o, i) => { const c = card(o); return `<div class="chest-item" style="--cc:${c.color};animation-delay:${0.2 + i * 0.35}s"><img src="${c.img}"><div class="cn" style="color:${c.color}">${c.name.toUpperCase()}</div><div class="cl ${c.cls}">${c.lvl}</div></div>`; }).join('')}</div>
       <button class="btn primary" data-ok data-primary>CONTINUE · SPACE</button>
     </div>`);
     const go = () => { UI.clear(); run.resumeAfterMenu(); };
@@ -1162,7 +1202,8 @@ export const UI = {
     set(`<div class="screen overlay">
       <h2 class="big-title">PAUSED</h2>
       <div class="muted mt">${arenaById(run.arena.id).name} · ${DIFFICULTIES[run.diff.id].name} · ${fmtTime(run.time)} · LV ${P.level} · ${fmtNum(run.score)} pts</div>
-      <div class="build mt tipped" style="justify-content:center">${P.weapons.map((w) => `<div class="it ${w.evo ? 'evo' : ''} ${w.fused ? 'fused' : ''}" tabindex="0" data-tip="${escapeHtml(UI.weaponTip(run, w))}"><img src="${wIcon(w.id, w.evo)}">${w.fused ? `<img class="f2" src="${wIcon(w.fused, true)}">` : ''}<i>${w.fused ? 'F' : w.level}</i></div>`).join('')}${P.passives.map((p) => `<div class="it" tabindex="0" data-tip="${escapeHtml(`${PASSIVES[p.id].name.toUpperCase()} · LV ${p.level}/${PASSIVES[p.id].max}\n${PASSIVES[p.id].desc}`)}"><img src="${pIcon(p.id)}"><i>${p.level}</i></div>`).join('')}${Object.entries(P.mods).map(([id, n]) => `<div class="it mod" tabindex="0" data-tip="${escapeHtml(`${MODULES[id].name.toUpperCase()} · ×${n}/${MODULES[id].max}\n${MODULES[id].desc}`)}"><img src="${mIcon(id)}"><i>×${n}</i></div>`).join('')}${relicItems(P.relics)}${apexItems(P.apex)}</div>
+      ${synRow(P)}
+      <div class="build mt tipped" style="justify-content:center">${P.weapons.map((w) => `<div class="it ${w.evo ? 'evo' : ''} ${w.fused ? 'fused' : ''} ${w.asc ? 'asc' : ''} ${w.affix ? 'afx' : ''}" tabindex="0" data-tip="${escapeHtml(UI.weaponTip(run, w))}"><img src="${wIcon(w.id, w.evo)}">${w.fused ? `<img class="f2" src="${wIcon(w.fused, true)}">` : ''}<i>${w.asc ? 'A' : w.fused ? 'F' : w.level}</i></div>`).join('')}${P.passives.map((p) => `<div class="it" tabindex="0" data-tip="${escapeHtml(`${PASSIVES[p.id].name.toUpperCase()} · LV ${p.level}/${PASSIVES[p.id].max}\n${PASSIVES[p.id].desc}`)}"><img src="${pIcon(p.id)}"><i>${p.level}</i></div>`).join('')}${Object.entries(P.mods).map(([id, n]) => `<div class="it mod" tabindex="0" data-tip="${escapeHtml(`${MODULES[id].name.toUpperCase()} · ×${n}/${MODULES[id].max}\n${MODULES[id].desc}`)}"><img src="${mIcon(id)}"><i>×${n}</i></div>`).join('')}${relicItems(P.relics)}${apexItems(P.apex)}</div>
       ${run.mutCount ? `<div class="mt muted" style="font-size:13px">ENEMY MUTATIONS: ${Object.entries(run.mut).map(([id, n]) => `<b style="color:${MUTATIONS[id].color}" title="${escapeHtml(MUTATIONS[id].desc)}">${MUTATIONS[id].name}${n > 1 ? ' ' + n : ''}</b>`).join(' · ')}</div>` : ''}
       <div class="menu mt" style="margin-top:28px">
         <button class="btn primary" data-resume data-primary>RESUME</button>
@@ -1236,6 +1277,7 @@ export const UI = {
           ${(r.newMarks || []).map(([t, b]) => `<div class="ach-pop"><span class="gold">${ico('star')}</span><div><b>ENDLESS ${t / 60}:00 MILESTONE · ${DIFFICULTIES[r.difficulty].name}</b> <span class="gold">+${SH}${b}</span><div class="muted">Survived ${t / 60} minutes in Endless.</div></div></div>`).join('')}
           ${unlockedShips.map((s) => `<div class="ach-pop"><img src="${shipImg(s, 40)}" style="width:32px"><div><b>NEW SHIP: ${s.name}</b><div class="muted">${escapeHtml(s.desc)}</div></div></div>`).join('')}
           ${newAchs.map((a, i) => `<div class="ach-pop" style="animation-delay:${0.3 + i * 0.15}s"><span class="gold">${ico('trophy')}</span><div><b>${a.name.toUpperCase()}</b> <span class="gold">+${SH}${a.reward}</span><div class="muted">${escapeHtml(a.desc)}</div></div></div>`).join('')}
+          ${(r.newMastery || []).map((m) => `<div class="ach-pop"><span class="gold">★</span><div><b>${m.tier === 2 ? 'ASCENDED MASTERY' : 'FUSION MASTERED'}: ${escapeHtml(FUSIONS[m.f].name)}</b><div class="muted">${m.tier === 2 ? '+20%' : '+10%'} damage with it in every run. ${m.tier === 1 ? 'Its engine trail is unlocked in the Codex.' : ''}</div></div></div>`).join('')}
           ${r.discoveredNames && r.discoveredNames.length ? `<div class="hint mt">Codex: discovered ${r.discoveredNames.join(', ')}</div>` : ''}
         </div>
       </div>
