@@ -4,6 +4,7 @@ import { WEAPONS, WEAPON_IDS, LB_MAX, LB_PER, lbBonus } from './weapons.js';
 import { FUSIONS, FUSION_EVO, fusionPassives } from './fusions.js';
 import { ASCENDED, ASC_MUL } from './ascended.js';
 import { featOn, featNeed, nextFeature, FEATURES } from './unlocks.js';
+import { HEAT_MAPS, LADDER_BOARD, LADDER_MAX, heatRec, heatTotal, mapsAtMax, heatOfEntry, postHeatRecords } from './heatboard.js';
 import { ELEMENTS, WEAPON_ELEM, weaponElements, elementCounts, passiveElement, synMul } from './elements.js';
 import { Save } from './save.js';
 import { Audio } from './audio.js';
@@ -51,6 +52,35 @@ function synRow(P) {
   const c = elementCounts(P.weapons), on = Object.keys(c).filter((e) => c[e] >= 2);
   if (!on.length) return '';
   return `<div class="syn-row">${on.map((e) => `<span>${elemTag(e)} ×${c[e]} · ${ELEMENTS[e].passives.map((p) => PASSIVES[p].name).join(', ')} +${pctSyn(c[e])}%</span>`).join('')}</div>`;
+}
+// ---------- Heat records ----------
+const pilotName = () => (Save.data.name || '').trim().slice(0, 12) || 'PILOT-' + Save.data.pid.slice(0, 4).toUpperCase();
+function heatRecords(hm) {
+  const s = Save.data;
+  if (!s.heatOn) return `<div class="heat-recs"><div class="hint">Win any run on Nightmare to unlock Heat. Your best Heat clear on every map is recorded here.</div></div>`;
+  const total = heatTotal(), mx = mapsAtMax();
+  const chip = (m) => {
+    const h = heatRec(m.key), t = (s.heatTime || {})[m.key], sid = (s.heatShip || {})[m.key], sh = sid ? SHIPS.find((x) => x.id === sid) : null;
+    const info = [t ? fmtTime(t) : '', sh ? `<em style="color:${sh.color}">${sh.name}</em>` : ''].filter(Boolean).join(' · ');
+    return `<div class="hrec ${hm === m ? 'sel' : ''} ${h >= HEAT_MAX ? 'max' : ''}" style="--hc:${m.color}"><span class="hn">${m.name}</span><b>${h ? h : '–'}${h >= HEAT_MAX ? '<i>MAX</i>' : ''}</b><span class="ht">${h ? info || 'cleared' : 'no clear yet'}</span></div>`;
+  };
+  return `<div class="heat-recs">
+    <div class="hlad"><span>YOUR HEAT TOTAL</span><b>${total}<small>/ ${LADDER_MAX}</small></b><span>${mx} of ${ARENAS.length} arenas cleared at max Heat (${HEAT_MAX})</span></div>
+    <div class="hgrid">${HEAT_MAPS.map(chip).join('')}</div>
+    <div class="hint">The Heat Ladder adds up your best Heat on all six arenas. Each map board ranks the highest Heat cleared, then the fastest clear${hm && hm.longer ? ' (longest survival in Endless, which counts as a clear at 10:00)' : ''}. Records post under your pilot name, <b>${escapeHtml(pilotName())}</b>.</div>
+  </div>`;
+}
+function heatTable(key, entries) {
+  if (!entries.length) return '<div class="empty">No Heat clears posted yet. Be the first!</div>';
+  const ladder = key === LADDER_BOARD, myName = (Save.data.name || '').toLowerCase();
+  return `<table class="lb heat-lb"><tr><th>#</th><th>PILOT</th>${ladder ? `<th>ARENAS AT MAX</th><th style="text-align:right">HEAT TOTAL</th>` : `<th>SHIP</th><th>${key === 'heat_endless' ? 'SURVIVED' : 'CLEAR TIME'}</th><th style="text-align:right">HEAT</th>`}</tr>
+    ${entries.map((e, i) => {
+      const sh = SHIPS.find((x) => x.id === e.ship), h = heatOfEntry(e);
+      const me = e.mine || (e.pid && e.pid === Save.data.pid) || (!e.pid && myName && String(e.name).toLowerCase() === myName);
+      return `<tr class="${me ? 'me' : ''}"><td class="rank">${i + 1}</td><td class="nm">${escapeHtml(e.name)}</td>${ladder
+        ? `<td>${e.maps || 0} / ${ARENAS.length}</td><td class="num hv">${h}<small> / ${LADDER_MAX}</small></td>`
+        : `<td style="color:${sh ? sh.color : 'var(--dim)'}">${sh ? sh.name : '–'}</td><td>${e.time ? fmtTime(e.time) : '–'}</td><td class="num hv">${h}${h >= HEAT_MAX ? ' <span class="gold">MAX</span>' : ''}</td>`}</tr>`;
+    }).join('')}</table>`;
 }
 const affixLine = (w) => (w.affix && W_AFFIXES[w.affix] ? `AFFIX · ${W_AFFIXES[w.affix].name.toUpperCase()}: ${W_AFFIXES[w.affix].desc}` : null);
 
@@ -231,11 +261,13 @@ function dmgBreakdown(r) {
   const rows = Object.entries(src).filter(([, v]) => v / total >= 0.005).sort((a, b) => b[1] - a[1]);
   const evo = Object.fromEntries((r.weaponList || []).flatMap((w) => w.fused ? [[w.id, true], [w.fused, true]] : [[w.id, w.evo]]));
   const meta = (k) => {
+    const A = ASCENDED[k];
+    if (A) return { name: A.name + ' (Ascended)', col: A.color, icon: `<span class="fic"><img src="${wIcon(FUSIONS[A.fusion].a, true)}"><img src="${wIcon(A.third, true)}"></span>` };
     const F = FUSIONS[k];
     if (F) return { name: F.name, col: F.color, icon: `<span class="fic"><img src="${wIcon(F.a, true)}"><img src="${wIcon(F.b, true)}"></span>` };
     const W = WEAPONS[k];
-    const name = W ? (evo[k] ? W.evo.name : W.name) : k === 'ult' ? 'Ultimate: ' + (r.ultName || '') : k === 'ram' ? 'Hull Ram' : k === 'meteor' ? 'Meteor Shower' : k === 'volatile' ? 'Volatile blasts' : k === 'fusion' ? 'Fusion' : k === 'relic' ? 'Relics' : 'Passives & other';
-    const col = W ? (evo[k] ? '#ffe23d' : W.color) : k === 'ult' ? '#ffe23d' : k === 'ram' ? '#3dff9e' : k === 'meteor' ? '#ff9a3d' : k === 'volatile' ? '#ff7b1c' : '#9aa6c0';
+    const name = W ? (evo[k] ? W.evo.name : W.name) : k === 'ult' ? 'Ultimate: ' + (r.ultName || '') : k === 'ram' ? 'Hull Ram' : k === 'meteor' ? 'Meteor Shower' : k === 'volatile' ? 'Volatile blasts' : k === 'fusion' ? 'Fusion' : k === 'relic' ? 'Relics' : k === 'affix' ? 'Weapon affixes' : 'Passives & other';
+    const col = W ? (evo[k] ? '#ffe23d' : W.color) : k === 'ult' ? '#ffe23d' : k === 'ram' ? '#3dff9e' : k === 'meteor' ? '#ff9a3d' : k === 'volatile' ? '#ff7b1c' : k === 'affix' ? '#ff9ae8' : '#9aa6c0';
     const icon = W ? `<img src="${wIcon(k, evo[k])}">` : `<span class="di">${ico(k === 'ult' ? 'bolt' : k === 'ram' ? 'ram' : 'dot')}</span>`;
     return { name, col, icon };
   };
@@ -831,6 +863,7 @@ export const UI = {
       statusEl.textContent = res.online ? 'ONLINE' : Leaderboard.online ? 'OFFLINE (could not reach server)' : 'THIS DEVICE ONLY';
     }
     if (!res.entries.length) { el.innerHTML = '<div class="empty">No scores yet. Be the first!</div>'; return; }
+    if (key.startsWith('heat_')) { el.innerHTML = heatTable(key, res.entries.slice(0, limit)); return; }
     const isRush = key.startsWith('bossrush');
     const myName = (Save.data.name || '').toLowerCase();
     el.innerHTML = `<table class="lb"><tr><th>#</th><th>PILOT</th><th>SHIP</th><th>${isRush ? 'TIME' : 'LEVEL'}</th><th style="text-align:right">${isRush ? 'SCORE' : 'SCORE'}</th></tr>
@@ -980,28 +1013,34 @@ export const UI = {
     const render = () => {
       const day = new Date(Date.now() - st.day * 86400000);
       const date = `${day.getUTCFullYear()}-${String(day.getUTCMonth() + 1).padStart(2, '0')}-${String(day.getUTCDate()).padStart(2, '0')}`;
-      const key = boardKey(st.mode, st.arena, st.diff, date);
+      const heat = st.mode === 'heat', hm = HEAT_MAPS.find((m) => m.key === st.hm);
+      const key = heat ? (hm ? hm.board : LADDER_BOARD) : boardKey(st.mode, st.arena, st.diff, date);
       set(`<div class="screen dim">
         ${topbar('LEADERBOARDS')}
         <div class="wide panel">
           <div class="flex">
-            <div class="tabs">${[['main', 'MAIN'], ['daily', 'DAILY'], ['endless', 'ENDLESS'], ['bossrush', 'BOSS RUSH'], ['gauntlet', 'GAUNTLET']].map(([m, n]) => `<button class="tab ${st.mode === m ? 'active' : ''}" data-m="${m}">${n}</button>`).join('')}</div>
+            <div class="tabs">${[['main', 'MAIN'], ['daily', 'DAILY'], ['endless', 'ENDLESS'], ['bossrush', 'BOSS RUSH'], ['gauntlet', 'GAUNTLET'], ['heat', 'HEAT']].map(([m, n]) => `<button class="tab ${st.mode === m ? 'active' : ''}" data-m="${m}">${n}</button>`).join('')}</div>
             <span class="sp"></span><span class="lb-status" id="lbs"></span>
           </div>
           <div class="flex mt">
             ${st.mode === 'main' ? `<div class="tabs">${ARENAS.map((a) => `<button class="tab ${st.arena === a.id ? 'active' : ''}" data-a="${a.id}" style="${st.arena === a.id ? `border-color:${a.c1}` : ''}">${a.name}</button>`).join('')}</div>` : ''}
             ${st.mode === 'daily' ? `<div class="tabs"><button class="tab ${st.day === 0 ? 'active' : ''}" data-day="0">TODAY</button><button class="tab ${st.day === 1 ? 'active' : ''}" data-day="1">YESTERDAY</button></div><span class="hint">${date}</span>` : ''}
-            ${st.mode !== 'daily' ? `<span class="sp"></span><div class="tabs">${DIFF_ORDER.map((d) => `<button class="tab ${st.diff === d ? 'active' : ''}" data-d="${d}">${DIFFICULTIES[d].name}</button>`).join('')}</div>` : ''}
+            ${heat ? `<div class="tabs heat-tabs"><button class="tab ${!hm ? 'active' : ''}" data-hm="">HEAT LADDER</button>${HEAT_MAPS.map((m) => `<button class="tab ${hm === m ? 'active' : ''}" data-hm="${m.key}" style="${hm === m ? `border-color:${m.color}` : ''}">${m.name}</button>`).join('')}</div>` : ''}
+            ${st.mode !== 'daily' && !heat ? `<span class="sp"></span><div class="tabs">${DIFF_ORDER.map((d) => `<button class="tab ${st.diff === d ? 'active' : ''}" data-d="${d}">${DIFFICULTIES[d].name}</button>`).join('')}</div>` : ''}
           </div>
+          ${heat ? heatRecords(hm) : ''}
           <div id="lbt" class="mt"><div class="empty">Loading…</div></div>
         </div>
       </div>`);
       backTo(() => UI.title());
+      click('[data-hm]', (e, el) => { st.hm = el.dataset.hm || null; render(); });
       click('[data-m]', (e, el) => { st.mode = el.dataset.m; render(); });
       click('[data-a]', (e, el) => { st.arena = el.dataset.a; render(); });
       click('[data-d]', (e, el) => { st.diff = el.dataset.d; render(); });
       click('[data-day]', (e, el) => { st.day = +el.dataset.day; render(); });
-      UI.loadBoard(key, document.getElementById('lbt'), document.getElementById('lbs'));
+      const load = () => UI.loadBoard(key, document.getElementById('lbt'), document.getElementById('lbs'));
+      // records set before Heat boards existed (or under an old name) are posted when the board opens
+      if (heat && Save.data.heatOn) postHeatRecords(pilotName()).then(load, load); else load();
     };
     render();
   },
@@ -1476,10 +1515,12 @@ export const UI = {
     };
     const nameNow = () => { const inp = root().querySelector('[data-name]'); return ((inp && inp.value) || Save.data.name || '').trim().slice(0, 12) || 'PILOT-' + Save.data.pid.slice(0, 4).toUpperCase(); };
     if (r.score > 0 && r.newBest) post(nameNow());
+    if (r.heatPost) postHeatRecords(nameNow());
     const submit = () => {
       const name = nameNow();
       Save.data.name = name; Save.save();
       Audio.play('select');
+      postHeatRecords(name);
       if (r.score > 0 && r.newBest) post(name); // re-post the best under the new name
       else { const st = root().querySelector('[data-sub-status]'); if (st) st.innerHTML = `Name saved. Your next personal best posts as <b>${escapeHtml(name)}</b>.`; }
     };

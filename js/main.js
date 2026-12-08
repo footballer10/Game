@@ -365,6 +365,10 @@ const App = {
     if (cleared && r.difficulty === 'nightmare' && r.mode !== 'daily') {
       if (!s.heatOn) { s.heatOn = true; r.heatUnlocked = true; }
       const hk = heatKey(r.mode, r.arena), prev = (s.heatBest || (s.heatBest = {}))[hk] || 0;
+      const ht = s.heatTime || (s.heatTime = {}), hs = s.heatShip || (s.heatShip = {});
+      // the same Heat again counts as a new record if it was cleared faster (or survived longer in Endless)
+      const better = r.mode === 'endless' ? r.time > (ht[hk] || 0) : !ht[hk] || r.time < ht[hk];
+      if (r.heat > 0 && r.heat >= prev && (r.heat > prev || better)) { ht[hk] = r.time; hs[hk] = r.ship; r.heatPost = true; }
       if (r.heat > prev) {
         s.heatBest[hk] = r.heat;
         r.heatRecord = { prev, now: r.heat, bonus: 40 * (r.heat - prev) };

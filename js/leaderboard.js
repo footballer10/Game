@@ -41,6 +41,9 @@ export const Leaderboard = {
       won: !!entry.won,
       pid: String(entry.pid || '').slice(0, 16),
     };
+    // Heat boards carry the Heat (and, on the ladder, how many arenas are at max Heat)
+    if (typeof entry.heat === 'number') clean.heat = Math.max(0, Math.min(999, entry.heat | 0));
+    if (typeof entry.maps === 'number') clean.maps = Math.max(0, Math.min(99, entry.maps | 0));
     // local copy
     const local = loadLocal();
     const arr = local[board] || (local[board] = []);

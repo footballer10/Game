@@ -25,6 +25,9 @@ function defaults() {
     heatCfg: {},         // last chosen Heat rules
     heatBest: {},        // best Heat cleared per mode/arena
     heatMax: 0,          // highest Heat cleared anywhere
+    heatTime: {},        // clear time (survival time in Endless) of each Heat record
+    heatShip: {},        // ship flown for each Heat record
+    heatPosted: {},      // which Heat records were last posted online, and under which name
     mastery: {},         // ship -> mastery XP
     loadout: {},         // ship -> { skin, ult }
     suspended: null,
