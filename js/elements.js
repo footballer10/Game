@@ -21,7 +21,7 @@ export const synMul = (n) => (n >= 3 ? 1.75 : n >= 2 ? 1.4 : 1);
 export function weaponElements(w) {
   const ids = [w.id];
   if (w.fusion && FUSIONS[w.fusion]) ids.push(FUSIONS[w.fusion].a, FUSIONS[w.fusion].b);
-  if (w.sub) ids.push(w.sub.id);
+  if (w.absorbed) ids.push(w.absorbed);
   return [...new Set(ids.map((id) => WEAPON_ELEM[id]).filter(Boolean))];
 }
 export function elementCounts(weapons) {

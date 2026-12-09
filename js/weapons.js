@@ -728,7 +728,7 @@ export function buildOffers(run, count, rng, PASSIVES, opts = {}) {
   }
   // chests (ownedOnly) only upgrade what you already have, so they never fill a slot you wanted for something else
   if (P.weapons.length < wslots && !opts.ownedOnly) {
-    for (const id of WEAPON_IDS) if (!P.weapons.some((w) => w.id === id || w.fused === id || (w.sub && w.sub.id === id))) pool.push({ type: 'weapon', id, weight: 5.5 });
+    for (const id of WEAPON_IDS) if (!P.weapons.some((w) => w.id === id || w.fused === id || w.absorbed === id)) pool.push({ type: 'weapon', id, weight: 5.5 });
   }
   for (const p of P.passives) if (p.level < PASSIVES[p.id].max) pool.push({ type: 'passive', id: p.id, weight: 8 });
   if (P.passives.length < pslots && !opts.ownedOnly) {

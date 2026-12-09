@@ -7,7 +7,7 @@ import { cd, dmgOf, areaOf, spawnWell, spawnMine } from './weapons.js';
 
 // ---------- shared helpers ----------
 // lightning that hops from a point through up to n enemies
-function chain(run, x, y, n, range, dmg, color, stun = 0, seen = new Set()) {
+export function chain(run, x, y, n, range, dmg, color, stun = 0, seen = new Set()) {
   const pts = [[x, y]];
   let cx = x, cy = y;
   for (let i = 0; i < n; i++) {
@@ -22,7 +22,7 @@ function chain(run, x, y, n, range, dmg, color, stun = 0, seen = new Set()) {
   return pts.length - 1;
 }
 // drag non-boss enemies toward a point
-function pull(run, x, y, rad, str, dt) {
+export function pull(run, x, y, rad, str, dt) {
   run.queryEnemies(x, y, rad, (e) => {
     const tg = e.parent || e;
     if (tg.boss || tg.dead) return;
@@ -33,7 +33,7 @@ function pull(run, x, y, rad, str, dt) {
   });
 }
 // first enemy along a line (returns {e, t} with t the distance along it)
-function firstOnLine(run, x1, y1, a, len, width) {
+export function firstOnLine(run, x1, y1, a, len, width) {
   const x2 = x1 + Math.cos(a) * len, y2 = y1 + Math.sin(a) * len;
   let best = null, bt = Infinity;
   run.queryEnemies((x1 + x2) / 2, (y1 + y2) / 2, len / 2 + width + 40, (e) => {
@@ -47,7 +47,7 @@ function firstOnLine(run, x1, y1, a, len, width) {
   return best ? { e: best, t: bt } : null;
 }
 // contact damage with a per-enemy cooldown (saws, nodes, fences)
-function touch(run, x, y, r, dmg, key, every, o = {}) {
+export function touch(run, x, y, r, dmg, key, every, o = {}) {
   run.queryEnemies(x, y, r + 30, (e) => {
     if (dist2(x, y, e.x, e.y) > (r + e.r) ** 2) return;
     const tg = e.parent || e;
@@ -57,7 +57,7 @@ function touch(run, x, y, r, dmg, key, every, o = {}) {
   });
 }
 // spreading ring of force from the ship
-function ring(run, rad, dmg, color, o = {}) {
+export function ring(run, rad, dmg, color, o = {}) {
   const P = run.player;
   const obj = { kind: 'shock', t: 0, rad, hit: new Set() };
   const dur = 0.4;
@@ -88,12 +88,12 @@ function ring(run, rad, dmg, color, o = {}) {
   return obj;
 }
 // lob something to a point; it hurts on the way and calls land() on arrival
-function lob(run, x, y, tx, ty, color, dmg, land, size = 5) {
+export function lob(run, x, y, tx, ty, color, dmg, land, size = 5) {
   const d = Math.hypot(tx - x, ty - y), a = Math.atan2(ty - y, tx - x), speed = 900;
   run.addBullet({ x, y, a, speed, dmg, r: 6, pierce: 999, life: d / (speed * run.player.st.projSpeed) / run.player.st.duration, color, shape: 'dot', size, onEnd: (r2, b) => land(b.x, b.y) });
 }
 // a burning patch of ground
-function firePool(run, x, y, rad, dps, burn, dur) {
+export function firePool(run, x, y, rad, dps, burn, dur) {
   const o = { kind: 'fire', x, y, t: 0, tick: 0 };
   o.update = (dt) => {
     o.t += dt; o.tick -= dt;
@@ -113,7 +113,7 @@ function firePool(run, x, y, rad, dps, burn, dur) {
   };
   run.addObj(o);
 }
-const aimAt = (run, maxD = 460) => {
+export const aimAt = (run, maxD = 460) => {
   const P = run.player;
   let tx = P.mx, ty = P.my;
   const d = Math.hypot(tx - P.x, ty - P.y);
@@ -121,7 +121,7 @@ const aimAt = (run, maxD = 460) => {
   return [tx, ty];
 };
 // orbiting points around the ship
-function orbitPts(run, w, n, rad, spd, dt) {
+export function orbitPts(run, w, n, rad, spd, dt) {
   const P = run.player;
   w.ang = (w.ang || 0) + spd * dt;
   const out = [];
@@ -129,7 +129,7 @@ function orbitPts(run, w, n, rad, spd, dt) {
   return out;
 }
 // drones that follow the ship in a ring
-function droneRing(run, w, n, rad, dt, spin = 0.8) {
+export function droneRing(run, w, n, rad, dt, spin = 0.8) {
   const P = run.player;
   w.d = w.d || [];
   while (w.d.length < n) w.d.push({ x: P.x, y: P.y, t: Math.random() * 0.5, a: 0 });

@@ -12,7 +12,7 @@ export const FEATURES = [
   { id: 'daily', name: 'DAILY CHALLENGE', desc: 'A new fixed ship, arena and twist every day, with its own leaderboard.', need: { runs: 4 } },
   { id: 'affixes', name: 'WEAPON AFFIXES', desc: 'Chests can now add an affix to a weapon, such as chain lightning, freezing or life steal.', need: { runs: 5 } },
   { id: 'duels', name: 'DUELS', desc: 'Build a loadout and fight the computer or another player one on one.', need: { wins: 2 } },
-  { id: 'ascended', name: 'ASCENDED WEAPONS', desc: 'An evolved fusion can absorb one partner weapon and ascend into a triple fusion with a signature attack.', need: { arenas: 3 } },
+  { id: 'ascended', name: 'ASCENDED WEAPONS', desc: 'An evolved fusion can absorb one partner weapon and ascend into a brand-new three-way fusion weapon.', need: { arenas: 3 } },
 ];
 const BY_ID = Object.fromEntries(FEATURES.map((f) => [f.id, f]));
 

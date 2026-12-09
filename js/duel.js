@@ -62,7 +62,7 @@ export class DuelBot {
   }
   input(run, me, foe) {
     const L = this.L, dt = 1 / 60;
-    const close = me.weapons.filter((w) => CLOSE.has(w.id) || (w.sub && CLOSE.has(w.sub.id))).length >= 2;
+    const close = me.weapons.filter((w) => CLOSE.has(w.id) || (w.absorbed && CLOSE.has(w.absorbed))).length >= 2;
     const want = close ? 210 : 390;
     const dx = foe.x - me.x, dy = foe.y - me.y, d = Math.hypot(dx, dy) || 1;
     const ux = dx / d, uy = dy / d;

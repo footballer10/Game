@@ -2,7 +2,7 @@
 import { ARENAS, SHIPS, DIFFICULTIES, DIFF_ORDER, PASSIVES, ENEMIES, BOSSES, LAB, labCost, ACHIEVEMENTS, MODIFIERS, W_AFFIXES, FACTION_TRAITS, factionName, TIPS, shipById, arenaById, ENDLESS_MARKS, MODULES, RELICS, APEX, MUTATIONS, HEAT_RULES, HEAT_MAX, heatOf, heatKey, heatScore, heatShards, SKINS, ALT_ULT, ALT_ULT_LEVEL, ultById, masteryLevel, masteryNeed, MASTERY_MAX, masteryPrestige, prestigeTitle, prestigeShardBonus, PRESTIGE_XP, skinOk, LAB_OC, OC_MAX, ocCost } from './data.js';
 import { WEAPONS, WEAPON_IDS, LB_MAX, LB_PER, lbBonus } from './weapons.js';
 import { FUSIONS, FUSION_EVO, fusionPassives } from './fusions.js';
-import { ASCENDED, ASC_MUL } from './ascended.js';
+import { ASCENDED } from './ascended.js';
 import { featOn, featNeed, nextFeature, FEATURES } from './unlocks.js';
 import { HEAT_MAPS, LADDER_BOARD, LADDER_MAX, heatRec, heatTotal, mapsAtMax, heatOfEntry, postHeatRecords } from './heatboard.js';
 import { ELEMENTS, WEAPON_ELEM, weaponElements, elementCounts, passiveElement, synMul } from './elements.js';
@@ -1084,7 +1084,7 @@ export const UI = {
         const els = [...new Set([WEAPON_ELEM[F.a], WEAPON_ELEM[F.b]])].map(elemTag).join('');
         const mast = m ? `<div class="evo" style="color:var(--gold)">${m >= 2 ? '★★ ASCENDED MASTERY · +20% damage with this fusion' : '★ MASTERED · +10% damage with this fusion (ascend it for +10% more)'}
             <button class="btn small trail-btn ${s.trail === id ? 'on' : ''}" data-trail="${id}" style="--tc:${F.color}">${s.trail === id ? 'ENGINE TRAIL ON' : 'USE ENGINE TRAIL'}</button></div>` : known ? '<div class="evo muted">Evolve this fusion in a run to master it: +10% damage with it forever and its engine trail.</div>' : '';
-        const asc = A ? `<div class="evo"><span class="muted">Ascension: evolved + max-level ${WEAPONS[A.third].name} → </span><b style="color:${ca[A.id] ? '#ffd23b' : 'inherit'}">${ca[A.id] ? A.name : '???'}</b></div>` : '';
+        const asc = A ? `<div class="evo"><span class="muted">Ascension: evolved + max-level ${WEAPONS[A.third].name} → </span><b style="color:${ca[A.id] ? '#ffd23b' : 'inherit'}">${ca[A.id] ? A.name : '???'}</b>${ca[A.id] ? `<div class="muted">${escapeHtml(A.desc)}</div>` : ''}</div>` : '';
         return `<div class="cx ${known ? '' : 'unknown'}"><span class="fic2"><img src="${wIcon(F.a, true)}"><img src="${wIcon(F.b, true)}"></span><div><div class="cn" style="color:${F.color}">${known ? F.name : '???'} ${m ? '<span style="color:var(--gold)">' + '★'.repeat(m) + '</span>' : ''}</div><div>${els}</div><div class="cd">${known ? escapeHtml(F.desc) : 'Not yet fused.'}</div>
           <div class="evo"><span class="muted">Recipe: ${WEAPONS[F.a].name} + ${WEAPONS[F.b].name}, both at max level</span></div>${known ? asc : ''}${mast}</div></div>`;
       }).join('');
@@ -1217,7 +1217,7 @@ export const UI = {
     } else if (o.type === 'ascend') {
       const A = ASCENDED[o.asc], F = FUSIONS[o.fusion];
       color = '#ffd23b'; img = wIcon(o.id, true); name = A.name; type = 'ASCENSION · TRIPLE FUSION';
-      desc = `${A.desc} Absorbs ${WEAPONS[o.b].name}, freeing a weapon slot. Everything it does deals +${Math.round((ASC_MUL - 1) * 100)}% damage.`;
+      desc = `Replaces ${F.name} with a new weapon. ${A.desc} Absorbs ${WEAPONS[o.b].name}, freeing a weapon slot.`;
       lvl = `<span class="fus"><img src="${wIcon(o.id, true)}">+<img src="${wIcon(o.b, true)}"></span>`;
     } else if (o.type === 'fusion') {
       const F = FUSIONS[o.fusion];
@@ -1261,7 +1261,7 @@ export const UI = {
     const W = WEAPONS[w.id];
     const lbT = w.lb ? ` · LIMIT BREAK ${w.lb} (+${Math.round(lbBonus(w.lb) * 100)}%)` : '';
     const els = weaponElements(w).map((e) => ELEMENTS[e].name).join(' + '), af = affixLine(w);
-    if (w.asc && ASCENDED[w.asc]) { const A = ASCENDED[w.asc], F = FUSIONS[w.fusion], d = run.dmgBySrc || {}; return [A.name + ' · ASCENDED' + lbT, `${F.name} + ${WEAPONS[A.third].evo.name}`, A.desc, `+${Math.round((ASC_MUL - 1) * 100)}% damage on everything it does.`, ...(synOn(run) ? ['Elements: ' + els] : []), ...(af ? [af] : []), `Damage dealt this run: ${Math.round((d[w.fusion] || 0) + (d[w.asc] || 0)).toLocaleString()}`].join('\n'); }
+    if (w.asc && ASCENDED[w.asc]) { const A = ASCENDED[w.asc], F = FUSIONS[w.fusion], d = run.dmgBySrc || {}; return [A.name + ' · ASCENDED' + lbT, `Three-way fusion: ${WEAPONS[F.a].name} + ${WEAPONS[F.b].name} + ${WEAPONS[A.third].name}`, A.desc, ...(synOn(run) ? ['Elements: ' + els] : []), ...(af ? [af] : []), `Damage dealt this run: ${Math.round((d[w.fusion] || 0) + (d[w.asc] || 0)).toLocaleString()}`].join('\n'); }
     if (w.fusion) { const F = FUSIONS[w.fusion], A = !w.asc && ASCENDED['asc_' + w.fusion]; return [F.name + (w.evo ? ' · EVOLVED FUSION' : ' · FUSION') + lbT + (run.sigFusion === w.fusion ? ' · SIGNATURE +50%' : ''), 'Fused from ' + WEAPONS[F.a].name + ' + ' + WEAPONS[F.b].name, F.desc, ...(w.evo ? [`Evolved: +${Math.round((FUSION_EVO - 1) * 100)}% damage.`] : [`Evolve it for +${Math.round((FUSION_EVO - 1) * 100)}% damage with ${fusionPassives(w.fusion, WEAPONS).map((id) => PASSIVES[id].name).join(' or ')}.`]), ...(A ? [`Ascends with a max-level ${WEAPONS[A.third].name} once evolved: ${A.name}.`] : []), ...(synOn(run) ? ['Elements: ' + els] : []), ...(af ? [af] : []), `Damage dealt this run: ${Math.round((run.dmgBySrc || {})[w.fusion] || 0).toLocaleString()}`].join('\n'); }
     const head = (w.evo ? W.evo.name : W.name.toUpperCase()) + ` · LV ${w.level}/5` + lbT + (run.sigWeapon === w.id ? ' · SIGNATURE +50%' : '');
     let rows = [];

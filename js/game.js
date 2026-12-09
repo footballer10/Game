@@ -5,7 +5,7 @@ import { WEAPONS, WEAPON_IDS, ULTS, buildOffers, THREAT_MAX, LB_MAX, LB_PER, lbB
 import { FUSIONS, FUSION_EVO } from './fusions.js';
 import { elementCounts, passiveElement, synMul } from './elements.js';
 import { featFlags } from './unlocks.js';
-import { ASCENDED, ASC_MUL, updateSpecial } from './ascended.js';
+import { ASCENDED } from './ascended.js';
 import { DUEL_W, DUEL_H, DUEL_HP, DUEL_ROUNDS, DuelBot, cleanLoadout, loadoutFusion, evolvesIn } from './duel.js';
 import { AI, initEnemy, Director } from './enemies.js';
 import { BOSS_AI, shardAI, applyVariant, variantUpdate, VARIANT_NAMES } from './bosses.js';
@@ -179,7 +179,7 @@ export class Run {
       P.x = this.W / 2 + (i ? 1 : -1) * this.W * 0.3; P.y = this.H / 2; P.vx = P.vy = 0; P.kickX = P.kickY = 0; P.trail = [];
       P.aim = i ? Math.PI : 0;
       P.hp = P.st.maxHp; P.ult = 0; P.ultLock = 0; P.ultBudget = 14; P.dashCharges = P.st.dashMax; P.invuln = 0; P.stunT = 0; P.slowT = 0; P.chill = 0;
-      for (const w of P.weapons) { w.t = 0.4; w.st = 1.5; if (w.sub) w.sub.t = 0.4; }
+      for (const w of P.weapons) { w.t = 0.4; w.st = 1.5; }
     });
     this.player = keep;
     for (const a of this.avatars) { a.burn = 0; a.burnT = 0; a.burnAcc = 0; a.dead = false; a.hitT = {}; }
@@ -285,8 +285,8 @@ export class Run {
     P.weapons = sp.weapons.map((w) => {
       const x = { id: w.id, level: w.level, t: 0.5, evo: w.evo, lb: w.lb || 0 };
       if (w.affix) x.affix = w.affix;
-      if (w.asc && ASCENDED[w.asc] && x.fusion) { x.asc = w.asc; x.sub = { id: ASCENDED[w.asc].third, level: 5, evo: true, t: 0.5 }; }
       if (w.fusion && FUSIONS[w.fusion]) { x.fused = w.fused; x.fusion = w.fusion; x.fname = FUSIONS[w.fusion].name; if (w.id === this.sigWeapon || w.fused === this.sigWeapon) this.sigFusion = w.fusion; }
+      if (w.asc && ASCENDED[w.asc] && x.fusion) { x.asc = w.asc; x.absorbed = ASCENDED[w.asc].third; }
       return x;
     });
     P.passives = sp.passives.map((p) => ({ ...p }));
@@ -376,7 +376,8 @@ export class Run {
     // engine trail from a mastered fusion (cosmetic)
     { const tr = cfg.prof && cfg.prof.trail; P.trailC = tr && FUSIONS[tr] && (cfg.prof.fmast || {})[tr] ? FUSIONS[tr].color : null; }
     P.rerolls = this.hx('fate') ? 0 : ((cfg.prof.lab || {}).reroll || 0) + 1;
-    P.kick = (amt) => { P.kickX -= Math.cos(P.aim) * amt; P.kickY -= Math.sin(P.aim) * amt; };
+    // weapon recoil is only a visual jolt of the ship sprite: firing never pushes you around
+    P.kick = (amt) => { P.recoil = Math.min(1, (P.recoil || 0) + amt / 140); };
     P.buff = (id, dur) => { P.buffs[id] = dur; this.recompute(); };
     this.player = P;
     this.recompute(true);
@@ -791,7 +792,7 @@ export class Run {
     const af = (P.affixBy && P.affixBy[this.src]) || null;
     const crit = o.crit !== undefined ? o.crit : (P.buffs.phase > 0 || Math.random() < st.crit + (af === 'keen' ? 0.15 : 0));
     let amt = amount * (crit ? st.critDmg : 1) * (e.dazed ? 1.5 : 1) * (this.src === this.sigWeapon || this.src === this.sigFusion ? SIG_BONUS : 1);
-    { const F = FUSIONS[this.src]; if (F) amt *= F.pow * (this.duel ? 0.6 : 1); } // in duels a fusion is a sidegrade, not a power spike
+    { const F = FUSIONS[this.src] || ASCENDED[this.src]; if (F) amt *= F.pow * (this.duel ? 0.6 : 1); } // in duels a fusion is a sidegrade, not a power spike
     amt *= this.lbMul[this.src] || 1;
     if (af === 'heavy') { amt *= 1.2; if (o.knock) o = { ...o, knock: o.knock * 2 }; }
     else if (af === 'execute' && e.hp < e.maxHp * 0.3) amt *= 1.6;
@@ -1202,7 +1203,7 @@ export class Run {
       const A = ASCENDED[o.asc];
       if (w && !w.asc && ti >= 0 && A) {
         const tw = P.weapons.splice(ti, 1)[0];
-        w.asc = o.asc; w.sub = { id: o.b, level: 5, evo: true, t: 0.3 }; w.st = 0.5;
+        w.asc = o.asc; w.absorbed = o.b; w.t = 0.3; w.st = 0.5;
         w.lb = Math.max(w.lb || 0, tw.lb || 0);
         w.affix = w.affix || tw.affix;
         this.updateLb();
@@ -1682,13 +1683,13 @@ export class Run {
   updateLb() {
     const P = this.player;
     P.affixBy = {};
-    for (const w of P.weapons) if (w.affix) { P.affixBy[w.fusion || w.id] = w.affix; if (w.sub) P.affixBy[w.sub.id] = w.affix; if (w.asc) P.affixBy[w.asc] = w.affix; }
+    for (const w of P.weapons) if (w.affix) { P.affixBy[w.fusion || w.id] = w.affix; if (w.asc) P.affixBy[w.asc] = w.affix; }
     this.lbMul = {};
     for (const w of this.player.weapons) {
       const lb = 1 + lbBonus(w.lb || 0), mast = this.fusionMastery(w.fusion);
-      const m = lb * (w.fusion && w.evo && !this.duel ? FUSION_EVO : 1) * (w.asc ? ASC_MUL : 1) * mast;
+      const m = lb * (w.fusion && w.evo && !this.duel ? FUSION_EVO : 1) * mast;
       if (m !== 1) this.lbMul[w.fusion || w.id] = m;
-      if (w.asc) this.lbMul[w.asc] = lb * ASC_MUL * mast;
+      if (w.asc) this.lbMul[w.asc] = lb * (this.duel ? 1 : FUSION_EVO) * mast;
     }
   }
   updateTimeline(dt) {
@@ -1848,6 +1849,7 @@ export class Run {
     // recoil and external forces
     vx += P.kickX + P.ex; vy += P.kickY + P.ey;
     P.kickX *= Math.pow(0.001, dt); P.kickY *= Math.pow(0.001, dt);
+    if (P.recoil) P.recoil = P.recoil < 0.01 ? 0 : P.recoil * Math.pow(0.0004, dt);
     P.ex = 0; P.ey = 0;
     P.x = clamp(P.x + vx * dt, P.r, this.W - P.r);
     P.y = clamp(P.y + vy * dt, P.r, this.H - P.r);
@@ -1864,9 +1866,9 @@ export class Run {
     if (spd > 60 && Math.random() < 0.25) this.grid.impulse(P.x, P.y, 40, 90);
     // weapons
     if (this.state === 'play') for (const w of P.weapons) {
-      if (w.fusion) { this.src = w.fusion; FUSIONS[w.fusion].update(this, w, dt); } else { this.src = w.id; WEAPONS[w.id].update(this, w, dt); }
-      // Ascended: the absorbed third weapon fires in its evolved form, plus the signature attack
-      if (w.asc && w.sub) { this.src = w.asc; WEAPONS[w.sub.id].update(this, w.sub, dt); updateSpecial(this, w, dt); }
+      // an Ascended weapon replaces its fusion outright: one new three-way weapon
+      if (w.asc && ASCENDED[w.asc]) { this.src = w.asc; ASCENDED[w.asc].update(this, w, dt); }
+      else if (w.fusion) { this.src = w.fusion; FUSIONS[w.fusion].update(this, w, dt); } else { this.src = w.id; WEAPONS[w.id].update(this, w, dt); }
     }
     this.src = 'other';
   }
@@ -2442,13 +2444,14 @@ export class Run {
       const a = Math.atan2(b.vy, b.vx);
       if (b.shape === 'bolt') view.sprite(boltSprite(b.color, Math.max(2, b.size * 0.75)), b.x, b.y, a);
       else if (b.shape === 'missile') view.sprite(glowSprite('missile', b.color, b.size, { lw: 2, blur: 10, fill: 0.5 }), b.x, b.y, a);
+      else if (b.shape === 'blade') view.sprite(glowSprite('blade', b.color, b.size), b.x, b.y, a + this.time * 14);
       else if (b.shape === 'flame') { ctx.globalAlpha = Math.min(1, b.life / b.max * 1.5) * 0.8; view.sprite(dotSprite(b.color, Math.max(3, b.r * 0.4)), b.x, b.y, 0, 1); ctx.globalAlpha = 1; }
       else view.sprite(dotSprite(b.color, b.size), b.x, b.y, 0);
     }
     // player-weapon visuals and ships (each pilot drawn as the acting player)
     for (const Q of this.players) {
       this.player = Q;
-      if (!Q.down) for (const w of Q.weapons) { const W = w.fusion ? FUSIONS[w.fusion] : WEAPONS[w.id]; if (W.draw) W.draw(this, w, view); if (w.sub && WEAPONS[w.sub.id].draw) WEAPONS[w.sub.id].draw(this, w.sub, view); }
+      if (!Q.down) for (const w of Q.weapons) { const W = w.asc && ASCENDED[w.asc] ? ASCENDED[w.asc] : w.fusion ? FUSIONS[w.fusion] : WEAPONS[w.id]; if (W.draw) W.draw(this, w, view); }
       if (this.state !== 'dying' && this.state !== 'ended') this.drawPlayer(view);
     }
     this.player = P;
@@ -2646,7 +2649,8 @@ export class Run {
     if (P.buffs.overdrive > 0) view.sprite(dotSprite('#ffe23d', 12), P.x, P.y, 0, 1.2 + Math.random() * 0.3);
     if (!blink) {
       ctx.globalCompositeOperation = 'source-over';
-      view.sprite(shipSprite(this.ship.id, col, 15, P.hurtT > 0), P.x, P.y, P.aim);
+      const rk = (P.recoil || 0) * 7;
+      view.sprite(shipSprite(this.ship.id, col, 15, P.hurtT > 0), P.x - Math.cos(P.aim) * rk, P.y - Math.sin(P.aim) * rk, P.aim);
       ctx.globalCompositeOperation = 'lighter';
     }
     // hitbox core
