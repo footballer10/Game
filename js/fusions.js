@@ -109,7 +109,7 @@ export function firePool(run, x, y, rad, dps, burn, dur) {
     view.apply();
     const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
     g.addColorStop(0, 'rgba(255,140,40,0.45)'); g.addColorStop(0.7, 'rgba(255,70,20,0.25)'); g.addColorStop(1, 'rgba(255,60,20,0)');
-    ctx.globalAlpha = k; ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, rad, 0, TAU); ctx.fill(); ctx.globalAlpha = 1;
+    ctx.globalAlpha = k * run.fieldAlpha('fire', rad); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, rad, 0, TAU); ctx.fill(); ctx.globalAlpha = 1;
   };
   run.addObj(o);
 }
@@ -641,7 +641,7 @@ export const FUSIONS = {
           view.apply();
           const g = ctx.createRadialGradient(o.x, o.y, 0, o.x, o.y, rad * pulse);
           g.addColorStop(0, 'rgba(255,255,230,0.95)'); g.addColorStop(0.18, 'rgba(255,210,60,0.85)'); g.addColorStop(0.45, 'rgba(255,110,30,0.35)'); g.addColorStop(1, 'rgba(255,60,20,0)');
-          ctx.globalAlpha = k; ctx.fillStyle = g; ctx.beginPath(); ctx.arc(o.x, o.y, rad * pulse, 0, TAU); ctx.fill(); ctx.globalAlpha = 1;
+          ctx.globalAlpha = k * run.fieldAlpha(o.kind, rad); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(o.x, o.y, rad * pulse, 0, TAU); ctx.fill(); ctx.globalAlpha = 1;
         };
         run.addObj(o);
       }
@@ -733,6 +733,8 @@ export const FUSIONS = {
       const P = run.player, st = P.st;
       w.t = cd(run, 2.4);
       const n = 1 + Math.ceil(st.extra / 2);
+      // long durations and fast cooldowns would otherwise stack dozens of storms over the whole screen
+      if (run.countObjs('storm') >= 4 + n) return;
       for (let i = 0; i < n; i++) {
         let [tx, ty] = aimAt(run);
         if (i > 0) { tx += rand(-150, 150); ty += rand(-150, 150); }
@@ -762,8 +764,8 @@ export const FUSIONS = {
           if (life < 0) { view.sprite(dotSprite('#c8b8ff', 8), o.x, o.y, 0, 1.2); return; }
           view.apply();
           const g = ctx.createRadialGradient(o.x, o.y, 0, o.x, o.y, rad);
-          g.addColorStop(0, 'rgba(230,220,255,0.7)'); g.addColorStop(0.3, 'rgba(140,110,255,0.35)'); g.addColorStop(1, 'rgba(90,60,220,0)');
-          ctx.fillStyle = g; ctx.globalAlpha = Math.min(1, life * 4);
+          g.addColorStop(0, 'rgba(200,180,255,0.5)'); g.addColorStop(0.3, 'rgba(120,90,255,0.28)'); g.addColorStop(1, 'rgba(90,60,220,0)');
+          ctx.fillStyle = g; ctx.globalAlpha = Math.min(1, life * 4) * run.fieldAlpha('storm', rad);
           ctx.beginPath(); ctx.arc(o.x, o.y, rad, 0, TAU); ctx.fill();
           ctx.strokeStyle = '#c8b8ff'; ctx.lineWidth = 2;
           for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.arc(o.x, o.y, rad * (0.3 + k * 0.25), run.time * (3 + k) , run.time * (3 + k) + 2.2); ctx.stroke(); }
@@ -822,7 +824,7 @@ export const FUSIONS = {
         view.apply();
         const g = ctx.createRadialGradient(x, y, 0, x, y, rad * 1.6 * (1 - k * 0.6));
         g.addColorStop(0, 'rgba(0,0,0,0.9)'); g.addColorStop(0.3, 'rgba(200,90,255,0.4)'); g.addColorStop(1, 'rgba(140,50,220,0)');
-        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, rad * 1.6 * (1 - k * 0.6), 0, TAU); ctx.fill();
+        ctx.globalAlpha = run.fieldAlpha(o.kind, rad); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, rad * 1.6 * (1 - k * 0.6), 0, TAU); ctx.fill(); ctx.globalAlpha = 1;
       };
       run.addObj(o);
     },

@@ -449,7 +449,7 @@ export function spawnWell(run, sx, sy, tx, ty, rad, dur, dps, evo) {
     grd.addColorStop(0, 'rgba(0,0,0,0.9)');
     grd.addColorStop(0.25, evo ? 'rgba(255,90,255,0.45)' : 'rgba(180,75,255,0.4)');
     grd.addColorStop(1, 'rgba(120,40,200,0)');
-    ctx.globalAlpha = k;
+    ctx.globalAlpha = k * run.fieldAlpha('well', rad);
     ctx.fillStyle = grd;
     ctx.beginPath(); ctx.arc(o.x, o.y, rad, 0, TAU); ctx.fill();
     ctx.strokeStyle = evo ? '#ff7bff' : '#b44bff'; ctx.lineWidth = 2;

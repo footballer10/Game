@@ -754,6 +754,13 @@ export class Run {
   addBlackHole(x, y, life, str) { this.hazards.addHole(x, y, life, str, false); }
   spawnLaserWall(n) { this.hazards.spawnWall(n); }
   addObj(o) { if (!o.src) o.src = this.src; o.owner = this.player; this.objs.push(o); }
+  // big glowing fields are drawn additively, so many large overlapping ones would wash the screen out
+  // white: each one dims as it grows past a normal size and as more of its kind share the screen
+  fieldAlpha(kind, rad) {
+    if (this.fieldFrame !== this.frameNo) { this.fieldFrame = this.frameNo; this.fieldN = {}; for (const o of this.objs) this.fieldN[o.kind] = (this.fieldN[o.kind] || 0) + 1; }
+    const n = this.fieldN[kind] || 1;
+    return Math.min(1, Math.pow(300 / Math.max(1, rad), 0.7)) / Math.sqrt(Math.max(1, n / 2));
+  }
   countObjs(kind) { let n = 0; for (const o of this.objs) if (o.kind === kind) n++; return n; }
   addBeam(x1, y1, x2, y2, color, w, life) { this.beams.push({ x1, y1, x2, y2, color, w, life, max: life }); }
   addLightning(pts, color, life = 0.18) {
@@ -2358,6 +2365,7 @@ export class Run {
       }
     }
     // objects
+    this.frameNo = (this.frameNo || 0) + 1;
     for (const o of this.objs) o.draw && o.draw(view);
     // enemies
     ctx.globalCompositeOperation = 'source-over';
