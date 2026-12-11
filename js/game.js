@@ -41,6 +41,9 @@ const AFFIX_IDS = Object.keys(AFFIXES);
 const hasAffix = (e, a) => e.affix === a || e.affix2 === a;
 const MUT_IDS = Object.keys(MUTATIONS);
 
+const OVERTIME_AT = 1800, OT_HP = 1.16, OT_DMG = 1.1;
+// compact damage numbers once they get huge (12.3K, 4.5M, 2.1B)
+const shortNum = (v) => v < 1e4 ? String(v) : v < 1e6 ? (v / 1e3).toFixed(v < 1e5 ? 1 : 0) + 'K' : v < 1e9 ? (v / 1e6).toFixed(v < 1e8 ? 1 : 0) + 'M' : v < 1e12 ? (v / 1e9).toFixed(v < 1e11 ? 1 : 0) + 'B' : (v / 1e12).toFixed(1) + 'T';
 const COMBO_MILESTONES = { 25: ['KILLING SPREE', '#3dff9e'], 50: ['RAMPAGE', '#ffe23d'], 100: ['UNSTOPPABLE', '#ffae00'], 200: ['GODLIKE', '#ff2b55'], 400: ['NEON LEGEND', '#ff2bd6'], 800: ['BEYOND LEGEND', '#00f0ff'] };
 
 // A pilot's persistent progress (Lab, mastery, paint). Co-op partners send theirs over the network,
@@ -418,6 +421,16 @@ export class Run {
     Audio.play('warning');
   }
   updateMutations() {
+    // Overtime: announced when it starts and every 5 minutes after
+    if (this.overtime > 0) {
+      const step = Math.floor(this.overtime / 5);
+      if ((this.otShown ?? -1) < step) {
+        this.otShown = step;
+        const m = this.overtime;
+        this.banners.push({ text: step ? 'OVERTIME · ' + (30 + step * 5) + ':00' : 'OVERTIME', sub: step ? `ENEMY HEALTH ×${shortNum(Math.round(Math.pow(OT_HP, m)))} · ENEMY DAMAGE ×${Math.pow(OT_DMG, m).toFixed(1)}` : 'ENEMIES GROW +16% TOUGHER AND HIT +10% HARDER EVERY MINUTE', color: '#ff2b55', t: 0, life: 3.2, warn: true });
+        this.flash('#ff2b55', 0.25);
+      }
+    }
     // Endless: the first mutation at 7:00, then one every 90 seconds
     if (this.mode === 'endless') {
       const due = this.time >= 420 ? 1 + Math.floor((this.time - 420) / 90) : 0;
@@ -534,6 +547,9 @@ export class Run {
   }
 
   // ---------------- Spawning ----------------
+  // Endless Overtime: from 30:00 enemies grow tougher and hit harder every minute, compounding, so even a
+  // finished build eventually meets something it cannot outlast
+  get overtime() { return this.mode === 'endless' && !this.duel ? Math.max(0, this.time - OVERTIME_AT) / 60 : 0; }
   get hpScaleNow() {
     const t = this.time;
     // later arenas and harder difficulties ramp enemy toughness faster over time
@@ -548,6 +564,7 @@ export class Run {
     m *= this.apexPressure;
     if (this.mod === 'swarm') m *= 0.7;
     if (this.mod === 'giants') m *= 1.6;
+    if (this.overtime) m *= Math.pow(OT_HP, this.overtime);
     return m;
   }
   spawnPoint() {
@@ -622,7 +639,7 @@ export class Run {
     // mini-bosses keep a gentler difficulty multiplier; the final boss gets the full one
     let hp = def.hp * (def.final ? BOSS_HP_FINAL_DIFF(this.diff) : 1 + (BOSS_HP_FINAL_DIFF(this.diff) - 1) * 0.5);
     if (!def.final && this.mode !== 'bossrush') hp *= (0.75 + this.time / 220);
-    if (this.mode === 'endless') hp *= 1 + this.endless.idx * 0.45;
+    if (this.mode === 'endless') hp *= (1 + this.endless.idx * 0.45) * Math.pow(OT_HP, this.overtime);
     hp *= 1 + 0.25 * this.hx('tyrant');
     if (this.mode === 'bossrush') hp *= 0.3 + this.rushIdx * 0.2;
     if (this.mod === 'glass') hp *= 1.3;
@@ -756,7 +773,9 @@ export class Run {
   }
   shake(a) { this.shakeT = Math.min(1, this.shakeT + a * Save.data.settings.shake); }
   flash(color, a) { if (!Save.data.settings.flashes) a *= 0.3; this.flashC = color; this.flashA = Math.max(this.flashA, a); }
-  announce(text, color) { this.banners.push({ text, color, t: 0, life: 1.8, small: true }); }
+  // a repeat of a banner already on screen refreshes it instead of stacking a copy
+  announce(text, color) { const old = this.banners.find((b) => b.small && b.text === text); if (old) { old.t = Math.min(old.t, 0.3); return; } this.banners.push({ text, color, t: 0, life: 1.8, small: true }); }
+  dropReady(type, cd) { const L = this.dropAt || (this.dropAt = {}); if (L[type] > this.time - cd) return false; L[type] = this.time; return true; }
 
   queryEnemies(x, y, r, fn) { this.hash.query(x, y, r, fn); }
   nearestEnemy(x, y, maxR, exclude) {
@@ -828,7 +847,7 @@ export class Run {
     }
     if (Save.data.settings.dmgNumbers && !o.noText) {
       const v = Math.round(amt);
-      if (v >= 1) this.fx.texts.add(target.x, target.y - e.r * 0.4, crit ? v + '!' : String(v), crit ? '#ffe23d' : (o.color || '#ffffff'), crit ? 17 : 12.5, crit ? 0.75 : 0.55);
+      if (v >= 1 && this.fx.texts.list.length < (crit ? 100 : 70)) this.fx.texts.add(target.x, target.y - e.r * 0.4, crit ? shortNum(v) + '!' : shortNum(v), crit ? '#ffe23d' : (o.color || '#ffffff'), crit ? 17 : 12.5, crit ? 0.75 : 0.55);
     }
     if (e.boss && this.src !== 'ult') {
       this.gainUlt(amt * 0.0025 * st.ultRate);
@@ -938,7 +957,9 @@ export class Run {
     // Endless keeps getting meaner past 10:00 instead of flatlining
     const heatD = (1 + 0.2 * this.hx('dmg')) * (this.mode === 'gauntlet' ? gDmg(this.gStage) : 1) * (1 + 0.04 * this.threat) * (this.mode === 'endless' ? 1 + Math.max(0, this.time - 600) / 900 : 1);
     const scale = this.diff.dmg * (1 + (this.arenaTier - 1) * 0.5) * (1 + tt / 400 + ((this.diff.ramp || 1) * this.arenaTier - 1) * 0.6 * late * late) * heatD;
-    const d = Math.max(1, Math.round(dmg * scale * (this.hasRelic('r_glass') ? 1.25 : 1) * (P.st.dmgTaken || 1) * (1 + 0.25 * this.mutRank('brutal')) - P.st.armor));
+    const raw = dmg * scale * (this.hasRelic('r_glass') ? 1.25 : 1) * (1 + 0.25 * this.mutRank('brutal')) * Math.pow(OT_DMG, this.overtime);
+    // damage reduction stacks toward a floor: at least 20% of every hit gets through, armour included
+    const d = Math.max(1, Math.round(Math.max(raw * Math.max(0.2, P.st.dmgTaken || 1) - P.st.armor, raw * 0.2)));
     P.hp -= d;
     this.thHits++;
     P.invuln = 0.75;
@@ -999,7 +1020,8 @@ export class Run {
     this.combo++;
     this.comboT = 1.6;
     const MS = COMBO_MILESTONES[this.combo];
-    if (MS) {
+    if (MS && !((this.msAt || (this.msAt = {}))[this.combo] > this.time - 45)) {
+      this.msAt[this.combo] = this.time;
       this.banners.push({ text: MS[0], sub: `${this.combo} COMBO`, color: MS[1], t: 0, life: 1.6, small: true });
       Audio.play('levelup');
       this.fx.particles.ring(P.x, P.y, MS[1], 260, 0.5, 10);
@@ -1044,8 +1066,8 @@ export class Run {
     const luck = 1 + P.st.luck;
     const r = Math.random();
     if (r < 0.006 * luck && this.mod !== 'vampire') this.dropPickup('heal', e.x, e.y);
-    else if (r < 0.009 * luck) this.dropPickup('magnet', e.x, e.y);
-    else if (r < 0.0115 * luck) this.dropPickup('bomb', e.x, e.y);
+    else if (r < 0.009 * luck) { if (this.dropReady('magnet', 12)) this.dropPickup('magnet', e.x, e.y); }
+    else if (r < 0.0115 * luck) { if (this.dropReady('bomb', 15)) this.dropPickup('bomb', e.x, e.y); }
     else if (r < 0.0235 * luck * (this.surge && this.surge.kind === 'gold' ? 7 : 1)) this.dropPickup('coin', e.x, e.y);
     // special deaths
     if (e.type === 'splitter' && e.gen < 2) {
@@ -2230,7 +2252,7 @@ export class Run {
           else this.damage(e, e.hp + e.shield + 1, { crit: false, noText: true });
         }
         this.clearBullets(P.x, P.y, 1400);
-        this.flash('#ffffff', 0.7); this.shake(0.6); this.grid.impulse(P.x, P.y, 2500, 1000);
+        this.flash('#ffffff', 0.45); this.shake(0.6); this.grid.impulse(P.x, P.y, 2500, 1000);
         Audio.play('bigboom');
         this.announce('BOMB', '#ffffff');
         break;

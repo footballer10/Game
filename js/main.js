@@ -442,7 +442,9 @@ function frame(now) {
     if ((Input.hit('Escape') || Input.hit('KeyP') || Input.pad.pause || Input.touch.pause) && run.state === 'play' && !App.coopMenu) App.pause();
     else if (Input.pad.pause && (run.state === 'paused' || App.coopMenu)) App.resume();
     if (run.state === 'play') Quality.sample(dt);
-    run.fx.particles.quality = Save.data.settings.particles * Quality.particleMult();
+    // heavy late-game crowds thin out the particle effects so the frame rate holds up
+    const load = Math.min(1, Math.max(0.3, 1 - (run.enemies.length - 180) / 450));
+    run.fx.particles.quality = Save.data.settings.particles * Quality.particleMult() * load;
     if (run.net) {
       const menu = App.coopMenu || run.state !== 'play' || run.players[run.local].down;
       run.net.frame(dt, () => run.sampleLocalInput(menu));

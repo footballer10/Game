@@ -214,7 +214,7 @@ export class View {
 }
 
 // ---------------- Particles ----------------
-const MAXP = 4000;
+const MAXP = 2600;
 export class Particles {
   constructor() {
     this.list = [];
@@ -297,7 +297,7 @@ export class Texts {
   constructor() { this.list = []; }
   clear() { this.list.length = 0; }
   add(x, y, text, color = '#fff', size = 16, life = 0.7, vy = -60) {
-    if (this.list.length > 160) this.list.shift();
+    if (this.list.length > 110) this.list.shift();
     this.list.push({ x: x + (NR() - 0.5) * 14, y, text, color, size, life, max: life, vy });
   }
   update(dt) {

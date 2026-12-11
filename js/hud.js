@@ -287,6 +287,10 @@ export function drawHUD(run, ctx, cw, ch, dpr, fps) {
     txt(ctx, `THREAT ${run.threat}`, rx, ty2, 14 * u, col, 'right', 700, 'middle', MONO);
     txt(ctx, `+${run.threat * 10}% SCORE`, rx, ty2 + 16 * u, 9 * u, 'rgba(255,170,170,0.6)', 'right', 600, 'middle', MONO);
   }
+  if (run.overtime > 0) {
+    const oy = ch - pad - ((run.mod ? 16 : 0) + (run.heat ? 16 : 0) + 8) * u - 18 * u;
+    txt(ctx, `OVERTIME ×${Math.pow(1.16, run.overtime) < 1e4 ? Math.pow(1.16, run.overtime).toFixed(1) : Math.round(Math.pow(1.16, run.overtime)).toExponential(1)}`, rx, oy, 12 * u, `rgba(255,43,85,${0.8 + 0.2 * Math.sin(run.realTime * 5)})`, 'right', 700, 'middle', MONO);
+  }
   if (run.mutCount) {
     // active enemy mutations, newest ranks shown with their level
     let my = pad + xpH + (run.combo > 1 ? 134 : 78) * u + (run.threat > 0 ? 36 : 0) * u;
