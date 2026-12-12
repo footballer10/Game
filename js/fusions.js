@@ -904,7 +904,7 @@ export const FUSIONS = {
   },
 };
 // power tuning: each fusion should clearly out-damage its two evolved parents together (about 1.6-1.8x)
-const POW = { tesla: 2.7, gauss: 1.0, rocket: 3.4, dragon: 2.7, cluster: 1.4, mortar: 0.8, stormshot: 4.5, refractor: 1.7, lance: 0.7, ion: 1.75, inferno: 3.0, corona: 1.8, accretion: 2.3, boomerang: 1.95, lighthouse: 1.75, strikewing: 1.6, lattice: 3.0, bomber: 0.9, relays: 2.6, starforge: 1.9, napalm: 1.3, heatwave: 1.25, sunbeam: 2.2, maelstrom: 2.6, thunderclap: 1.55, voidmines: 1.35, blackhole: 1.3, seismic: 1.65, teslatraps: 2.0 };
+const POW = { tesla: 2.7, gauss: 1.0, rocket: 3.4, dragon: 2.7, cluster: 1.4, mortar: 1.25, stormshot: 4.5, refractor: 1.35, lance: 0.7, ion: 1.75, inferno: 3.0, corona: 2.2, accretion: 2.3, boomerang: 1.95, lighthouse: 2.1, strikewing: 1.6, lattice: 3.0, bomber: 0.9, relays: 3.1, starforge: 1.9, napalm: 1.3, heatwave: 1.25, sunbeam: 2.2, maelstrom: 2.6, thunderclap: 1.55, voidmines: 1.35, blackhole: 1.1, seismic: 1.65, teslatraps: 2.0 };
 for (const k of Object.keys(FUSIONS)) FUSIONS[k].pow = POW[k] || 1;
 export const FUSION_IDS = Object.keys(FUSIONS);
 export const fusionOf = (a, b) => FUSION_IDS.find((id) => { const f = FUSIONS[id]; return (f.a === a && f.b === b) || (f.a === b && f.b === a); }) || null;

@@ -94,23 +94,23 @@ export const BOSSES = {
 
 export const SHIPS = [
   { id: 'vanguard', name: 'VANGUARD', color: '#00f0ff', desc: 'Balanced all-rounder. A safe pick that does everything well.', weapon: 'pulse',
-    stats: { hp: 100, speed: 265 }, perk: 'No weaknesses.', ult: { id: 'nova', name: 'NOVA', desc: 'Releases a massive shockwave that obliterates nearby enemies and bullets.' }, unlock: { type: 'free' } },
+    stats: { hp: 110, speed: 265 }, perk: '+10% HP. No weaknesses.', ult: { id: 'nova', name: 'NOVA', desc: 'Releases a massive shockwave that obliterates nearby enemies and bullets.' }, unlock: { type: 'free' } },
   { id: 'striker', name: 'STRIKER', color: '#ffe23d', desc: 'Lightning fast but fragile. Hit and run.', weapon: 'scatter',
-    stats: { hp: 80, speed: 330, fireRate: 1.1 }, perk: '+25% speed, +10% fire rate, low HP.', ult: { id: 'overdrive', name: 'OVERDRIVE', desc: 'Triple fire rate and +50% speed for 6 seconds.' }, unlock: { type: 'shards', cost: 250 } },
+    stats: { hp: 90, speed: 330, fireRate: 1.15 }, perk: '+25% speed, +15% fire rate, low HP.', ult: { id: 'overdrive', name: 'OVERDRIVE', desc: 'Triple fire rate and +50% speed for 6 seconds.' }, unlock: { type: 'shards', cost: 250 } },
   { id: 'bulwark', name: 'BULWARK', color: '#3dff9e', desc: 'A flying fortress. Slow, but extremely hard to kill.', weapon: 'orbit',
     stats: { hp: 165, speed: 220, armor: 3, area: 1.1, ram: 1 }, perk: '+65% HP, +3 armor. Ramming enemies hurts them. Slow.', ult: { id: 'aegis', name: 'AEGIS', desc: 'Invincible for 4 seconds. Enemy bullets that touch you are reflected.' }, unlock: { type: 'shards', cost: 400 } },
   { id: 'phantom', name: 'PHANTOM', color: '#c03dff', desc: 'Precision assassin. Crits hard and dashes often.', weapon: 'railgun',
-    stats: { hp: 80, speed: 285, crit: 0.15, dashCd: 0.6 }, perk: '+15% crit, 40% faster dash recharge.', ult: { id: 'phase', name: 'PHASE SHIFT', desc: 'Slows time to a crawl for 5 seconds. All your hits crit.' }, unlock: { type: 'shards', cost: 600 } },
+    stats: { hp: 95, speed: 285, crit: 0.15, dashCd: 0.6 }, perk: '+15% crit, 40% faster dash recharge.', ult: { id: 'phase', name: 'PHASE SHIFT', desc: 'Slows time to a crawl for 5 seconds. All your hits crit.' }, unlock: { type: 'shards', cost: 600 } },
   { id: 'engineer', name: 'ENGINEER', color: '#ff9a3d', desc: 'Lets the machines do the work.', weapon: 'drones',
     stats: { hp: 100, speed: 255, pickup: 1.3 }, perk: '+1 drone, +30% pickup range.', ult: { id: 'turrets', name: 'TURRET DROP', desc: 'Deploys 4 heavy auto-turrets for 10 seconds.' }, unlock: { type: 'shards', cost: 600 } },
   { id: 'pyro', name: 'PYRO', color: '#ff5a1f', desc: 'Close-range brawler who loves the heat.', weapon: 'flame',
-    stats: { hp: 125, speed: 255, burn: 1.3 }, perk: '+25% HP, +30% burn damage.', ult: { id: 'inferno', name: 'INFERNO', desc: 'An expanding ring of fire that sets the whole screen ablaze.' }, unlock: { type: 'ach', id: 'kills2000' } },
+    stats: { hp: 115, speed: 255, burn: 1.3 }, perk: '+15% HP, +30% burn damage.', ult: { id: 'inferno', name: 'INFERNO', desc: 'An expanding ring of fire that sets the whole screen ablaze.' }, unlock: { type: 'ach', id: 'kills2000' } },
   { id: 'storm', name: 'STORMCALLER', color: '#7f9bff', desc: 'Chain lightning specialist.', weapon: 'arc',
     stats: { hp: 90, speed: 265, cdr: 0.9 }, perk: '10% faster weapon cooldowns.', ult: { id: 'tempest', name: 'TEMPEST', desc: 'Calls down 40 lightning strikes on enemies over 4 seconds.' }, unlock: { type: 'shards', cost: 900 } },
   { id: 'graviton', name: 'GRAVITON', color: '#b44bff', desc: 'Controls the battlefield with gravity.', weapon: 'gravity',
     stats: { hp: 110, speed: 245, area: 1.15 }, perk: '+15% area, +10% HP.', ult: { id: 'singularity', name: 'SINGULARITY', desc: 'Opens a black hole at your cursor that devours enemies for 5 seconds.' }, unlock: { type: 'ach', id: 'beat_void' } },
   { id: 'spectre', name: 'SPECTRE', color: '#ff4bd8', desc: 'Laser specialist with a glass jaw.', weapon: 'prism',
-    stats: { hp: 85, speed: 270, dmg: 1.12 }, perk: '+12% damage.', ult: { id: 'spectrum', name: 'SPECTRUM', desc: 'Fires 6 rotating mega-lasers for 4 seconds.' }, unlock: { type: 'shards', cost: 1200 } },
+    stats: { hp: 95, speed: 270, dmg: 1.15 }, perk: '+15% damage.', ult: { id: 'spectrum', name: 'SPECTRUM', desc: 'Fires 6 rotating mega-lasers for 4 seconds.' }, unlock: { type: 'shards', cost: 1200 } },
   { id: 'glitch', name: 'GLITCH', color: '#39ff88', desc: 'Corrupted pilot. Random weapon, extra upgrade choices.', weapon: 'random',
     stats: { hp: 90, speed: 275, luck: 0.25 }, perk: 'Random starting weapon. 4 upgrade choices. +25% luck.', ult: { id: 'timestop', name: 'TIME STOP', desc: 'Freezes every enemy and bullet for 4 seconds.' }, unlock: { type: 'ach', id: 'win_nightmare' } },
 ];
@@ -168,11 +168,11 @@ export const APEX = {
   a_plate: { name: 'Reactive Plating', color: '#7fe0ff', icon: 'm_armor', desc: 'Take 3% less damage from every hit (stacks multiplicatively).', apply: (st, n) => { st.dmgTaken *= Math.pow(0.97, n); } },
   a_area: { name: 'Field Amplifier', color: '#ff4bd8', icon: 'amp', desc: '+5% area (+1.5% after rank 10).', apply: (st, n) => { st.area *= 1 + taper(n, 0.05, 0.015); } },
   a_crit: { name: 'Precision Core', color: '#ff9a3d', icon: 'lens', desc: '+2% crit chance and +8% crit damage. Crit chance past 100% becomes crit damage.', apply: (st, n) => { st.crit += 0.02 * n; st.critDmg += 0.08 * n; } },
-  a_speed: { name: 'Vector Thrust', color: '#3dfff2', icon: 'thrusters', desc: '+3% move speed (+1% after rank 10) and 4% faster dash recharge.', apply: (st, n) => { st.speed *= 1 + taper(n, 0.03, 0.01); st.dashCd *= Math.pow(0.96, n); } },
+  a_speed: { name: 'Vector Thrust', color: '#3dfff2', icon: 'thrusters', desc: '+3% move speed and 4% faster dash recharge (+1% and 1% after rank 10).', apply: (st, n) => { st.speed *= 1 + taper(n, 0.03, 0.01); st.dashCd *= Math.pow(0.96, Math.min(n, 10)) * Math.pow(0.99, Math.max(0, n - 10)); } },
   a_regen: { name: 'Nanoforge', color: '#9dff3d', icon: 'nanobots', desc: '+0.3 hull repaired per second.', apply: (st, n) => { st.regen += 0.3 * n; } },
-  a_ult: { name: 'Capacitor Bank', color: '#b34dff', icon: 'capacitor', desc: '+8% ultimate charge and 3% shorter weapon cooldowns.', apply: (st, n) => { st.ultRate *= 1 + 0.08 * n; st.cdr *= Math.pow(0.97, n); } },
+  a_ult: { name: 'Capacitor Bank', color: '#b34dff', icon: 'capacitor', desc: '+8% ultimate charge and 3% shorter weapon cooldowns (1% after rank 10).', apply: (st, n) => { st.ultRate *= 1 + 0.08 * n; st.cdr *= Math.pow(0.97, Math.min(n, 10)) * Math.pow(0.99, Math.max(0, n - 10)); } },
   a_reach: { name: 'Gravity Well', color: '#3dc8ff', icon: 'magnet', desc: '+10% pickup range and +4% XP.', apply: (st, n) => { st.pickup *= 1 + 0.1 * n; st.xp *= 1 + 0.04 * n; } },
-  a_ballistic: { name: 'Ballistics', color: '#ffffff', icon: 'velocity', desc: '+6% projectile speed and duration, and +1 pierce every 2 ranks.', apply: (st, n) => { st.projSpeed *= 1 + 0.06 * n; st.duration *= 1 + 0.06 * n; st.pierce += Math.floor(n / 2); } },
+  a_ballistic: { name: 'Ballistics', color: '#ffffff', icon: 'velocity', desc: '+6% projectile speed and duration (+2% after rank 10), and +1 pierce every 2 ranks (every 5 after rank 10).', apply: (st, n) => { st.projSpeed *= 1 + taper(n, 0.06, 0.02); st.duration *= 1 + taper(n, 0.06, 0.02); st.pierce += Math.floor(Math.min(n, 10) / 2) + Math.floor(Math.max(0, n - 10) / 5); } },
 };
 
 // Mutations: in Endless and Gauntlet the enemies keep evolving too. Each new mutation is announced;

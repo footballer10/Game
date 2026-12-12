@@ -41,7 +41,7 @@ const AFFIX_IDS = Object.keys(AFFIXES);
 const hasAffix = (e, a) => e.affix === a || e.affix2 === a;
 const MUT_IDS = Object.keys(MUTATIONS);
 
-const OVERTIME_AT = 1800, OT_HP = 1.16, OT_DMG = 1.1;
+export const OVERTIME_AT = 1200, OT_HP = 1.18, OT_DMG = 1.1;
 // compact damage numbers once they get huge (12.3K, 4.5M, 2.1B)
 const shortNum = (v) => v < 1e4 ? String(v) : v < 1e6 ? (v / 1e3).toFixed(v < 1e5 ? 1 : 0) + 'K' : v < 1e9 ? (v / 1e6).toFixed(v < 1e8 ? 1 : 0) + 'M' : v < 1e12 ? (v / 1e9).toFixed(v < 1e11 ? 1 : 0) + 'B' : (v / 1e12).toFixed(1) + 'T';
 const COMBO_MILESTONES = { 25: ['KILLING SPREE', '#3dff9e'], 50: ['RAMPAGE', '#ffe23d'], 100: ['UNSTOPPABLE', '#ffae00'], 200: ['GODLIKE', '#ff2b55'], 400: ['NEON LEGEND', '#ff2bd6'], 800: ['BEYOND LEGEND', '#00f0ff'] };
@@ -427,7 +427,7 @@ export class Run {
       if ((this.otShown ?? -1) < step) {
         this.otShown = step;
         const m = this.overtime;
-        this.banners.push({ text: step ? 'OVERTIME · ' + (30 + step * 5) + ':00' : 'OVERTIME', sub: step ? `ENEMY HEALTH ×${shortNum(Math.round(Math.pow(OT_HP, m)))} · ENEMY DAMAGE ×${Math.pow(OT_DMG, m).toFixed(1)}` : 'ENEMIES GROW +16% TOUGHER AND HIT +10% HARDER EVERY MINUTE', color: '#ff2b55', t: 0, life: 3.2, warn: true });
+        this.banners.push({ text: step ? 'OVERTIME · ' + (OVERTIME_AT / 60 + step * 5) + ':00' : 'OVERTIME', sub: step ? `ENEMY HEALTH ×${shortNum(Math.round(Math.pow(OT_HP, m)))} · ENEMY DAMAGE ×${Math.pow(OT_DMG, m).toFixed(1)}` : `ENEMIES GROW +${Math.round((OT_HP - 1) * 100)}% TOUGHER AND HIT +${Math.round((OT_DMG - 1) * 100)}% HARDER EVERY MINUTE`, color: '#ff2b55', t: 0, life: 3.2, warn: true });
         this.flash('#ff2b55', 0.25);
       }
     }
@@ -496,6 +496,10 @@ export class Run {
     st.ram = sh.ram || ((P.relics || []).includes('r_spikes') ? 1 : 0);
     st.dmgTaken = 1;
     for (const id in P.apex || {}) if (APEX[id] && P.apex[id] > 0) APEX[id].apply(st, P.apex[id]);
+    // soft caps: past these, area and duration grow at a third of the rate and cooldowns stop shrinking,
+    // so late builds keep growing without effects covering the whole arena
+    const soft = (v, cap) => v > cap ? cap + (v - cap) / 3 : v;
+    st.area = soft(st.area, 2.5); st.duration = soft(st.duration, 2.5); st.cdr = Math.max(0.35, st.cdr);
     // crit chance past 100% turns into crit damage
     if (st.crit > 1) { st.critDmg += (st.crit - 1) * 2; st.crit = 1; }
     st.maxHp = Math.round(st.maxHp);
@@ -547,9 +551,10 @@ export class Run {
   }
 
   // ---------------- Spawning ----------------
-  // Endless Overtime: from 30:00 enemies grow tougher and hit harder every minute, compounding, so even a
+  // Endless Overtime: from 20:00 enemies grow tougher and hit harder every minute, compounding, so even a
   // finished build eventually meets something it cannot outlast
   get overtime() { return this.mode === 'endless' && !this.duel ? Math.max(0, this.time - OVERTIME_AT) / 60 : 0; }
+  get otMul() { return Math.pow(OT_HP, this.overtime); }
   get hpScaleNow() {
     const t = this.time;
     // later arenas and harder difficulties ramp enemy toughness faster over time

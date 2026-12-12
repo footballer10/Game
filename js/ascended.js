@@ -621,7 +621,7 @@ const RECIPES = {
 
 // damage tuning: each one is measured against the evolved fusion it replaces and set to roughly 2x its
 // damage, both into a crowd and into a single target
-const POW = {asc_tesla: 4.26, asc_gauss: 1.16, asc_rocket: 3.93, asc_dragon: 1.3, asc_cluster: 1.41, asc_mortar: 0.6, asc_stormshot: 2.98, asc_refractor: 8, asc_lance: 4.38, asc_ion: 3.68, asc_inferno: 3.13, asc_corona: 2.03, asc_accretion: 8, asc_boomerang: 4.94, asc_lighthouse: 1.28, asc_strikewing: 4.53, asc_lattice: 4.28, asc_bomber: 1.3, asc_relays: 5.4, asc_starforge: 3.8, asc_napalm: 3.73, asc_heatwave: 2.62, asc_sunbeam: 1.05, asc_maelstrom: 6.68, asc_thunderclap: 1.82, asc_voidmines: 2.59, asc_blackhole: 4.93, asc_seismic: 1.67, asc_teslatraps: 8};
+const POW = {asc_tesla: 3.74, asc_gauss: 1.16, asc_rocket: 4.99, asc_dragon: 1.82, asc_cluster: 1.72, asc_mortar: 1.19, asc_stormshot: 3.94, asc_refractor: 7.95, asc_lance: 2.63, asc_ion: 4.12, asc_inferno: 3.63, asc_corona: 4.22, asc_accretion: 4.8, asc_boomerang: 4.94, asc_lighthouse: 1.98, asc_strikewing: 4.53, asc_lattice: 2.79, asc_bomber: 1.54, asc_relays: 5.75, asc_starforge: 3.8, asc_napalm: 2.71, asc_heatwave: 2.02, asc_sunbeam: 1.26, asc_maelstrom: 5.2, asc_thunderclap: 1.82, asc_voidmines: 1.55, asc_blackhole: 3.42, asc_seismic: 1.99, asc_teslatraps: 8};
 
 export const ASCENDED = {};
 for (const f of Object.keys(RECIPES)) {

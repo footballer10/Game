@@ -18,10 +18,10 @@ export const areaOf = (run, base) => base * run.player.st.area;
 
 export const WEAPONS = {
   pulse: {
-    name: 'Pulse Blaster', color: '#00f0ff', desc: 'Fires fast energy bolts at your cursor.',
-    levels: ['+25% damage', '+1 bolt', '+15% damage, faster fire', '+1 bolt, bolts pierce 1 enemy'],
+    name: 'Pulse Blaster', color: '#00f0ff', desc: 'Fires fast energy bolts at your cursor that pierce an enemy.',
+    levels: ['+25% damage', '+1 bolt', '+15% damage, faster fire', '+1 bolt, bolts pierce 2 enemies'],
     evo: { passive: 'overclock', name: 'PHOTON STORM', desc: 'Three blazing streams of piercing bolts at double fire rate.' },
-    stats: (l) => ({ dmg: lv([11, 14, 14, 16, 17], l), cd: lv([0.26, 0.26, 0.26, 0.21, 0.2], l), n: lv([1, 1, 2, 2, 3], l), pierce: l >= 5 ? 1 : 0 }),
+    stats: (l) => ({ dmg: lv([17, 21, 21, 24, 26], l), cd: lv([0.26, 0.26, 0.26, 0.21, 0.2], l), n: lv([1, 1, 2, 2, 3], l), pierce: l >= 5 ? 2 : 1 }),
     update(run, w, dt) {
       w.t -= dt;
       if (w.t > 0) return;
@@ -53,22 +53,22 @@ export const WEAPONS = {
     name: 'Scatter Gun', color: '#ffe23d', desc: 'Short-range shotgun blast. Devastating up close.',
     levels: ['+2 pellets', '+25% damage, faster fire', '+2 pellets, pellets pierce 1', '+20% damage, faster fire'],
     evo: { passive: 'splitter', name: 'FLAK BARRAGE', desc: 'Shells burst into shrapnel on impact.' },
-    stats: (l) => ({ n: lv([5, 7, 7, 9, 9], l), dmg: lv([8, 8, 10, 10, 12], l), cd: lv([0.78, 0.78, 0.66, 0.66, 0.56], l), pierce: l >= 4 ? 1 : 0 }),
+    stats: (l) => ({ n: lv([5, 7, 7, 9, 9], l), dmg: lv([14, 14, 16, 16, 18], l), cd: lv([0.7, 0.7, 0.6, 0.6, 0.52], l), pierce: l >= 4 ? 1 : 0 }),
     update(run, w, dt) {
       w.t -= dt;
       if (w.t > 0) return;
       const P = run.player, st = P.st;
-      const s = w.evo ? { n: 10, dmg: 13, cd: 0.5, pierce: 1 } : this.stats(w.level);
+      const s = w.evo ? { n: 11, dmg: 19, cd: 0.46, pierce: 2 } : this.stats(w.level);
       w.t = cd(run, s.cd);
       const n = s.n + st.extra * 2;
       const spread = 0.6;
       for (let i = 0; i < n; i++) {
         const a = P.aim + (i / (n - 1) - 0.5) * spread + rand(-0.04, 0.04);
-        const b = { x: P.x, y: P.y, a, speed: rand(760, 900), dmg: dmgOf(run, s.dmg), r: 5, pierce: s.pierce + st.pierce, life: 0.36, color: '#ffe23d', shape: 'dot', size: 4, drag: 0.97 };
+        const b = { x: P.x, y: P.y, a, speed: rand(760, 900), dmg: dmgOf(run, s.dmg), r: 5, pierce: s.pierce + st.pierce, life: 0.42, color: '#ffe23d', shape: 'dot', size: 4, drag: 0.97 };
         if (w.evo) {
           b.color = '#ffb43d';
           b.onEnd = (run2, bb) => {
-            for (let k = 0; k < 3; k++) run2.addBullet({ x: bb.x, y: bb.y, a: rand(0, TAU), speed: 520, dmg: dmgOf(run2, 6), r: 4, pierce: 0, life: 0.22, color: '#fff27a', shape: 'dot', size: 3, noEnd: true });
+            for (let k = 0; k < 4; k++) run2.addBullet({ x: bb.x, y: bb.y, a: rand(0, TAU), speed: 520, dmg: dmgOf(run2, 9), r: 4, pierce: 0, life: 0.22, color: '#fff27a', shape: 'dot', size: 3, noEnd: true });
           };
         }
         run.addBullet(b);
@@ -107,11 +107,11 @@ export const WEAPONS = {
   orbit: {
     name: 'Orbit Blades', color: '#3dff9e', desc: 'Energy blades circle your ship, shredding anything close.',
     levels: ['+30% damage', '+1 blade, wider orbit', 'faster spin, +30% damage', '+1 blade, +10% damage, wider orbit'],
-    evo: { passive: 'plating', name: 'BUZZSAW HALO', desc: 'Six giant saws that also destroy enemy bullets.' },
-    stats: (l) => ({ n: lv([3, 3, 4, 4, 5], l), dmg: lv([10, 13, 13, 17, 19], l), rad: lv([90, 95, 105, 105, 115], l), spd: lv([3.2, 3.4, 3.4, 4, 4.2], l), size: 12 }),
+    evo: { passive: 'plating', name: 'BUZZSAW HALO', desc: 'Seven giant saws that also destroy enemy bullets.' },
+    stats: (l) => ({ n: lv([3, 3, 4, 4, 5], l), dmg: lv([18, 23, 23, 30, 36], l), rad: lv([90, 95, 105, 105, 115], l), spd: lv([3.2, 3.4, 3.4, 4, 4.2], l), size: 12 }),
     update(run, w, dt) {
       const P = run.player, st = P.st;
-      const s = w.evo ? { n: 6, dmg: 26, rad: 135, spd: 4.4, size: 22 } : this.stats(w.level);
+      const s = w.evo ? { n: 7, dmg: 58, rad: 135, spd: 4.4, size: 22 } : this.stats(w.level);
       w.ang = (w.ang || 0) + s.spd * dt;
       const n = s.n + st.extra;
       const rad = areaOf(run, s.rad), size = areaOf(run, s.size);
@@ -127,8 +127,8 @@ export const WEAPONS = {
           const tgt = e.parent || e;
           const key = 'ob' + i;
           if ((tgt.hitT[key] || 0) > run.time) return;
-          tgt.hitT[key] = run.time + 0.33;
-          run.damage(e, dmg, { knock: 140, kx: Math.cos(a + 1.57), ky: Math.sin(a + 1.57), color: '#3dff9e' });
+          tgt.hitT[key] = run.time + 0.25;
+          run.damage(e, dmg, { knock: 70, kx: Math.cos(a + 1.57), ky: Math.sin(a + 1.57), color: '#3dff9e' });
         });
         if (w.evo) {
           const eb = run.enemyBullets;
@@ -153,12 +153,12 @@ export const WEAPONS = {
 
   drones: {
     name: 'Drones', color: '#ff9a3d', desc: 'Loyal attack drones that auto-target nearby enemies.',
-    levels: ['+1 drone', '+35% damage, faster fire', '+1 drone', '+1 drone, +25% damage'],
-    evo: { passive: 'capacitor', name: 'HIVE MIND', desc: 'A swarm of six drones firing instant lasers.' },
-    stats: (l) => ({ n: lv([1, 2, 2, 3, 4], l), dmg: lv([11, 11, 15, 15, 19], l), cd: lv([0.62, 0.62, 0.46, 0.46, 0.4], l) }),
+    levels: ['+1 drone', '+25% damage, faster fire', '+1 drone', '+30% damage'],
+    evo: { passive: 'capacitor', name: 'HIVE MIND', desc: 'A swarm of six drones firing instant lasers that arc on to a second enemy.' },
+    stats: (l) => ({ n: lv([2, 3, 3, 4, 4], l), dmg: lv([16, 16, 21, 21, 27], l), cd: lv([0.48, 0.48, 0.38, 0.38, 0.33], l) }),
     update(run, w, dt) {
       const P = run.player, st = P.st;
-      const s = w.evo ? { n: 6, dmg: 21, cd: 0.3 } : this.stats(w.level);
+      const s = w.evo ? { n: 6, dmg: 27, cd: 0.26 } : this.stats(w.level);
       const n = s.n + st.extra + (P.ship.id === 'engineer' ? 1 : 0);
       w.d = w.d || [];
       while (w.d.length < n) w.d.push({ x: P.x, y: P.y, t: Math.random() * 0.5, a: 0 });
@@ -178,9 +178,12 @@ export const WEAPONS = {
           if (w.evo) {
             run.damage(e, dmgOf(run, s.dmg), { color: '#ffb46b' });
             run.addBeam(d.x, d.y, e.x, e.y, '#ffb46b', 4, 0.1);
+            // the laser arcs on to one more enemy close behind
+            const e2 = run.nearestEnemy(e.x, e.y, 150, new Set([e.parent || e]));
+            if (e2) { run.damage(e2, dmgOf(run, s.dmg) * 0.6, { color: '#ffb46b', noText: true }); run.addBeam(e.x, e.y, e2.x, e2.y, '#ffb46b', 3, 0.1); }
             Audio.play('laser');
           } else {
-            run.addBullet({ x: d.x, y: d.y, a: d.a, speed: 820, dmg: dmgOf(run, s.dmg), r: 4, pierce: st.pierce, life: 0.8, color: '#ff9a3d', shape: 'bolt', size: 7 });
+            run.addBullet({ x: d.x, y: d.y, a: d.a, speed: 820, dmg: dmgOf(run, s.dmg), r: 4, pierce: 1 + st.pierce, life: 0.8, color: '#ff9a3d', shape: 'bolt', size: 7 });
             Audio.play('shoot', 1.6);
           }
         }
@@ -223,7 +226,7 @@ export const WEAPONS = {
     name: 'Arc Lightning', color: '#7f9bff', desc: 'Lightning that leaps between nearby enemies.',
     levels: ['+1 chain, +25% damage', 'Faster recharge', '+2 chains, +30% damage', 'Faster recharge, +1 bolt, +20% damage'],
     evo: { passive: 'conductor', name: 'THUNDER GOD', desc: 'Endless chains of lightning that stun their victims.' },
-    stats: (l) => ({ dmg: lv([16, 20, 20, 26, 32], l), chains: lv([3, 4, 4, 6, 6], l), cd: lv([1.1, 1.1, 0.9, 0.9, 0.75], l), bolts: lv([1, 1, 1, 1, 2], l) }),
+    stats: (l) => ({ dmg: lv([26, 32, 32, 40, 48], l), chains: lv([3, 4, 4, 6, 6], l), cd: lv([0.9, 0.9, 0.75, 0.75, 0.65], l), bolts: lv([1, 1, 1, 1, 2], l) }),
     update(run, w, dt) {
       w.t -= dt;
       if (w.t > 0) return;
@@ -256,12 +259,12 @@ export const WEAPONS = {
     name: 'Gravity Well', color: '#b44bff', desc: 'Hurls an orb that becomes a crushing gravity field at your cursor.',
     levels: ['+35% damage', 'Bigger field, faster recharge', '+1 well', '+40% damage, lasts longer'],
     evo: { passive: 'magnet', name: 'EVENT HORIZON', desc: 'Massive wells that collapse in a devastating detonation.' },
-    stats: (l) => ({ dps: lv([22, 30, 30, 30, 45], l), rad: lv([110, 110, 140, 140, 140], l), dur: lv([2.2, 2.2, 2.2, 2.2, 3], l), cd: lv([3.2, 3.2, 2.8, 2.8, 2.8], l), n: lv([1, 1, 1, 2, 2], l) }),
+    stats: (l) => ({ dps: lv([22, 28, 28, 28, 40], l), rad: lv([110, 110, 140, 140, 140], l), dur: lv([2.2, 2.2, 2.2, 2.2, 3], l), cd: lv([3.2, 3.2, 2.8, 2.8, 2.8], l), n: lv([1, 1, 1, 2, 2], l) }),
     update(run, w, dt) {
       w.t -= dt;
       if (w.t > 0) return;
       const P = run.player, st = P.st;
-      const s = w.evo ? { dps: 70, rad: 210, dur: 3, cd: 2.6, n: 2 } : this.stats(w.level);
+      const s = w.evo ? { dps: 60, rad: 210, dur: 3, cd: 2.6, n: 2 } : this.stats(w.level);
       w.t = cd(run, s.cd);
       const n = s.n + st.extra;
       for (let i = 0; i < n; i++) {

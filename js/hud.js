@@ -289,7 +289,7 @@ export function drawHUD(run, ctx, cw, ch, dpr, fps) {
   }
   if (run.overtime > 0) {
     const oy = ch - pad - ((run.mod ? 16 : 0) + (run.heat ? 16 : 0) + 8) * u - 18 * u;
-    txt(ctx, `OVERTIME ×${Math.pow(1.16, run.overtime) < 1e4 ? Math.pow(1.16, run.overtime).toFixed(1) : Math.round(Math.pow(1.16, run.overtime)).toExponential(1)}`, rx, oy, 12 * u, `rgba(255,43,85,${0.8 + 0.2 * Math.sin(run.realTime * 5)})`, 'right', 700, 'middle', MONO);
+    txt(ctx, `OVERTIME ×${run.otMul < 1e4 ? run.otMul.toFixed(1) : run.otMul.toExponential(1)}`, rx, oy, 12 * u, `rgba(255,43,85,${0.8 + 0.2 * Math.sin(run.realTime * 5)})`, 'right', 700, 'middle', MONO);
   }
   if (run.mutCount) {
     // active enemy mutations, newest ranks shown with their level
