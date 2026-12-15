@@ -20,6 +20,36 @@ import { Save } from './save.js';
 import { NATIVE_RANDOM } from './net.js';
 
 let EID = 1;
+// ---- world-state save helpers: plain-data copies of live objects ----
+// Functions are dropped, links to other entities become {__ref: id} and are relinked on load.
+const SKIP_KEYS = new Set(['def', 'hitT', 'parts', 'ai', 'run']);
+function isEntity(v) { return v && typeof v === 'object' && typeof v.id === 'number' && 'hp' in v && 'def' in v; }
+function plainOf(v, root, depth = 0) {
+  if (v === null || v === undefined) return v;
+  const t = typeof v;
+  if (t === 'number') return Number.isFinite(v) ? v : (v > 0 ? 1e12 : v < 0 ? -1e12 : 0);
+  if (t === 'string' || t === 'boolean') return v;
+  if (t !== 'object' || depth > 5) return undefined;
+  if (v !== root && isEntity(v)) return { __ref: v.id };
+  if (Array.isArray(v)) return v.map((x) => plainOf(x, root, depth + 1)).filter((x) => x !== undefined);
+  const proto = Object.getPrototypeOf(v);
+  if (proto !== Object.prototype && proto !== null) return undefined;
+  const o = {};
+  for (const k in v) {
+    if (depth === 0 && SKIP_KEYS.has(k)) continue;
+    const x = plainOf(v[k], root, depth + 1);
+    if (x !== undefined) o[k] = x;
+  }
+  return o;
+}
+function relink(v, byId, depth = 0) {
+  if (!v || typeof v !== 'object' || depth > 5) return v;
+  if (typeof v.__ref === 'number') return byId.get(v.__ref) || null;
+  if (Array.isArray(v)) { for (let i = 0; i < v.length; i++) v[i] = relink(v[i], byId, depth + 1); return v; }
+  for (const k in v) v[k] = relink(v[k], byId, depth + 1);
+  return v;
+}
+const saveList = (arr, cap) => arr.filter((x) => !x.dead).slice(-cap).map((x) => plainOf(x, x));
 // Ultimate pacing: no charging for ULT_LOCK seconds after use, then a full bar takes at least
 // ULT_MIN_FILL seconds (ULT_BURST lets an elite kill still give a satisfying chunk).
 export const SIG_BONUS = 1.5;
@@ -271,6 +301,7 @@ export class Run {
       endless: { ...this.endless },
       bosses: this.bosses.filter((b) => b.hp > 0).map((b) => ({ id: b.bossId, final: b.final, f: b.hp / b.maxHp })),
       pendingBoss: this.pendingBoss ? { ...this.pendingBoss } : null,
+      world: this.worldSnapshot(),
       sig: this.sigWeapon,
       player: {
         hp: P.hp, level: P.level, xp: P.xp, xpNext: P.xpNext, ult: P.ult, revives: P.revives,
@@ -278,6 +309,62 @@ export class Run {
         passives: P.passives.map((p) => ({ id: p.id, level: p.level })), mods: { ...P.mods }, relics: [...P.relics], apex: { ...P.apex },
       },
     };
+  }
+  // everything on the field: enemies, bosses (full AI state), pickups, bullets, lasers, hazards, spawner timers
+  worldSnapshot() {
+    try {
+      const enemies = this.enemies.filter((e) => !e.dead && e.hp > 0 && !e.avatar).map((e) => {
+        const o = plainOf(e, e);
+        if (!e.boss && e.def !== ENEMIES[e.type]) o.def = plainOf(e.def, null);
+        if (e.boss) o.parts = (e.parts || []).map((p) => ({ x: p.x, y: p.y }));
+        return o;
+      });
+      const hz = this.hazards;
+      return {
+        enemies, pickups: saveList(this.pickups, 600), enemyBullets: saveList(this.enemyBullets, 700), lasers: saveList(this.lasers, 40),
+        crates: saveList(this.crates, 20), crateT: this.crateT,
+        hazards: { t: hz.t, next: hz.next, chaosN: hz.chaosN, frost: plainOf(hz.frost, null), holes: plainOf(hz.holes, null), walls: plainOf(hz.walls, null) },
+        director: { acc: this.director.acc, eventT: this.director.eventT, eliteT: this.director.eliteT },
+        px: this.player.x, py: this.player.y,
+      };
+    } catch (err) { console.warn('world snapshot failed', err); return null; }
+  }
+  applyWorld(w) {
+    const byId = new Map();
+    let maxId = 0;
+    const music = [];
+    for (const d of w.enemies || []) {
+      maxId = Math.max(maxId, d.id || 0);
+      if (d.boss) {
+        if (!BOSSES[d.bossId] || !BOSS_AI[d.bossId]) continue;
+        const nb = this.spawnBoss(d.bossId, d.final, { quiet: true });
+        const parts = d.parts; delete d.parts;
+        Object.assign(nb, d);
+        if (nb.parts && parts) nb.parts.forEach((p, i) => { if (parts[i]) { p.x = parts[i].x; p.y = parts[i].y; } });
+        nb.def.score = nb.score;
+        byId.set(nb.id, nb);
+        if (nb.final) music.push(nb.bossId);
+      } else {
+        const def = d.def || ENEMIES[d.type];
+        if (!def) continue;
+        const e = { ...d, def, hitT: {} };
+        this.enemies.push(e);
+        byId.set(e.id, e);
+      }
+    }
+    if (EID <= maxId) EID = maxId + 1;
+    for (const e of this.enemies) for (const k in e) if (!SKIP_KEYS.has(k)) e[k] = relink(e[k], byId);
+    this.pickups = (w.pickups || []).map((g) => relink(g, byId));
+    this.enemyBullets = (w.enemyBullets || []).map((b) => relink(b, byId));
+    this.lasers = (w.lasers || []).map((l) => relink(l, byId)).filter((l) => !('owner' in l) || l.owner);
+    this.crates = w.crates || [];
+    if (w.crateT !== undefined) this.crateT = w.crateT;
+    const hz = w.hazards;
+    if (hz) for (const k of ['t', 'next', 'chaosN', 'frost', 'holes', 'walls']) if (hz[k] !== undefined) this.hazards[k] = hz[k];
+    if (w.director) Object.assign(this.director, w.director);
+    if (w.px !== undefined) { this.player.x = w.px; this.player.y = w.py; }
+    this.boss = this.bosses[this.bosses.length - 1] || null;
+    if (music.length) Audio.music(music.some((id) => id === 'omega' || id === 'architect') ? 'omega' : 'boss');
   }
   applySnapshot(s) {
     const P = this.player;
@@ -313,7 +400,9 @@ export class Run {
     P.hp = Math.min(P.st.maxHp, Math.max(1, sp.hp));
     P.dashCharges = P.st.dashMax;
     P.invuln = 3;
-    for (const b of s.bosses || []) {
+    let world = false;
+    if (s.world) { try { this.applyWorld(s.world); world = true; } catch (err) { console.warn('world restore failed', err); this.enemies = []; this.bosses = []; this.boss = null; } }
+    if (!world) for (const b of s.bosses || []) {
       this.spawnBoss(b.id, b.final);
       const nb = this.bosses[this.bosses.length - 1];
       if (nb) nb.hp = Math.max(1, nb.maxHp * b.f);
@@ -642,7 +731,7 @@ export class Run {
     this.discover('enemies', type);
     return e;
   }
-  spawnBoss(id, final) {
+  spawnBoss(id, final, opt = {}) {
     const def = BOSSES[id];
     const ai = BOSS_AI[id];
     const P = this.player;
@@ -677,6 +766,7 @@ export class Run {
     this.bosses.push(b);
     this.boss = b;
     this.discover('bosses', id);
+    if (opt.quiet) return b;
     this.banners.push({ text: (vt ? VARIANT_NAMES[vt] + ' ' : '') + def.name, sub: vt ? (vt >= 2 ? 'APEX VARIANT · STOLEN ATTACKS · BULLET AURA · OVERDRIVE AT 30%' : 'ASCENDANT VARIANT · A STOLEN ATTACK · BULLET AURA · OVERDRIVE AT 30%') : final ? def.title : def.desc, color: def.color, color2: def.color2, t: 0, life: 3.2, intro: true, bossId: id, tag: final ? (id === 'omega' ? 'TRUE FINAL BOSS' : 'FINAL BOSS') : this.mode === 'bossrush' ? 'BOSS ' + ((this.rushIdx || 0) + 1) : 'MINI-BOSS' });
     this.grid.impulse(x, y, 1600, 600);
     this.shake(0.5);
