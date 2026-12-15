@@ -227,26 +227,28 @@ export function drawStars(ctx, cw, ch, camX, camY, dpr, tint = '#9fc8ff', bg = '
 // ---------- Bloom ----------
 // Downsample the frame into a small chain, square it (cheap threshold), and add it back.
 export class Bloom {
-  constructor() { this.a = canvas(1, 1); this.b = canvas(1, 1); this.c = canvas(1, 1); }
+  constructor() { this.a = canvas(1, 1); this.b = canvas(1, 1); this.c = canvas(1, 1); this.d = canvas(1, 1); }
   apply(ctx, src, cw, ch, strength = 0.55) {
     const w1 = Math.max(1, Math.round(cw / 4)), h1 = Math.max(1, Math.round(ch / 4));
     const w2 = Math.max(1, Math.round(w1 / 2)), h2 = Math.max(1, Math.round(h1 / 2));
     const w3 = Math.max(1, Math.round(w2 / 2)), h3 = Math.max(1, Math.round(h2 / 2));
     const fit = (c, w, h) => { if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } return c.getContext('2d'); };
-    const ga = fit(this.a, w1, h1), gb = fit(this.b, w2, h2), gc = fit(this.c, w3, h3);
+    const ga = fit(this.a, w1, h1), gb = fit(this.b, w2, h2), gc = fit(this.c, w3, h3), gd = fit(this.d, w1, h1);
     ga.globalCompositeOperation = 'copy'; ga.imageSmoothingEnabled = true;
     ga.drawImage(src, 0, 0, w1, h1);
     // square the colour values: dim pixels fall away, bright ones stay
     ga.globalCompositeOperation = 'multiply'; ga.drawImage(this.a, 0, 0);
     gb.globalCompositeOperation = 'copy'; gb.drawImage(this.a, 0, 0, w2, h2);
     gc.globalCompositeOperation = 'copy'; gc.drawImage(this.b, 0, 0, w3, h3);
+    // add the three blur levels together at quarter size, so the screen gets one full-size pass instead of three
+    gd.globalCompositeOperation = 'copy'; gd.globalAlpha = 0.55; gd.drawImage(this.a, 0, 0);
+    gd.globalCompositeOperation = 'lighter'; gd.globalAlpha = 0.7; gd.drawImage(this.b, 0, 0, w1, h1);
+    gd.globalAlpha = 0.9; gd.drawImage(this.c, 0, 0, w1, h1); gd.globalAlpha = 1;
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = 'lighter';
     ctx.imageSmoothingEnabled = true;
-    ctx.globalAlpha = strength * 0.55; ctx.drawImage(this.a, 0, 0, cw, ch);
-    ctx.globalAlpha = strength * 0.7; ctx.drawImage(this.b, 0, 0, cw, ch);
-    ctx.globalAlpha = strength * 0.9; ctx.drawImage(this.c, 0, 0, cw, ch);
+    ctx.globalAlpha = Math.min(1, strength); ctx.drawImage(this.d, 0, 0, cw, ch);
     ctx.restore();
   }
 }

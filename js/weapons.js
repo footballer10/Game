@@ -1,6 +1,6 @@
 // Weapon definitions and behaviors, plus ship ultimates.
 import { TAU, rand, clamp, dist2, segDist2, angleDiff } from './util.js';
-import { glowSprite, dotSprite } from './fx.js';
+import { glowSprite, dotSprite, radialImg, drawRadial } from './fx.js';
 import { Audio } from './audio.js';
 import { MODULES, APEX } from './data.js';
 import { FUSIONS, FUSION_IDS, fusionOf, fusionPassives } from './fusions.js';
@@ -448,13 +448,8 @@ export function spawnWell(run, sx, sy, tx, ty, rad, dur, dps, evo) {
     const life = o.t - o.flight;
     const k = Math.min(1, life * 5) * (life > dur - 0.2 ? (dur - life) / 0.2 : 1);
     view.apply();
-    const grd = ctx.createRadialGradient(o.x, o.y, 0, o.x, o.y, rad);
-    grd.addColorStop(0, 'rgba(0,0,0,0.9)');
-    grd.addColorStop(0.25, evo ? 'rgba(255,90,255,0.45)' : 'rgba(180,75,255,0.4)');
-    grd.addColorStop(1, 'rgba(120,40,200,0)');
     ctx.globalAlpha = k * run.fieldAlpha('well', rad);
-    ctx.fillStyle = grd;
-    ctx.beginPath(); ctx.arc(o.x, o.y, rad, 0, TAU); ctx.fill();
+    drawRadial(ctx, radialImg([[0, 'rgba(0,0,0,0.9)'], [0.25, evo ? 'rgba(255,90,255,0.45)' : 'rgba(180,75,255,0.4)'], [1, 'rgba(120,40,200,0)']]), o.x, o.y, rad);
     ctx.strokeStyle = evo ? '#ff7bff' : '#b44bff'; ctx.lineWidth = 2;
     for (let i = 0; i < 3; i++) {
       const rr = rad * (1 - ((run.time * 0.9 + i / 3) % 1));
@@ -620,9 +615,7 @@ export const ULTS = {
     o.draw = (view) => {
       const ctx = view.ctx; view.apply();
       const k = Math.min(1, o.t * 3) * (o.t > 4.7 ? (5 - o.t) / 0.3 : 1);
-      const grd = ctx.createRadialGradient(x, y, 0, x, y, 200 * k);
-      grd.addColorStop(0, '#000'); grd.addColorStop(0.35, '#000'); grd.addColorStop(0.5, 'rgba(200,80,255,0.8)'); grd.addColorStop(1, 'rgba(120,40,200,0)');
-      ctx.fillStyle = grd; ctx.beginPath(); ctx.arc(x, y, 200 * k, 0, TAU); ctx.fill();
+      drawRadial(ctx, radialImg([[0, '#000'], [0.35, '#000'], [0.5, 'rgba(200,80,255,0.8)'], [1, 'rgba(120,40,200,0)']]), x, y, 200 * k);
     };
     run.addObj(o);
     run.flash('#b44bff', 0.3);

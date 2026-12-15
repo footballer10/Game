@@ -1,6 +1,6 @@
 // Boss behaviors and attack patterns.
 import { TAU, rand, clamp, dist2, angleTo, angleDiff, pick } from './util.js';
-import { glowSprite, dotSprite } from './fx.js';
+import { glowSprite, dotSprite, radialImg, drawRadial } from './fx.js';
 import { BOSSES } from './data.js';
 import { Audio } from './audio.js';
 
@@ -447,9 +447,7 @@ export const BOSS_AI = {
     draw(run, b, view) {
       const ctx = view.ctx;
       view.apply();
-      const grd = ctx.createRadialGradient(b.x, b.y, b.r * 0.5, b.x, b.y, b.r * 2.4);
-      grd.addColorStop(0, 'rgba(0,0,0,1)'); grd.addColorStop(0.35, b.flash > 0 ? 'rgba(255,255,255,0.9)' : 'rgba(200,80,255,0.75)'); grd.addColorStop(1, 'rgba(120,30,200,0)');
-      ctx.fillStyle = grd; ctx.beginPath(); ctx.arc(b.x, b.y, b.r * 2.4, 0, TAU); ctx.fill();
+      drawRadial(ctx, radialImg([[0, 'rgba(0,0,0,1)'], [0.35, b.flash > 0 ? 'rgba(255,255,255,0.9)' : 'rgba(200,80,255,0.75)'], [1, 'rgba(120,30,200,0)']], 0.5 / 2.4), b.x, b.y, b.r * 2.4);
       ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(b.x, b.y, b.r * 0.8, 0, TAU); ctx.fill();
       view.sprite(glowSprite('ring', b.color2, b.r * 1.3, { lw: 3, fill: 0 }), b.x, b.y, b.angle * 2);
       view.sprite(glowSprite('ring', b.color, b.r * 1.6, { lw: 2, fill: 0 }), b.x, b.y, -b.angle * 1.3);

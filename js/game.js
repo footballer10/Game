@@ -2248,7 +2248,7 @@ export class Run {
       if (g.life !== undefined) { g.life -= dt; if (g.life <= 0) g.dead = true; }
     }
     // merge excess XP gems into fewer big ones
-    if (xpCount > 320) {
+    if (xpCount > 200) {
       let acc = 0, ax = 0, ay = 0, n = 0;
       for (const g of this.pickups) {
         if (g.type !== 'xp' || g.mag || g.dead) continue;

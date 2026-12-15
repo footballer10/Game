@@ -5,7 +5,7 @@ import { TAU, rand, dist2 } from './util.js';
 import { FUSIONS, chain, pull, firstOnLine, touch, ring, lob, firePool, aimAt, orbitPts, droneRing } from './fusions.js';
 import { cd, dmgOf, areaOf, spawnMine } from './weapons.js';
 import { Audio } from './audio.js';
-import { glowSprite } from './fx.js';
+import { glowSprite, radialImg, drawRadial } from './fx.js';
 
 const RAINBOW = ['#ff4b6e', '#ffae3d', '#ffe23d', '#3dff9e', '#22e4ff', '#7f9bff', '#d36bff'];
 const spread = (n, i, gap) => (i - (n - 1) / 2) * gap;
@@ -463,9 +463,7 @@ const RECIPES = {
     draw(run, w, view) {
       const P = run.player, ctx = view.ctx, r = areaOf(run, 170);
       view.apply();
-      const g = ctx.createRadialGradient(P.x, P.y, r * 0.3, P.x, P.y, r);
-      g.addColorStop(0, 'rgba(255,120,40,0)'); g.addColorStop(0.8, 'rgba(255,90,30,0.14)'); g.addColorStop(1, 'rgba(255,60,20,0)');
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(P.x, P.y, r, 0, TAU); ctx.fill();
+      drawRadial(ctx, radialImg([[0, 'rgba(255,120,40,0)'], [0.8, 'rgba(255,90,30,0.14)'], [1, 'rgba(255,60,20,0)']], 0.3), P.x, P.y, r);
       if (!w.pts) return; const img = glowSprite('blade', '#ff9a3d', areaOf(run, 15)); for (const p of w.pts) view.sprite(img, p.x, p.y, p.a + Math.PI / 2);
     },
   }],

@@ -82,6 +82,7 @@ export function setRenderScale(z) {
 }
 export const renderScale = () => RS;
 export function clearSprites() { cache.clear(); }
+export const spriteCacheSize = () => cache.size; // debug
 // Bake sprites at a specific scale (used for UI images). Cache keys include RS, so this is safe.
 export function withScale(sc, fn) { const o = RS; RS = sc; try { return fn(); } finally { RS = o; } }
 export function makeSprite(worldSize, scale = RS) {
@@ -101,6 +102,24 @@ export function cached(key, fn) {
   if (!c) { c = fn(); cache.set(k, c); }
   return c;
 }
+// Radial glow fields (fire pools, wells, auras) baked once into a small image and stretched,
+// instead of building a fresh gradient and filling a big circle every frame.
+const gradCache = new Map();
+export function radialImg(stops, inner = 0) {
+  const key = inner + '|' + stops.map((s) => s[0] + ':' + s[1]).join(',');
+  let c = gradCache.get(key);
+  if (!c) {
+    const S = 256; c = document.createElement('canvas'); c.width = c.height = S;
+    const g = c.getContext('2d'), grd = g.createRadialGradient(S / 2, S / 2, inner * S / 2, S / 2, S / 2, S / 2);
+    for (const [p, col] of stops) grd.addColorStop(p, col);
+    g.fillStyle = grd; g.beginPath(); g.arc(S / 2, S / 2, S / 2, 0, TAU); g.fill();
+    if (gradCache.size > 80) gradCache.delete(gradCache.keys().next().value);
+    gradCache.set(key, c);
+  }
+  return c;
+}
+// draw a baked field centred on (x, y) with radius r (in the current transform)
+export function drawRadial(ctx, img, x, y, r) { if (r > 0.5) ctx.drawImage(img, x - r, y - r, r * 2, r * 2); }
 export const shade = (hex, t) => mixHex(hex, t > 0 ? '#ffffff' : '#000000', Math.abs(t));
 
 // Shaded "hull" rendering used by every vector shape: soft halo, lit body,
@@ -215,7 +234,7 @@ export class View {
 }
 
 // ---------------- Particles ----------------
-const MAXP = 2600;
+const MAXP = 1500;
 export class Particles {
   constructor() {
     this.list = [];
@@ -314,21 +333,43 @@ export class Texts {
   draw(view) {
     const ctx = view.ctx;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    for (const t of this.list) {
+    // each label is rendered once into a small image and reused while it floats (drawing outlined
+    // text every frame for dozens of damage numbers is one of the most expensive things a canvas does)
+    const cap = this.cap || 999;
+    let shown = 0;
+    for (let i = this.list.length - 1; i >= 0 && shown < cap; i--) {
+      const t = this.list[i];
       if (!view.visible(t.x, t.y, 40)) continue;
+      shown++;
       const [sx, sy] = view.toScreen(t.x, t.y);
       const k = t.life / t.max;
       const pop = k > 0.8 ? 1 + (k - 0.8) * 2.5 : 1;
+      const img = textImg(t.text, t.color, t.size);
+      const sc = pop * view.z / TEXT_RES;
       ctx.globalAlpha = Math.min(1, k * 2.5);
-      ctx.font = `700 ${Math.round(t.size * pop * view.z)}px "Chakra Petch", sans-serif`;
-      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.75)';
-      ctx.strokeText(t.text, sx, sy);
-      ctx.fillStyle = t.color;
-      ctx.fillText(t.text, sx, sy);
+      ctx.drawImage(img, sx - img.width * sc / 2, sy - img.height * sc / 2, img.width * sc, img.height * sc);
     }
     ctx.globalAlpha = 1;
   }
+}
+const TEXT_RES = 2, textCache = new Map();
+function textImg(text, color, size) {
+  const key = text + '|' + color + '|' + size;
+  let c = textCache.get(key);
+  if (c) { textCache.delete(key); textCache.set(key, c); return c; } // keep recently used ones
+  const px = Math.round(size * TEXT_RES), font = `700 ${px}px "Chakra Petch", sans-serif`;
+  const m = (textImg.g || (textImg.g = document.createElement('canvas').getContext('2d')));
+  m.font = font;
+  const w = Math.ceil(m.measureText(text).width) + 8 * TEXT_RES, h = Math.ceil(px * 1.3) + 4 * TEXT_RES;
+  c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.lineWidth = 3 * TEXT_RES; g.lineJoin = 'round'; g.strokeStyle = 'rgba(0,0,0,0.75)';
+  g.strokeText(text, w / 2, h / 2);
+  g.fillStyle = color; g.fillText(text, w / 2, h / 2);
+  textCache.set(key, c);
+  if (textCache.size > 400) textCache.delete(textCache.keys().next().value);
+  return c;
 }
 
 // ---------------- Warping spring grid (Geometry-Wars style) ----------------

@@ -40,34 +40,36 @@ const Quality = {
     if (this.autoIdx < 0) this.autoIdx = SCALES.findIndex((s) => s <= Math.min(this.maxScale(), 1.5));
     return Math.min(SCALES[this.autoIdx], this.maxScale());
   },
-  // Called every frame while a run is being played. Mid-run, auto only sheds
-  // cheap screen effects: changing the canvas resolution in the middle of a
-  // fight forces every sprite to be rebuilt at once, which stalls the frame
-  // and can make the GPU drop the canvas (ships vanish, graphics corrupt).
-  // A lower resolution, if needed, is applied when the next run starts.
+  // Load governor, active at every quality setting. When frames run long it sheds the costly
+  // extras step by step (bloom, then particles, damage numbers and the vignette) and brings them back
+  // once the game is smooth again. The canvas resolution never changes mid-run: Auto applies a lower
+  // one at the start of the next run if the governor had to work hard.
+  level: 0, badT: 0, goodT: 0, winT: 0, winN: 0,
   sample(dt) {
-    if (Save.data.settings.quality !== 'auto' || dt > 0.1) return;
+    if (dt > 0.25) return;
     this.winT += dt; this.winN++;
-    if (this.winT < 1) return;
+    if (this.winT < 0.5) return;
     const fps = this.winN / this.winT;
     this.winT = 0; this.winN = 0;
-    if (fps < 45) { this.badT++; this.goodT = 0; } else if (fps > 57) { this.goodT++; this.badT = 0; } else { this.badT = 0; this.goodT = 0; }
-    if (this.badT >= 3 && GFX.vignette) { this.fxDropped = true; GFX.vignette = false; this.badT = 0; }
-    else if (this.badT >= 3 && GFX.bloom) { this.bloomDropped = true; GFX.bloom = false; this.badT = 0; }
-    else if (this.badT >= 5) { this.wantIdx = Math.min(SCALES.length - 1, Math.max(this.wantIdx ?? -1, this.autoIdx) + 1); this.badT = 0; }
-    else if (this.goodT >= 30) { this.goodT = 0; if (this.bloomDropped) { this.bloomDropped = false; GFX.bloom = true; } else if (this.fxDropped) { this.fxDropped = false; GFX.vignette = true; } }
+    if (fps < 50) { this.badT += 0.5; this.goodT = 0; } else if (fps > 57) { this.goodT += 0.5; this.badT = 0; } else { this.badT = 0; this.goodT = 0; }
+    if (this.badT >= 1 && this.level < 3) { this.level++; this.badT = 0; this.applyLevel(); if (this.level >= 2 && Save.data.settings.quality === 'auto') this.wantIdx = Math.min(SCALES.length - 1, Math.max(this.wantIdx ?? -1, this.autoIdx) + 1); }
+    else if (this.goodT >= 6 && this.level > 0) { this.level--; this.goodT = 0; this.applyLevel(); }
   },
+  applyLevel() {
+    GFX.bloom = this.baseBloom && this.level < 1;
+    GFX.vignette = this.baseVig && this.level < 2;
+  },
+  textCap() { return [999, 60, 30, 16][this.level]; },
   // between runs: apply any resolution change auto asked for during the last run
   between() {
-    this.fxDropped = false; this.bloomDropped = false; this.badT = 0; this.goodT = 0;
+    this.level = 0; this.badT = 0; this.goodT = 0;
     if (Save.data.settings.quality === 'auto' && this.wantIdx != null && this.wantIdx !== this.autoIdx) { this.autoIdx = this.wantIdx; this.wantIdx = null; }
     resize();
   },
   particleMult() {
     const q = Save.data.settings.quality;
-    if (q === 'low') return 0.5;
-    if (q === 'auto' && SCALES[this.autoIdx] <= 0.7) return 0.6;
-    return 1;
+    const base = q === 'low' ? 0.5 : q === 'auto' && SCALES[this.autoIdx] <= 0.7 ? 0.6 : 1;
+    return base * [1, 1, 0.5, 0.25][this.level];
   },
 };
 function resize() {
@@ -76,8 +78,9 @@ function resize() {
   canvas.width = cw; canvas.height = ch;
   dpr = cw / window.innerWidth;
   const q = Save.data.settings.quality;
-  GFX.bloom = q !== 'low' && !(q === 'auto' && (Quality.bloomDropped || SCALES[Quality.autoIdx] <= 0.7));
-  GFX.vignette = q === 'high' || (q !== 'low' && !(q === 'auto' && Quality.fxDropped));
+  Quality.baseBloom = q !== 'low' && !(q === 'auto' && SCALES[Quality.autoIdx] <= 0.7);
+  Quality.baseVig = q !== 'low';
+  Quality.applyLevel();
   clearSprites(); // a resized canvas can come back blank on some GPUs: rebuild sprites cleanly
 }
 window.addEventListener('resize', resize);
@@ -476,6 +479,7 @@ function frame(now) {
     // heavy late-game crowds thin out the particle effects so the frame rate holds up
     const load = Math.min(1, Math.max(0.3, 1 - (run.enemies.length - 180) / 450));
     run.fx.particles.quality = Save.data.settings.particles * Quality.particleMult() * load;
+    run.fx.texts.cap = Quality.textCap();
     if (run.net) {
       const menu = App.coopMenu || run.state !== 'play' || run.players[run.local].down;
       run.net.frame(dt, () => run.sampleLocalInput(menu));

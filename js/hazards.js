@@ -1,3 +1,4 @@
+import { radialImg, drawRadial } from './fx.js';
 // Arena hazards: fissures, frost zones, black holes, laser walls.
 import { TAU, rand, clamp, dist2 } from './util.js';
 import { Audio } from './audio.js';
@@ -129,9 +130,7 @@ export class Hazards {
     view.apply();
     for (const f of this.frost) {
       if (!view.visible(f.x, f.y, f.r)) continue;
-      const grd = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.r);
-      grd.addColorStop(0, 'rgba(160,240,255,0.16)'); grd.addColorStop(0.85, 'rgba(120,220,255,0.10)'); grd.addColorStop(1, 'rgba(120,220,255,0)');
-      ctx.fillStyle = grd; ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, TAU); ctx.fill();
+      drawRadial(ctx, radialImg([[0, 'rgba(160,240,255,0.16)'], [0.85, 'rgba(120,220,255,0.10)'], [1, 'rgba(120,220,255,0)']]), f.x, f.y, f.r);
       ctx.strokeStyle = 'rgba(190,245,255,0.35)'; ctx.lineWidth = 2; ctx.setLineDash([14, 10]);
       ctx.beginPath(); ctx.arc(f.x, f.y, f.r * 0.97, run.time * 0.1 + f.seed, run.time * 0.1 + f.seed + TAU); ctx.stroke(); ctx.setLineDash([]);
       // crystalline cracks
@@ -144,10 +143,9 @@ export class Hazards {
       const k = h.k || 0;
       if (k <= 0 || !view.visible(h.x, h.y, 400)) continue;
       const R = 380 * h.str;
-      const grd = ctx.createRadialGradient(h.x, h.y, 0, h.x, h.y, R);
-      grd.addColorStop(0, `rgba(0,0,0,${0.95 * k})`); grd.addColorStop(0.1, `rgba(0,0,0,${0.9 * k})`);
-      grd.addColorStop(0.14, `rgba(255,120,255,${0.7 * k})`); grd.addColorStop(0.3, `rgba(150,60,255,${0.2 * k})`); grd.addColorStop(1, 'rgba(80,20,160,0)');
-      ctx.fillStyle = grd; ctx.beginPath(); ctx.arc(h.x, h.y, R, 0, TAU); ctx.fill();
+      ctx.globalAlpha = k;
+      drawRadial(ctx, radialImg([[0, 'rgba(0,0,0,0.95)'], [0.1, 'rgba(0,0,0,0.9)'], [0.14, 'rgba(255,120,255,0.7)'], [0.3, 'rgba(150,60,255,0.2)'], [1, 'rgba(80,20,160,0)']]), h.x, h.y, R);
+      ctx.globalAlpha = 1;
       ctx.strokeStyle = `rgba(255,140,255,${0.5 * k})`; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(h.x, h.y, 40 * h.str, run.time * 3, run.time * 3 + 4.5); ctx.stroke();
     }

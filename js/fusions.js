@@ -1,7 +1,7 @@
 // Weapon fusions: specific pairs of max-level weapons combine into a brand-new weapon (evolved if either parent was).
 // Each recipe is its own attack built from what the two parents would do together.
 import { TAU, rand, clamp, dist2, segDist2 } from './util.js';
-import { glowSprite, dotSprite } from './fx.js';
+import { glowSprite, dotSprite, radialImg, drawRadial } from './fx.js';
 import { Audio } from './audio.js';
 import { cd, dmgOf, areaOf, spawnWell, spawnMine } from './weapons.js';
 
@@ -107,9 +107,8 @@ export function firePool(run, x, y, rad, dps, burn, dur) {
   o.draw = (view) => {
     const ctx = view.ctx, k = Math.min(1, o.t * 4) * Math.min(1, (dur - o.t) * 2);
     view.apply();
-    const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
-    g.addColorStop(0, 'rgba(255,140,40,0.45)'); g.addColorStop(0.7, 'rgba(255,70,20,0.25)'); g.addColorStop(1, 'rgba(255,60,20,0)');
-    ctx.globalAlpha = k * run.fieldAlpha('fire', rad); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, rad, 0, TAU); ctx.fill(); ctx.globalAlpha = 1;
+    ctx.globalAlpha = k * run.fieldAlpha('fire', rad);
+    drawRadial(ctx, radialImg([[0, 'rgba(255,140,40,0.45)'], [0.7, 'rgba(255,70,20,0.25)'], [1, 'rgba(255,60,20,0)']]), x, y, rad); ctx.globalAlpha = 1;
   };
   run.addObj(o);
 }
@@ -450,9 +449,7 @@ export const FUSIONS = {
       if (!w.pts) return;
       const P = run.player, ctx = view.ctx, R = areaOf(run, 165);
       view.apply();
-      const g = ctx.createRadialGradient(P.x, P.y, R * 0.6, P.x, P.y, R * 1.5);
-      g.addColorStop(0, 'rgba(180,75,255,0)'); g.addColorStop(0.4, 'rgba(180,75,255,0.16)'); g.addColorStop(1, 'rgba(180,75,255,0)');
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(P.x, P.y, R * 1.5, 0, TAU); ctx.fill();
+      drawRadial(ctx, radialImg([[0, 'rgba(180,75,255,0)'], [0.4, 'rgba(180,75,255,0.16)'], [1, 'rgba(180,75,255,0)']], 0.4), P.x, P.y, R * 1.5);
       const img = glowSprite('saw', '#d68bff', areaOf(run, 20));
       for (const p of w.pts) view.sprite(img, p.x, p.y, run.time * 14);
     },
@@ -639,9 +636,8 @@ export const FUSIONS = {
           if (life < 0) { view.sprite(dotSprite('#ffd23b', 9), o.x, o.y, 0, 1.3); return; }
           const k = Math.min(1, life * 4), pulse = 1 + Math.sin(run.time * 12) * 0.05;
           view.apply();
-          const g = ctx.createRadialGradient(o.x, o.y, 0, o.x, o.y, rad * pulse);
-          g.addColorStop(0, 'rgba(255,255,230,0.95)'); g.addColorStop(0.18, 'rgba(255,210,60,0.85)'); g.addColorStop(0.45, 'rgba(255,110,30,0.35)'); g.addColorStop(1, 'rgba(255,60,20,0)');
-          ctx.globalAlpha = k * run.fieldAlpha(o.kind, rad); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(o.x, o.y, rad * pulse, 0, TAU); ctx.fill(); ctx.globalAlpha = 1;
+          ctx.globalAlpha = k * run.fieldAlpha(o.kind, rad);
+          drawRadial(ctx, radialImg([[0, 'rgba(255,255,230,0.95)'], [0.18, 'rgba(255,210,60,0.85)'], [0.45, 'rgba(255,110,30,0.35)'], [1, 'rgba(255,60,20,0)']]), o.x, o.y, rad * pulse); ctx.globalAlpha = 1;
         };
         run.addObj(o);
       }
@@ -684,9 +680,7 @@ export const FUSIONS = {
     draw(run, w, view) {
       const P = run.player, ctx = view.ctx, R = areaOf(run, 130);
       view.apply();
-      const g = ctx.createRadialGradient(P.x, P.y, R * 0.3, P.x, P.y, R);
-      g.addColorStop(0, 'rgba(255,120,40,0)'); g.addColorStop(0.7, 'rgba(255,110,40,0.12)'); g.addColorStop(1, 'rgba(255,90,30,0)');
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(P.x, P.y, R, 0, TAU); ctx.fill();
+      drawRadial(ctx, radialImg([[0, 'rgba(255,120,40,0)'], [0.7, 'rgba(255,110,40,0.12)'], [1, 'rgba(255,90,30,0)']], 0.3), P.x, P.y, R);
     },
   },
   sunbeam: {
@@ -763,10 +757,8 @@ export const FUSIONS = {
           const ctx = view.ctx, life = o.t - 0.35;
           if (life < 0) { view.sprite(dotSprite('#c8b8ff', 8), o.x, o.y, 0, 1.2); return; }
           view.apply();
-          const g = ctx.createRadialGradient(o.x, o.y, 0, o.x, o.y, rad);
-          g.addColorStop(0, 'rgba(200,180,255,0.5)'); g.addColorStop(0.3, 'rgba(120,90,255,0.28)'); g.addColorStop(1, 'rgba(90,60,220,0)');
-          ctx.fillStyle = g; ctx.globalAlpha = Math.min(1, life * 4) * run.fieldAlpha('storm', rad);
-          ctx.beginPath(); ctx.arc(o.x, o.y, rad, 0, TAU); ctx.fill();
+          ctx.globalAlpha = Math.min(1, life * 4) * run.fieldAlpha('storm', rad);
+          drawRadial(ctx, radialImg([[0, 'rgba(200,180,255,0.5)'], [0.3, 'rgba(120,90,255,0.28)'], [1, 'rgba(90,60,220,0)']]), o.x, o.y, rad);
           ctx.strokeStyle = '#c8b8ff'; ctx.lineWidth = 2;
           for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.arc(o.x, o.y, rad * (0.3 + k * 0.25), run.time * (3 + k) , run.time * (3 + k) + 2.2); ctx.stroke(); }
           ctx.globalAlpha = 1;
@@ -822,9 +814,8 @@ export const FUSIONS = {
         if (o.trig < 0) { view.sprite(glowSprite('mine', Math.floor(run.time * 4 + x) % 2 ? '#ffffff' : '#b46bff', 8), x, y, o.t); return; }
         const ctx = view.ctx, k = o.trig / 0.55;
         view.apply();
-        const g = ctx.createRadialGradient(x, y, 0, x, y, rad * 1.6 * (1 - k * 0.6));
-        g.addColorStop(0, 'rgba(0,0,0,0.9)'); g.addColorStop(0.3, 'rgba(200,90,255,0.4)'); g.addColorStop(1, 'rgba(140,50,220,0)');
-        ctx.globalAlpha = run.fieldAlpha(o.kind, rad); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, rad * 1.6 * (1 - k * 0.6), 0, TAU); ctx.fill(); ctx.globalAlpha = 1;
+        ctx.globalAlpha = run.fieldAlpha(o.kind, rad);
+        drawRadial(ctx, radialImg([[0, 'rgba(0,0,0,0.9)'], [0.3, 'rgba(200,90,255,0.4)'], [1, 'rgba(140,50,220,0)']]), x, y, rad * 1.6 * (1 - k * 0.6)); ctx.globalAlpha = 1;
       };
       run.addObj(o);
     },
