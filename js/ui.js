@@ -887,6 +887,18 @@ export const UI = {
       statusEl.className = 'lb-status ' + (res.online ? 'on' : 'off');
       statusEl.textContent = res.online ? 'ONLINE' : Leaderboard.online ? 'OFFLINE (could not reach server)' : 'THIS DEVICE ONLY';
     }
+    // a personal best that never reached the online board (closed tab, lost connection, old version) is sent now
+    if (res.online && !key.startsWith('heat_') && !(UI._lbSynced || (UI._lbSynced = new Set())).has(key)) {
+      UI._lbSynced.add(key);
+      const best = Save.data.best[key] || 0;
+      const mine = res.entries.find((e) => e.pid && e.pid === Save.data.pid);
+      const lowest = res.entries.length >= limit ? res.entries[res.entries.length - 1].score : 0;
+      if (best > 0 && (!mine || mine.score < best) && best > lowest) {
+        const h = (Save.data.history || []).find((x) => x.score === best && (x.board ? x.board === key : boardKey(x.mode, x.arena, x.difficulty, todayKey()) === key)) || {};
+        const sent = await Leaderboard.submit(key, { name: pilotName(), pid: Save.data.pid, score: best, ship: h.ship || '', time: h.time || 0, kills: h.kills || 0, level: h.level || 0, won: !!h.won });
+        if (sent.ok && el.isConnected) return UI.loadBoard(key, el, statusEl, limit, highlightId);
+      }
+    }
     if (!res.entries.length) { el.innerHTML = '<div class="empty">No scores yet. Be the first!</div>'; return; }
     if (key.startsWith('heat_')) { el.innerHTML = heatTable(key, res.entries.slice(0, limit)); return; }
     const isRush = key.startsWith('bossrush');
@@ -895,7 +907,7 @@ export const UI = {
       ${res.entries.slice(0, limit).map((e, i) => {
         const sh = SHIPS.find((s) => s.id === e.ship);
         const me = (highlightId && e.id === highlightId) || e.mine || (e.pid && e.pid === Save.data.pid) || (!e.pid && myName && String(e.name).toLowerCase() === myName);
-        return `<tr class="${me ? 'me' : ''}"><td class="rank">${i + 1}</td><td class="nm">${escapeHtml(e.name)}${e.won ? ` <span class="gold" title="Victory">${ico('star')}</span>` : ''}</td><td style="color:${sh ? sh.color : '#fff'}">${sh ? sh.name : '?'}</td><td>${isRush ? fmtTimeMs(e.time || 0) : 'LV ' + (e.level || '?')}</td><td class="sc" title="${fmtNum(e.score)}">${fmtScore(e.score)}</td></tr>`;
+        return `<tr class="${me ? 'me' : ''}"><td class="rank">${i + 1}</td><td class="nm">${escapeHtml(e.name)}${e.won ? ` <span class="gold" title="Victory">${ico('star')}</span>` : ''}</td><td style="color:${sh ? sh.color : '#fff'}">${sh ? sh.name : '?'}</td><td>${isRush ? fmtTimeMs(e.time || 0) : e.level ? 'LV ' + e.level : '—'}</td><td class="sc" title="${fmtNum(e.score)}">${fmtScore(e.score)}</td></tr>`;
       }).join('')}</table>`;
   },
 
@@ -1033,7 +1045,9 @@ export const UI = {
 
   // ---------------- Leaderboards ----------------
   leaderboards(initial) {
-    const st = UI._lb || (UI._lb = { mode: 'main', arena: Save.data.lastArena || 'grid', diff: 'normal', day: 0 });
+    // open on the board of the last run played
+    const last = (Save.data.history || []).find((h) => ['main', 'daily', 'endless', 'bossrush', 'gauntlet'].includes(h.mode)) || {};
+    const st = UI._lb || (UI._lb = { mode: last.mode || 'main', arena: last.arena || Save.data.lastArena || 'grid', diff: DIFFICULTIES[last.difficulty] ? last.difficulty : 'normal', day: 0 });
     if (initial) Object.assign(st, initial);
     const render = () => {
       const day = new Date(Date.now() - st.day * 86400000);

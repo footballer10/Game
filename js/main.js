@@ -414,7 +414,7 @@ const App = {
     r.newBest = !r.coop && r.score > r.prevBest; // co-op scores stay off the solo boards
     if (r.newBest) s.best[key] = r.score;
     s.shards += r.shards; s.totalShards += r.shards;
-    s.history.unshift({ at: Date.now(), mode: r.mode, arena: r.arena, ship: r.ship, difficulty: r.difficulty, won: r.won, time: r.time, score: r.score, kills: r.kills });
+    s.history.unshift({ at: Date.now(), mode: r.mode, arena: r.arena, ship: r.ship, difficulty: r.difficulty, won: r.won, time: r.time, score: r.score, kills: r.kills, level: r.level, board: key });
     s.history.length = Math.min(s.history.length, 30);
     s.seenTutorial = true;
     // discovered codex names

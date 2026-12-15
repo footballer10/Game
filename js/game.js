@@ -120,6 +120,8 @@ export class Run {
     this.dmgBySrc = {}; this.dmgBoss = {}; this.dmgTime = []; this.dmgSnapT = 0; this.src = 'other';
     this.surge = null; // { kind, t, max, name, color }
     this.discovered = new Set();
+    // Overtime rules belong to the run, so a saved run keeps the rules it started under
+    this.otAt = OVERTIME_AT; this.otHp = OT_HP;
     this.timeline = this.buildTimeline();
     this.hazards = new Hazards(this);
     this.director = new Director(this);
@@ -258,7 +260,7 @@ export class Run {
       gStage: this.gStage, gTime: this.gTime,
       opts: { ...JSON.parse(JSON.stringify({ ...o, resume: undefined })), mode: o.mode, arena: this.arena.id, gStage: this.gStage, gTime: this.gTime, ship: o.ship, difficulty: o.difficulty, heatCfg: { ...this.heatCfg }, seed: this.seed },
       ship: this.player.ship.id, timeline: this.timeline.map((e) => ({ ...e })), finalKilled: !!this.finalKilled,
-      rushIdx: this.rushIdx, rushGap: this.rushGap, stageT: this.stageT,
+      rushIdx: this.rushIdx, rushGap: this.rushGap, stageT: this.stageT, otAt: this.otAt, otHp: this.otHp,
       time: this.time, realTime: this.realTime, score: this.score, kills: this.kills, maxCombo: this.maxCombo, maxComboMult: this.maxComboMult,
       coins: this.coins, eliteKills: this.eliteKills, bossKills: this.bossKills, evolutions: this.evolutions, epics: this.epics,
       dashCount: this.dashCount, ultCount: this.ultCount, fusions: this.fusions || 0, ascensions: this.ascensions || 0, rerolls: this.rerolls, threat: this.threat, maxThreat: this.maxThreat,
@@ -285,6 +287,8 @@ export class Run {
     this.dmgBySrc = s.dmgBySrc || {}; this.dmgBoss = s.dmgBoss || {}; this.dmgTime = s.dmgTime || [];
     this.dmgSnapT = this.time;
     if (s.endless) this.endless = { ...s.endless };
+    // runs saved before Overtime moved to 20:00 keep the old rules (30:00, +16% a minute)
+    if (s.otAt) { this.otAt = s.otAt; this.otHp = s.otHp; } else { this.otAt = 1800; this.otHp = 1.16; }
     // boss schedule: keep only what has not happened yet (older saves had no timeline)
     this.timeline = s.timeline ? s.timeline.map((e) => ({ ...e })) : this.timeline.filter((e) => e.t > this.time);
     if (s.finalKilled) this.finalKilled = true;
@@ -434,7 +438,7 @@ export class Run {
       if ((this.otShown ?? -1) < step) {
         this.otShown = step;
         const m = this.overtime;
-        this.banners.push({ text: step ? 'OVERTIME · ' + (OVERTIME_AT / 60 + step * 5) + ':00' : 'OVERTIME', sub: step ? `ENEMY HEALTH ×${shortNum(Math.round(Math.pow(OT_HP, m)))} · ENEMY DAMAGE ×${Math.pow(OT_DMG, m).toFixed(1)}` : `ENEMIES GROW +${Math.round((OT_HP - 1) * 100)}% TOUGHER AND HIT +${Math.round((OT_DMG - 1) * 100)}% HARDER EVERY MINUTE`, color: '#ff2b55', t: 0, life: 3.2, warn: true });
+        this.banners.push({ text: step ? 'OVERTIME · ' + (this.otAt / 60 + step * 5) + ':00' : 'OVERTIME', sub: step ? `ENEMY HEALTH ×${shortNum(Math.round(Math.pow(this.otHp, m)))} · ENEMY DAMAGE ×${Math.pow(OT_DMG, m).toFixed(1)}` : `ENEMIES GROW +${Math.round((this.otHp - 1) * 100)}% TOUGHER AND HIT +${Math.round((OT_DMG - 1) * 100)}% HARDER EVERY MINUTE`, color: '#ff2b55', t: 0, life: 3.2, warn: true });
         this.flash('#ff2b55', 0.25);
       }
     }
@@ -560,8 +564,8 @@ export class Run {
   // ---------------- Spawning ----------------
   // Endless Overtime: from 20:00 enemies grow tougher and hit harder every minute, compounding, so even a
   // finished build eventually meets something it cannot outlast
-  get overtime() { return this.mode === 'endless' && !this.duel ? Math.max(0, this.time - OVERTIME_AT) / 60 : 0; }
-  get otMul() { return Math.pow(OT_HP, this.overtime); }
+  get overtime() { return this.mode === 'endless' && !this.duel ? Math.max(0, this.time - this.otAt) / 60 : 0; }
+  get otMul() { return Math.pow(this.otHp, this.overtime); }
   get hpScaleNow() {
     const t = this.time;
     // later arenas and harder difficulties ramp enemy toughness faster over time
@@ -576,7 +580,7 @@ export class Run {
     m *= this.apexPressure;
     if (this.mod === 'swarm') m *= 0.7;
     if (this.mod === 'giants') m *= 1.6;
-    if (this.overtime) m *= Math.pow(OT_HP, this.overtime);
+    if (this.overtime) m *= Math.pow(this.otHp, this.overtime);
     return m;
   }
   spawnPoint() {
@@ -651,7 +655,7 @@ export class Run {
     // mini-bosses keep a gentler difficulty multiplier; the final boss gets the full one
     let hp = def.hp * (def.final ? BOSS_HP_FINAL_DIFF(this.diff) : 1 + (BOSS_HP_FINAL_DIFF(this.diff) - 1) * 0.5);
     if (!def.final && this.mode !== 'bossrush') hp *= (0.75 + this.time / 220);
-    if (this.mode === 'endless') hp *= (1 + this.endless.idx * 0.45) * Math.pow(OT_HP, this.overtime);
+    if (this.mode === 'endless') hp *= (1 + this.endless.idx * 0.45) * Math.pow(this.otHp, this.overtime);
     hp *= 1 + 0.25 * this.hx('tyrant');
     if (this.mode === 'bossrush') hp *= 0.3 + this.rushIdx * 0.2;
     if (this.mod === 'glass') hp *= 1.3;
