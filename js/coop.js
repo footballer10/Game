@@ -67,7 +67,7 @@ export const Coop = {
   send(m) { if (this.link) this.link.send(m); },
   receive(m) {
     if (!m || !m.t) return;
-    if (m.t === 'in' || m.t === 'hash') { if (this.onRunMsg) this.onRunMsg(m); return; }
+    if (m.t === 'in2' || m.t === 'in' || m.t === 'hash' || m.t === 'ping' || m.t === 'pong') { if (this.onRunMsg) this.onRunMsg(m); return; }
     if (m.t === 'bye') { this.lost('Your partner left.'); return; }
     if (m.t === 'full') { this.lost('That room is already full.'); return; }
     if (m.t === 'hello') {

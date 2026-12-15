@@ -2281,6 +2281,19 @@ export class Run {
 
   // ---------------- Rendering ----------------
   render(ctx, cw, ch, dpr) {
+    // online: draw the local ship where its pending inputs are taking it (the shared sim runs a few ticks behind)
+    const P0 = this.player, pr = this.net && this.net.predict && this.state === 'play' ? this.net.predict(P0) : null;
+    if (!pr) return this.renderScene(ctx, cw, ch, dpr);
+    const keep = [P0.x, P0.y, P0.aim, P0.mx, P0.my];
+    // ease the drawn ship back onto the simulated one if they drift (a knockback, a wall)
+    const k = this.predK = Math.min(1, (this.predK ?? 1) + 0.1);
+    P0.x += (pr.x - P0.x) * k; P0.y += (pr.y - P0.y) * k;
+    const I = this.net.lastIn;
+    if (I && I.aim === 3) { P0.mx = I.ax; P0.my = I.ay; P0.aim = Math.atan2(I.ay - P0.y, I.ax - P0.x); }
+    else if (I && I.aim === 1) P0.aim = Math.atan2(I.ay, I.ax);
+    try { this.renderScene(ctx, cw, ch, dpr); } finally { [P0.x, P0.y, P0.aim, P0.mx, P0.my] = keep; }
+  }
+  renderScene(ctx, cw, ch, dpr) {
     this.dpr = dpr;
     const P = this.player;
     // camera
