@@ -61,6 +61,13 @@ export function fmtTimeMs(sec) {
   return `${m}:${s.toString().padStart(2, '0')}.${cs.toString().padStart(2, '0')}`;
 }
 export const fmtNum = (n) => Math.floor(n).toLocaleString('en-US');
+// compact form for very large numbers: 1.23 trillion -> 1.23T (below 10 billion, the full number)
+export function fmtScore(n) {
+  if (!(n >= 1e10)) return fmtNum(n || 0);
+  const u = [[1e18, 'Qi'], [1e15, 'Qa'], [1e12, 'T'], [1e9, 'B']].find(([v]) => n >= v);
+  const x = n / u[0];
+  return (x >= 100 ? x.toFixed(0) : x >= 10 ? x.toFixed(1) : x.toFixed(2)) + u[1];
+}
 export function todayKey() {
   const d = new Date();
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;

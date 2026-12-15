@@ -22,7 +22,7 @@ import { AI_LEVELS, DUEL_WEAPONS, DUEL_PASSIVES, DUEL_PASSIVE_IDS, DUEL_HP, clea
 const SH = ico('shard', 'i-shard');
 const LOCK = ' ' + ico('lock');
 const CHK = ' ' + ico('check', 'i-inline');
-import { fmtTime, fmtTimeMs, fmtNum, escapeHtml, todayKey, pick } from './util.js';
+import { fmtTime, fmtTimeMs, fmtNum, fmtScore, escapeHtml, todayKey, pick } from './util.js';
 
 const root = () => document.getElementById('ui');
 let App = null;
@@ -895,7 +895,7 @@ export const UI = {
       ${res.entries.slice(0, limit).map((e, i) => {
         const sh = SHIPS.find((s) => s.id === e.ship);
         const me = (highlightId && e.id === highlightId) || e.mine || (e.pid && e.pid === Save.data.pid) || (!e.pid && myName && String(e.name).toLowerCase() === myName);
-        return `<tr class="${me ? 'me' : ''}"><td class="rank">${i + 1}</td><td class="nm">${escapeHtml(e.name)}${e.won ? ` <span class="gold" title="Victory">${ico('star')}</span>` : ''}</td><td style="color:${sh ? sh.color : '#fff'}">${sh ? sh.name : '?'}</td><td>${isRush ? fmtTimeMs(e.time || 0) : 'LV ' + (e.level || '?')}</td><td class="sc">${fmtNum(e.score)}</td></tr>`;
+        return `<tr class="${me ? 'me' : ''}"><td class="rank">${i + 1}</td><td class="nm">${escapeHtml(e.name)}${e.won ? ` <span class="gold" title="Victory">${ico('star')}</span>` : ''}</td><td style="color:${sh ? sh.color : '#fff'}">${sh ? sh.name : '?'}</td><td>${isRush ? fmtTimeMs(e.time || 0) : 'LV ' + (e.level || '?')}</td><td class="sc" title="${fmtNum(e.score)}">${fmtScore(e.score)}</td></tr>`;
       }).join('')}</table>`;
   },
 

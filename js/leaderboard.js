@@ -23,6 +23,11 @@ export function boardKey(mode, arena, diff, date) {
 
 // One row per player: their highest score (newest wins a tie). Entries from before
 // pilot ids existed are grouped by name instead.
+// The database rules used to reject scores over 10 billion. A bigger score is posted in full; if the
+// database still has the old rule, it goes up as 10 billion with the real value alongside in `big`,
+// and the board reads `big` back, so giant Endless scores rank correctly either way.
+const OLD_CAP = 10000000000, MAX_SCORE = 1e18;
+const realScore = (v) => (typeof v.big === 'number' && v.big > v.score ? v.big : v.score);
 function dedupe(sorted) {
   const seen = new Set();
   return sorted.filter((e) => { const k = e.pid ? 'p:' + e.pid : 'n:' + String(e.name).toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
@@ -33,7 +38,7 @@ export const Leaderboard = {
   async submit(board, entry) {
     const clean = {
       name: String(entry.name || 'PILOT').slice(0, 16),
-      score: Math.max(0, Math.min(10000000000, Math.round(entry.score))),
+      score: Math.max(0, Math.min(MAX_SCORE, Math.round(+entry.score || 0))),
       ship: String(entry.ship || ''),
       time: Math.round((entry.time || 0) * 100) / 100,
       kills: entry.kills | 0,
@@ -57,11 +62,13 @@ export const Leaderboard = {
     saveLocal(local);
     if (!base) return { ok: true, online: false };
     try {
-      const res = await timedFetch(`${base}/scores/${encodeURIComponent(board)}.json`, {
+      const post = (body) => timedFetch(`${base}/scores/${encodeURIComponent(board)}.json`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...clean, ts: { '.sv': 'timestamp' } }),
+        body: JSON.stringify({ ...body, ts: { '.sv': 'timestamp' } }),
       });
+      let res = await post(clean);
+      if (!res.ok && clean.score > OLD_CAP && (res.status === 401 || res.status === 403)) res = await post({ ...clean, score: OLD_CAP, big: clean.score });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const j = await res.json();
       return { ok: true, online: true, id: j.name };
@@ -77,7 +84,7 @@ export const Leaderboard = {
       const res = await timedFetch(url);
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const j = (await res.json()) || {};
-      const entries = Object.entries(j).map(([id, v]) => ({ id, ...v })).filter((v) => typeof v.score === 'number');
+      const entries = Object.entries(j).map(([id, v]) => ({ id, ...v })).filter((v) => typeof v.score === 'number').map((v) => ({ ...v, score: realScore(v) }));
       entries.sort((a, b) => b.score - a.score || (b.ts || 0) - (a.ts || 0));
       return { online: true, entries: dedupe(entries).slice(0, limit) };
     } catch (e) {
