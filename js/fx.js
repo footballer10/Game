@@ -81,6 +81,7 @@ export function setRenderScale(z) {
   if (s !== RS) { RS = s; cache.clear(); }
 }
 export const renderScale = () => RS;
+export function clearSprites() { cache.clear(); }
 // Bake sprites at a specific scale (used for UI images). Cache keys include RS, so this is safe.
 export function withScale(sc, fn) { const o = RS; RS = sc; try { return fn(); } finally { RS = o; } }
 export function makeSprite(worldSize, scale = RS) {

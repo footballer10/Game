@@ -256,7 +256,9 @@ export class Run {
     return {
       v: 1, at: Date.now(),
       gStage: this.gStage, gTime: this.gTime,
-      opts: { mode: o.mode, arena: this.arena.id, gStage: this.gStage, gTime: this.gTime, ship: o.ship, difficulty: o.difficulty, heatCfg: { ...this.heatCfg }, seed: this.seed },
+      opts: { ...JSON.parse(JSON.stringify({ ...o, resume: undefined })), mode: o.mode, arena: this.arena.id, gStage: this.gStage, gTime: this.gTime, ship: o.ship, difficulty: o.difficulty, heatCfg: { ...this.heatCfg }, seed: this.seed },
+      ship: this.player.ship.id, timeline: this.timeline.map((e) => ({ ...e })), finalKilled: !!this.finalKilled,
+      rushIdx: this.rushIdx, rushGap: this.rushGap, stageT: this.stageT,
       time: this.time, realTime: this.realTime, score: this.score, kills: this.kills, maxCombo: this.maxCombo, maxComboMult: this.maxComboMult,
       coins: this.coins, eliteKills: this.eliteKills, bossKills: this.bossKills, evolutions: this.evolutions, epics: this.epics,
       dashCount: this.dashCount, ultCount: this.ultCount, fusions: this.fusions || 0, ascensions: this.ascensions || 0, rerolls: this.rerolls, threat: this.threat, maxThreat: this.maxThreat,
@@ -283,6 +285,11 @@ export class Run {
     this.dmgBySrc = s.dmgBySrc || {}; this.dmgBoss = s.dmgBoss || {}; this.dmgTime = s.dmgTime || [];
     this.dmgSnapT = this.time;
     if (s.endless) this.endless = { ...s.endless };
+    // boss schedule: keep only what has not happened yet (older saves had no timeline)
+    this.timeline = s.timeline ? s.timeline.map((e) => ({ ...e })) : this.timeline.filter((e) => e.t > this.time);
+    if (s.finalKilled) this.finalKilled = true;
+    if (s.stageT !== undefined) this.stageT = s.stageT;
+    if (this.mode === 'bossrush' && s.rushIdx !== undefined) { this.rushIdx = s.rushIdx; this.rushGap = (s.bosses || []).length || s.pendingBoss ? 1e9 : Math.min(s.rushGap ?? 2.5, 3); }
     if (s.sig) this.sigWeapon = s.sig;
     const sp = s.player;
     P.weapons = sp.weapons.map((w) => {
@@ -310,7 +317,7 @@ export class Run {
     if (s.pendingBoss) this.startBossWarning(s.pendingBoss.id, s.pendingBoss.final);
     if (s.relicQueue) { this.relicQueue = s.relicQueue; this.relicT = 1.2; }
     this.resumed = true;
-    this.banners.push({ text: 'RUN RESUMED', sub: `ENDLESS · ${Math.floor(this.time / 60)}:${String(Math.floor(this.time % 60)).padStart(2, '0')}`, color: '#3df2ff', t: 0, life: 2.4 });
+    this.banners.push({ text: 'RUN RESUMED', sub: `${({ main: 'MAIN RUN', endless: 'ENDLESS', bossrush: 'BOSS RUSH', daily: 'DAILY CHALLENGE', gauntlet: 'GAUNTLET' })[this.mode] || 'RUN'} · ${Math.floor(this.time / 60)}:${String(Math.floor(this.time % 60)).padStart(2, '0')}`, color: '#3df2ff', t: 0, life: 2.4 });
   }
 
   buildTimeline() {

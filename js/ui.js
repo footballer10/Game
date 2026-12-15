@@ -169,6 +169,11 @@ window.addEventListener('keydown', (e) => {
   if (keyHandler && keyHandler(e)) e.preventDefault();
 });
 const topbar = (title, back = true) => `<div class="topbar">${back ? `<button class="btn small back" data-back>${ico('back')}BACK</button>` : '<span></span>'}<h2>${title}</h2><span class="shards">${fmtNum(Save.data.shards)}</span></div>`;
+const MODE_LABEL = { main: 'MAIN RUN', endless: 'ENDLESS', bossrush: 'BOSS RUSH', daily: 'DAILY CHALLENGE', gauntlet: 'GAUNTLET' };
+function saveLine(v, mode = true) {
+  const o = v.opts || {};
+  return [mode ? MODE_LABEL[o.mode] || 'RUN' : '', o.mode === 'gauntlet' ? `STAGE ${(v.gStage || 0) + 1}/6` : '', o.mode === 'bossrush' ? '' : (arenaById(o.arena) || {}).name || '', (DIFFICULTIES[o.difficulty] || {}).name || '', fmtTime(v.time || 0), 'LV ' + ((v.player && v.player.level) || 1)].filter(Boolean).join(' · ');
+}
 function backTo(fn) { click('[data-back]', () => { Audio.play('back'); fn(); }); setKeys((e) => { if (e.key === 'Escape') { Audio.play('back'); fn(); return true; } }); }
 
 // ---------- co-op helpers ----------
@@ -374,7 +379,7 @@ export const UI = {
           <div class="tagline">Survive five minutes. Evolve your weapons. Break the boss.</div>
           <nav class="menu">
             <button class="btn primary play" data-go="setup">${ico('play')}<span>PLAY</span><span class="kbd">ENTER</span></button>
-            ${s.suspended ? `<button class="btn resumebtn" data-resumerun>${ico('play')}<span>RESUME ${s.suspended.opts.mode === 'gauntlet' ? 'GAUNTLET' : 'ENDLESS'}<span class="rs">${s.suspended.opts.mode === 'gauntlet' ? `STAGE ${(s.suspended.gStage || 0) + 1}/6 · ` : ''}${escapeHtml((arenaById(s.suspended.opts.arena) || {}).name || '')} · ${(DIFFICULTIES[s.suspended.opts.difficulty] || {}).name || ''} · ${fmtTime(s.suspended.time)} · LV ${s.suspended.player.level}</span></span></button>` : ''}
+            ${(s.saves || []).length ? `<button class="btn resumebtn" data-go="savedRuns">${ico('play')}<span>SAVED RUNS (${s.saves.length})<span class="rs">${escapeHtml(saveLine(s.saves[0]))}</span></span></button>` : ''}
             ${featOn('coop') ? `<button class="btn coopbtn" data-go="coop">${ico('target')}<span>CO-OP</span><span class="ms2">2 PLAYERS ONLINE</span></button>` : ''}
             ${featOn('duels') ? `<button class="btn duelbtn" data-go="duels">${ico('target')}<span>DUELS</span><span class="ms2">1V1 · COMPUTER OR ONLINE</span></button>` : ''}
             ${featOn('daily') ? `<button class="btn gold dailybtn" data-go="daily">${ico('calendar')}<span>DAILY CHALLENGE</span>${dailyNew ? '<span class="badge-new">NEW</span>' : ''}</button>` : ''}
@@ -416,8 +421,28 @@ export const UI = {
       </div>
     </div>`);
     click('[data-go]', (e, el) => { Audio.play('select'); UI[el.dataset.go](); });
-    click('[data-resumerun]', () => { Audio.play('select'); App.resumeSaved(); });
     setKeys((e) => { if (e.key === 'Enter') { Audio.resume(); UI.setup(); return true; } });
+  },
+
+  // ---------------- Saved runs ----------------
+  savedRuns() {
+    const list = Save.data.saves || [];
+    if (!list.length) return UI.title();
+    const when = (t) => { if (!t) return ''; const d = new Date(t); return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' ' + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }); };
+    set(`<div class="screen dim">
+      ${topbar('SAVED RUNS')}
+      <div class="wide panel">
+        <p class="muted" style="margin-top:0">Pause any solo run and choose Save &amp; Quit to keep it here. Up to 8 runs are kept; saving a ninth removes the oldest.</p>
+        <div class="savelist">${list.map((v) => { const sh = shipById(v.opts.ship || v.ship) || SHIPS[0]; return `<div class="saverow" style="--sc:${sh.color}">
+          <img src="${shipImg(sh, 56)}" alt="">
+          <div class="si"><b>${MODE_LABEL[v.opts.mode] || 'RUN'}${v.opts.mod ? ' · ' + escapeHtml(String(v.opts.mod).toUpperCase()) : ''}</b><span>${escapeHtml(saveLine(v, false))} · ${fmtNum(v.score || 0)} pts</span><small class="muted">${sh.name} · saved ${when(v.at)}</small></div>
+          <div class="sb"><button class="btn primary small" data-load="${v.id}">CONTINUE</button><button class="btn small danger" data-del="${v.id}">DELETE</button></div>
+        </div>`; }).join('')}</div>
+      </div>
+    </div>`);
+    click('[data-load]', (e, el) => { Audio.play('select'); App.resumeSaved(el.dataset.load); });
+    click('[data-del]', (e, el) => { if (!confirm('Delete this saved run? It cannot be recovered.')) return; Audio.play('back'); App.deleteSave(el.dataset.del); (Save.data.saves || []).length ? UI.savedRuns() : UI.title(); });
+    backTo(() => UI.title());
   },
 
   // ---------------- How to play ----------------
@@ -1147,7 +1172,7 @@ export const UI = {
         ${rng('sfx', 'Sound effects volume', 0, 1, 0.05)}
         ${tog('muted', 'Mute everything (M)')}
         ${rng('shake', 'Screen shake', 0, 1.5, 0.1)}
-        <div class="set"><span>Graphics quality<br><small class="muted">Auto lowers the resolution if the game runs slowly.</small></span><select data-quality>${[['auto', 'Auto (recommended)'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low (fastest)']].map(([v, n]) => `<option value="${v}" ${s.quality === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+        <div class="set"><span>Graphics quality<br><small class="muted">Auto turns effects down if the game runs slowly, and lowers the resolution between runs.</small></span><select data-quality>${[['high', 'High (recommended)'], ['auto', 'Auto'], ['medium', 'Medium'], ['low', 'Low (fastest)']].map(([v, n]) => `<option value="${v}" ${s.quality === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
         <div class="set"><span>Crosshair size</span><select data-sel="reticle">${[['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']].map(([v, n]) => `<option value="${v}" ${s.reticle === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
         <div class="set"><span>Crosshair colour</span><select data-sel="reticleColor">${[['#ffffff', 'White'], ['#3dff9e', 'Green'], ['#22e4ff', 'Cyan'], ['#ff3dd2', 'Pink']].map(([v, n]) => `<option value="${v}" ${s.reticleColor === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
         ${tog('aimLine', 'Aim guide line')}
@@ -1408,7 +1433,7 @@ export const UI = {
         <button class="btn" data-build>VIEW BUILD</button>
         <button class="btn" data-settings>SETTINGS</button>
         <button class="btn" data-fs>${isFullscreen() ? 'EXIT FULLSCREEN' : 'FULLSCREEN'} <span class="kbd">F</span></button>
-        ${!run.net && (run.mode === 'endless' || run.mode === 'gauntlet') ? '<button class="btn" data-savequit>SAVE &amp; QUIT</button>' : ''}
+        ${App.canSave(run) ? '<button class="btn" data-savequit>SAVE &amp; QUIT</button>' : ''}
         <button class="btn danger" data-quit>${run.duel ? 'LEAVE DUEL' : run.net ? 'LEAVE CO-OP RUN' : 'ABANDON RUN'}</button>
       </div>
       ${run.net ? '<div class="gold mt">CO-OP: THE GAME KEEPS RUNNING. YOUR SHIP HOLDS STILL WHILE THIS MENU IS OPEN.</div>' : ''}

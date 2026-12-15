@@ -30,7 +30,8 @@ function defaults() {
     heatPosted: {},      // which Heat records were last posted online, and under which name
     mastery: {},         // ship -> mastery XP
     loadout: {},         // ship -> { skin, ult }
-    suspended: null,
+    suspended: null,     // (old single save slot, moved into saves on load)
+    saves: [],           // saved runs to come back to, newest first
     gauntlet: {},        // difficulty -> furthest stage cleared (6 = completed)
     labOC: {},           // Lab overclock tiers past max
     paints: {},          // shard-bought paint jobs
@@ -41,7 +42,7 @@ function defaults() {
     dailyDone: {},       // date -> best score
     name: '',
     pid: '',             // random pilot id: links your leaderboard entries so only your best shows
-    settings: { music: 0.55, sfx: 0.7, muted: false, shake: 1, dmgNumbers: true, particles: 1, showFps: false, flashes: true, quality: 'auto', reticle: 'medium', reticleColor: '#ffffff', aimLine: true, lockMouse: true },
+    settings: { music: 0.55, sfx: 0.7, muted: false, shake: 1, dmgNumbers: true, particles: 1, showFps: false, flashes: true, quality: 'high', reticle: 'medium', reticleColor: '#ffffff', aimLine: true, lockMouse: true },
     seenTutorial: false,
     lastShip: 'vanguard', lastArena: 'grid', lastDifficulty: 'normal',
   };
@@ -68,6 +69,11 @@ export const Save = {
     } catch (e) { console.warn('Save load failed', e); }
     // older saves: the old Heat ladder or any Nightmare win unlocks the new Heat system
     if (!this.data.heatOn && (this.data.heat > 0 || Object.values(this.data.beaten || {}).some((b) => b && b.nightmare))) this.data.heatOn = true;
+    // older saves: the single saved run moves into the list of saved runs
+    if (this.data.suspended) { const o = this.data.suspended; o.id = o.id || 's' + (o.at || Date.now()).toString(36); this.data.saves = [o, ...(this.data.saves || [])]; this.data.suspended = null; this.save(); }
+    if (!Array.isArray(this.data.saves)) this.data.saves = [];
+    // graphics now default to High; switch pilots still on the old Auto default over once
+    if (!this.data.gfxHigh) { if (this.data.settings.quality === 'auto') this.data.settings.quality = 'high'; this.data.gfxHigh = true; this.save(); }
     if (!this.data.pid) { this.data.pid = Array.from({ length: 12 }, () => 'abcdefghijkmnpqrstuvwxyz23456789'[Math.floor(Math.random() * 32)]).join(''); this.save(); }
     return this.data;
   },

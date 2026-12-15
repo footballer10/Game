@@ -8,7 +8,7 @@ import { Lockstep, seeded } from './net.js';
 import { Coop } from './coop.js';
 import { drawHUD } from './hud.js';
 import { UI, parseChallenge } from './ui.js';
-import { WarpGrid, View, Particles, setRenderScale, GFX } from './fx.js';
+import { WarpGrid, View, Particles, setRenderScale, GFX, clearSprites } from './fx.js';
 import { enemySprite, shipSprite } from './art.js';
 import { drawStars, Bloom, vignette } from './backdrop.js';
 import { ACHIEVEMENTS, SHIPS, ENEMIES, BOSSES, PASSIVES, MODIFIERS, arenaById , ENDLESS_MARKS, masteryXpFor, masteryLevel, masteryPrestige, HEAT_SKINS, heatKey } from './data.js';
@@ -40,18 +40,28 @@ const Quality = {
     if (this.autoIdx < 0) this.autoIdx = SCALES.findIndex((s) => s <= Math.min(this.maxScale(), 1.5));
     return Math.min(SCALES[this.autoIdx], this.maxScale());
   },
-  // Called every frame while a run is being played.
+  // Called every frame while a run is being played. Mid-run, auto only sheds
+  // cheap screen effects: changing the canvas resolution in the middle of a
+  // fight forces every sprite to be rebuilt at once, which stalls the frame
+  // and can make the GPU drop the canvas (ships vanish, graphics corrupt).
+  // A lower resolution, if needed, is applied when the next run starts.
   sample(dt) {
     if (Save.data.settings.quality !== 'auto' || dt > 0.1) return;
     this.winT += dt; this.winN++;
     if (this.winT < 1) return;
     const fps = this.winN / this.winT;
     this.winT = 0; this.winN = 0;
-    if (fps < 48) { this.badT++; this.goodT = 0; } else if (fps > 57) { this.goodT++; this.badT = 0; } else { this.badT = 0; this.goodT = 0; }
-    // first drop the cheap-to-lose screen effects, then lower the resolution
-    if (this.badT >= 2 && GFX.vignette) { this.fxDropped = true; GFX.vignette = false; this.badT = 0; }
-    else if (this.badT >= 2 && this.autoIdx < SCALES.length - 1) { this.autoIdx++; this.badT = 0; resize(); }
-    else if (this.goodT >= 20 && SCALES[this.autoIdx - 1] && SCALES[this.autoIdx - 1] <= this.maxScale()) { this.autoIdx--; this.goodT = 0; resize(); }
+    if (fps < 45) { this.badT++; this.goodT = 0; } else if (fps > 57) { this.goodT++; this.badT = 0; } else { this.badT = 0; this.goodT = 0; }
+    if (this.badT >= 3 && GFX.vignette) { this.fxDropped = true; GFX.vignette = false; this.badT = 0; }
+    else if (this.badT >= 3 && GFX.bloom) { this.bloomDropped = true; GFX.bloom = false; this.badT = 0; }
+    else if (this.badT >= 5) { this.wantIdx = Math.min(SCALES.length - 1, Math.max(this.wantIdx ?? -1, this.autoIdx) + 1); this.badT = 0; }
+    else if (this.goodT >= 30) { this.goodT = 0; if (this.bloomDropped) { this.bloomDropped = false; GFX.bloom = true; } else if (this.fxDropped) { this.fxDropped = false; GFX.vignette = true; } }
+  },
+  // between runs: apply any resolution change auto asked for during the last run
+  between() {
+    this.fxDropped = false; this.bloomDropped = false; this.badT = 0; this.goodT = 0;
+    if (Save.data.settings.quality === 'auto' && this.wantIdx != null && this.wantIdx !== this.autoIdx) { this.autoIdx = this.wantIdx; this.wantIdx = null; }
+    resize();
   },
   particleMult() {
     const q = Save.data.settings.quality;
@@ -66,10 +76,14 @@ function resize() {
   canvas.width = cw; canvas.height = ch;
   dpr = cw / window.innerWidth;
   const q = Save.data.settings.quality;
-  GFX.bloom = q !== 'low' && !(q === 'auto' && SCALES[Quality.autoIdx] <= 0.7);
+  GFX.bloom = q !== 'low' && !(q === 'auto' && (Quality.bloomDropped || SCALES[Quality.autoIdx] <= 0.7));
   GFX.vignette = q === 'high' || (q !== 'low' && !(q === 'auto' && Quality.fxDropped));
+  clearSprites(); // a resized canvas can come back blank on some GPUs: rebuild sprites cleanly
 }
 window.addEventListener('resize', resize);
+// If the browser drops the canvas (GPU reset, memory pressure), rebuild everything when it comes back
+canvas.addEventListener('contextlost', (e) => e.preventDefault());
+canvas.addEventListener('contextrestored', () => { clearSprites(); if (App.run) { App.run.floor = null; App.run.bloom = null; } resize(); });
 resize();
 Input.init(canvas);
 MouseLock.init(canvas,
@@ -135,17 +149,16 @@ class Attract {
 const attract = new Attract();
 
 // ---------- App ----------
+const MAX_SAVES = 8;
 const App = {
   run: null,
   lastOpts: null,
   startRun(opts) {
     if (opts.coop && !opts.duelAI) return this.startCoop(opts);
-    const saveable = opts.mode === 'endless' || opts.mode === 'gauntlet';
-    if (saveable && !opts.resume && Save.data.suspended && !confirm('Starting a new Endless or Gauntlet run will discard your saved run. Continue?')) return;
-    if (saveable) { Save.data.suspended = null; Save.save(); }
     Audio.resume();
     UI.clear();
     this.lastOpts = opts;
+    Quality.between();
     const run = new Run(opts, {
       onLevelUp: (offers) => UI.levelUp(offers),
       onChest: (items) => UI.chest(items),
@@ -154,6 +167,7 @@ const App = {
     });
     if (run.mod) run.modName = (MODIFIERS.find((m) => m.id === opts.mod) || {}).name;
     run.tutorial = !Save.data.seenTutorial && opts.mode !== 'duel';
+    run.saveId = opts.resume ? opts.resume.id : null;
     this.run = run;
     document.body.classList.add('in-run');
   },
@@ -245,25 +259,41 @@ const App = {
     Audio.applySettings();
     document.body.classList.add('in-run');
   },
-  // Endless runs can be suspended and picked up later from the title screen
+  // Any solo run (not co-op or duels) can be saved and picked up later from the title screen.
+  canSave(r = this.run) { return !!r && !r.net && !r.duel && !['ended', 'dying', 'victory'].includes(r.state); },
+  storeRun(r) {
+    const snap = r.snapshot();
+    snap.id = r.saveId || 's' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36);
+    r.saveId = snap.id;
+    const list = (Save.data.saves || []).filter((x) => x.id !== snap.id);
+    list.unshift(snap);
+    let dropped = 0;
+    while (list.length > MAX_SAVES) { list.pop(); dropped++; }
+    Save.data.saves = list;
+    Save.save();
+    return dropped;
+  },
   saveQuit() {
     const r = this.run;
-    if (!r || (r.mode !== 'endless' && r.mode !== 'gauntlet')) return;
-    Save.data.suspended = r.snapshot();
-    Save.save();
+    if (!this.canSave(r)) return;
+    const dropped = this.storeRun(r);
+    r.state = 'ended';
     UI.clear();
     this.toMenu();
     UI.title();
-    UI.toast('RUN SAVED', 'Resume it from the title screen');
+    UI.toast('RUN SAVED', dropped ? `Saved runs are full, so the oldest one was removed` : 'Continue it from Saved Runs on the title screen');
   },
-  resumeSaved() {
-    const snap = Save.data.suspended;
+  resumeSaved(id) {
+    const list = Save.data.saves || [];
+    const snap = id ? list.find((x) => x.id === id) : list[0];
     if (!snap) return;
-    this.startRun({ ...snap.opts, resume: snap });
+    // the save stays in its slot until the run ends, so closing the tab mid-run never loses it
+    this.startRun({ ...snap.opts, ship: snap.opts.ship || snap.ship, resume: snap });
   },
+  deleteSave(id) { Save.data.saves = (Save.data.saves || []).filter((x) => x.id !== id); Save.save(); },
   suspendOnExit() {
     const r = this.run;
-    if (r && !r.net && (r.mode === 'endless' || r.mode === 'gauntlet') && !['ended', 'dying', 'victory'].includes(r.state)) { Save.data.suspended = r.snapshot(); Save.save(); }
+    if (this.canSave(r)) this.storeRun(r);
   },
   abandon() {
     const r = this.run;
@@ -312,6 +342,7 @@ const App = {
   },
   onEnd(r) {
     if (r.duel) return this.onDuelEnd(r);
+    if (this.run && this.run.saveId) this.deleteSave(this.run.saveId); // a finished run leaves its save slot
     const s = Save.data, st = s.stats;
     const featBefore = featFlags(s);
     document.body.classList.remove('in-run');
