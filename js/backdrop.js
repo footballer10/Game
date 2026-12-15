@@ -241,14 +241,15 @@ export class Bloom {
     gb.globalCompositeOperation = 'copy'; gb.drawImage(this.a, 0, 0, w2, h2);
     gc.globalCompositeOperation = 'copy'; gc.drawImage(this.b, 0, 0, w3, h3);
     // add the three blur levels together at quarter size, so the screen gets one full-size pass instead of three
-    gd.globalCompositeOperation = 'copy'; gd.globalAlpha = 0.55; gd.drawImage(this.a, 0, 0);
-    gd.globalCompositeOperation = 'lighter'; gd.globalAlpha = 0.7; gd.drawImage(this.b, 0, 0, w1, h1);
-    gd.globalAlpha = 0.9; gd.drawImage(this.c, 0, 0, w1, h1); gd.globalAlpha = 1;
+    // (the strength is applied here, per level, so the sum is the same glow the three separate passes gave)
+    gd.globalCompositeOperation = 'copy'; gd.globalAlpha = Math.min(1, strength * 0.55); gd.drawImage(this.a, 0, 0);
+    gd.globalCompositeOperation = 'lighter'; gd.globalAlpha = Math.min(1, strength * 0.7); gd.drawImage(this.b, 0, 0, w1, h1);
+    gd.globalAlpha = Math.min(1, strength * 0.9); gd.drawImage(this.c, 0, 0, w1, h1); gd.globalAlpha = 1;
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = 'lighter';
     ctx.imageSmoothingEnabled = true;
-    ctx.globalAlpha = Math.min(1, strength); ctx.drawImage(this.d, 0, 0, cw, ch);
+    ctx.globalAlpha = 1; ctx.drawImage(this.d, 0, 0, cw, ch);
     ctx.restore();
   }
 }

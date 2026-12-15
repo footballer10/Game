@@ -35,13 +35,13 @@ const Quality = {
   scale() {
     const q = Save.data.settings.quality;
     if (q === 'high') return this.maxScale();
-    if (q === 'medium') return Math.min(this.maxScale(), 1);
+    if (q === 'medium') return Math.min(this.maxScale(), 1.5); // sharp on high-density screens, at about half the pixels of High
     if (q === 'low') return 0.7;
     if (this.autoIdx < 0) this.autoIdx = SCALES.findIndex((s) => s <= Math.min(this.maxScale(), 1.5));
     return Math.min(SCALES[this.autoIdx], this.maxScale());
   },
   // Load governor, active at every quality setting. When frames run long it sheds the costly
-  // extras step by step (bloom, then particles, damage numbers and the vignette) and brings them back
+  // extras step by step (the vignette, then fewer particles and damage numbers) and brings them back
   // once the game is smooth again. The canvas resolution never changes mid-run: Auto applies a lower
   // one at the start of the next run if the governor had to work hard.
   level: 0, badT: 0, goodT: 0, winT: 0, winN: 0,
@@ -55,11 +55,13 @@ const Quality = {
     if (this.badT >= 1 && this.level < 3) { this.level++; this.badT = 0; this.applyLevel(); if (this.level >= 2 && Save.data.settings.quality === 'auto') this.wantIdx = Math.min(SCALES.length - 1, Math.max(this.wantIdx ?? -1, this.autoIdx) + 1); }
     else if (this.goodT >= 6 && this.level > 0) { this.level--; this.goodT = 0; this.applyLevel(); }
   },
+  // the glow is what makes the weapons look right, so it is never shed: the governor trims the
+  // background extras and the volume of sparks and damage numbers instead
   applyLevel() {
-    GFX.bloom = this.baseBloom && this.level < 1;
-    GFX.vignette = this.baseVig && this.level < 2;
+    GFX.bloom = this.baseBloom;
+    GFX.vignette = this.baseVig && this.level < 1;
   },
-  textCap() { return [999, 60, 30, 16][this.level]; },
+  textCap() { return [999, 50, 30, 18][this.level]; },
   // between runs: apply any resolution change auto asked for during the last run
   between() {
     this.level = 0; this.badT = 0; this.goodT = 0;
@@ -69,7 +71,7 @@ const Quality = {
   particleMult() {
     const q = Save.data.settings.quality;
     const base = q === 'low' ? 0.5 : q === 'auto' && SCALES[this.autoIdx] <= 0.7 ? 0.6 : 1;
-    return base * [1, 1, 0.5, 0.25][this.level];
+    return base * [1, 0.75, 0.55, 0.4][this.level];
   },
 };
 function resize() {
@@ -478,7 +480,7 @@ function frame(now) {
     if (run.state === 'play') Quality.sample(dt);
     // heavy late-game crowds thin out the particle effects so the frame rate holds up
     const load = Math.min(1, Math.max(0.3, 1 - (run.enemies.length - 180) / 450));
-    run.fx.particles.quality = Save.data.settings.particles * Quality.particleMult() * load;
+    run.fx.particles.quality = Save.data.settings.particles * Math.max(0.35, Quality.particleMult() * load);
     run.fx.texts.cap = Quality.textCap();
     if (run.net) {
       const menu = App.coopMenu || run.state !== 'play' || run.players[run.local].down;
